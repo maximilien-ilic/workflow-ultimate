@@ -128,11 +128,10 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     const projectId = selected.project.id
     void run(async () => {
       const branch = String(form.get('branch') ?? '').trim()
-      const path = await window.wu.invoke('worktrees:create', {
-        projectId,
-        branch,
-        create: form.has('create'),
-      })
+      const issueNumber = /^#([0-9]+)$/.exec(branch)?.[1]
+      const path = issueNumber
+        ? await window.wu.invoke('worktrees:createFromIssue', { projectId, issue: Number(issueNumber) })
+        : await window.wu.invoke('worktrees:create', { projectId, branch, create: form.has('create') })
       expand(projectId, true)
       select(path)
       setCreating(false)
@@ -315,10 +314,10 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           {creating && (
             <form onSubmit={create}>
               <label>
-                Branche <input name="branch" required maxLength={200} />
+                Branche ou ticket GitHub <input name="branch" required maxLength={200} placeholder="feature/… ou #12" />
               </label>
               <label>
-                <input type="checkbox" name="create" defaultChecked /> Créer la branche
+                <input type="checkbox" name="create" defaultChecked /> Créer la branche (nom saisi)
               </label>
               <button type="submit" disabled={busy}>
                 Créer
