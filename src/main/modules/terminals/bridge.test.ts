@@ -112,3 +112,18 @@ describe('pont des terminaux', () => {
     await expect(create()).rejects.toThrow(/indisponible/)
   })
 })
+
+it('ne transmet pas un redimensionnement pour un terminal dont seul le rejeu reste disponible', async () => {
+  const { emit, sent } = setup()
+  const running = create()
+  emit({ type: 'spawned', id, pid: 1 })
+  await running
+  const resize = { id, cols: 90, rows: 40 }
+  await call('terminal:resize', resize)
+  expect(sent.at(-1)).toEqual({ type: 'resize', ...resize })
+
+  emit({ type: 'exit', id, exitCode: 0, signal: null })
+  sent.length = 0
+  await call('terminal:resize', resize)
+  expect(sent).toEqual([])
+})

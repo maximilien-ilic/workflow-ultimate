@@ -251,3 +251,49 @@ test('un split pendant un collage ne laisse pas la frappe suivante doubler le co
     await app.close()
   }
 })
+
+test('redimensionne le PTY du volet existant après un split', async () => {
+  const repo = join(dir, 'taille-pty')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: {
+      ...process.env,
+      HOME: dir,
+      SHELL: '/bin/bash',
+      INPUTRC: '/dev/null',
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans taille-pty' }).click()
+    const hosts = page.locator('.terminal-host')
+    await expect(hosts).toHaveCount(1)
+    const first = (await hosts.first().getAttribute('data-terminal-id'))!
+    const reportSize = (phase: string) =>
+      page.evaluate(
+        ({ id, phase }) => window.wu.invoke('terminal:write', {
+          id,
+          data: `printf '%s %s\\n' "${phase}" "$(stty size)"\n`,
+        }),
+        { id: first, phase },
+      )
+    await reportSize('avant')
+    await expect.poll(() => screenOf(page, first)).toMatch(/^avant \d+ \d+$/m)
+    const beforeCols = Number((await screenOf(page, first)).match(/^avant \d+ (\d+)$/m)![1])
+
+    await page.keyboard.press('Control+Shift+D')
+    await expect(hosts).toHaveCount(2)
+    await expect.poll(() => screenOf(page, first)).toMatch(/^avant \d+ \d+$/m)
+    await reportSize('apres')
+    await expect.poll(() => screenOf(page, first)).toMatch(/^apres \d+ \d+$/m)
+    const afterCols = Number((await screenOf(page, first)).match(/^apres \d+ (\d+)$/m)![1])
+    expect(afterCols).toBeLessThan(beforeCols)
+  } finally {
+    await app.close()
+  }
+})
