@@ -11,8 +11,29 @@ const stateLabels = { OPEN: 'Ouverte', CLOSED: 'Fermée', MERGED: 'Fusionnée' }
 type Target = { projectId: string; worktreePath: string }
 type Draft = { title: string; body: string }
 
-// Le panneau est démonté lors du masquage ou d’un changement de worktree.
+// Conserve la saisie pendant la navigation si le stockage de session est indisponible.
 const drafts = new Map<string, Draft>()
+
+function restoreDraft(key: string): Draft | undefined {
+  try {
+    const stored = sessionStorage.getItem(key)
+    if (stored !== null) return JSON.parse(stored) as Draft
+  } catch {
+    return undefined
+  }
+}
+
+function saveDraft(key: string, draft?: Draft) {
+  if (draft) drafts.set(key, draft)
+  else drafts.delete(key)
+  try {
+    if (draft) sessionStorage.setItem(key, JSON.stringify(draft))
+    else sessionStorage.removeItem(key)
+  } catch {
+    // shortcut: si le stockage de session échoue, la copie en mémoire ne survit pas à un crash.
+    // Signaler cet échec dans le panneau si la limite du stockage est atteinte en usage courant.
+  }
+}
 
 function readDraft(form: HTMLFormElement): Draft {
   const data = new FormData(form)
@@ -59,8 +80,10 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
     }
   }, [refresh])
 
-  const draftKey = context?.kind === 'draft' ? JSON.stringify([projectId, worktreePath, context.branch]) : undefined
-  const draft = draftKey ? drafts.get(draftKey) : undefined
+  const draftKey = context?.kind === 'draft'
+    ? `wu:review:pr-draft:${JSON.stringify([projectId, worktreePath, context.branch])}`
+    : undefined
+  const draft = draftKey ? drafts.get(draftKey) ?? restoreDraft(draftKey) : undefined
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -73,7 +96,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
       const { url } = await window.wu.invoke('review:createPr', {
         projectId, worktreePath, branch: context.branch, ...fields,
       })
-      if (drafts.get(draftKey) === savedDraft) drafts.delete(draftKey)
+      if (drafts.get(draftKey) === savedDraft) saveDraft(draftKey)
       setCreated({ branch: context.branch, url })
       await refresh()
     } catch (cause) {
@@ -111,7 +134,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
       {context?.kind === 'unavailable' && <p>{context.message}</p>}
       {context?.kind === 'draft' && draftKey && !prUrl && (
         <form key={draftKey} onSubmit={(event) => void publish(event)} onChange={(event) => {
-          drafts.set(draftKey, readDraft(event.currentTarget))
+          saveDraft(draftKey, readDraft(event.currentTarget))
         }}>
           <label>Titre de la PR<input name="title" defaultValue={draft?.title ?? context.title} required maxLength={256} /></label>
           <label>Description de la PR<textarea name="body" defaultValue={draft?.body ?? context.body} rows={6} maxLength={20_000} /></label>

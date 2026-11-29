@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
@@ -13,7 +13,7 @@ function isolatedProfile() {
   return {
     repo,
     data,
-    launch: () => _electron.launch({
+    launch: (env: Record<string, string> = {}) => _electron.launch({
       args: ['out/main/index.js', '--user-data-dir=' + join(output, 'profile')],
       env: {
         ...process.env,
@@ -23,6 +23,7 @@ function isolatedProfile() {
         XDG_CONFIG_HOME: join(output, 'config'),
         WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
         FAKE_AGENT_SCENARIO: 'question',
+        ...env,
       },
     }),
   }
@@ -117,6 +118,44 @@ test('un second crash immédiat ne relance pas le renderer en boucle', async () 
     await expect.poll(() => currentRenderer(app, 'document.querySelector("h1")?.textContent'))
       .toBe('Workflow Ultimate')
     await expect(crashAndWaitForReload(app, 1_000)).resolves.toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('après un crash renderer, le panneau restaure le brouillon de PR', async () => {
+  const profile = isolatedProfile()
+  execFileSync('git', [
+    '-C', profile.repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.test',
+    'commit', '--allow-empty', '-qm', 'Titre proposé', '-m', 'Description proposée',
+  ])
+  execFileSync('git', ['-C', profile.repo, 'remote', 'add', 'origin', 'https://github.com/example/projet.git'])
+  const bin = test.info().outputPath('bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+case "$1 $2" in
+  'repo view') echo '{"url":"https://github.com/example/projet"}' ;;
+  'pr list') echo '[]' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 })
+  const app = await profile.launch({ PATH: bin + ':' + process.env.PATH })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), profile.repo)
+    await page.reload()
+    const title = page.getByRole('textbox', { name: 'Titre de la PR' })
+    const body = page.getByRole('textbox', { name: 'Description de la PR' })
+    await expect(title).toHaveValue('Titre proposé')
+    await expect(body).toHaveValue('Description proposée')
+    await title.fill('Titre rédigé')
+    await body.fill('Description rédigée')
+
+    await expect(crashAndWaitForReload(app, 8_000)).resolves.toBe(true)
+    await expect.poll(() => currentRenderer(app, `[
+      document.querySelector('input[name="title"]')?.value,
+      document.querySelector('textarea[name="body"]')?.value,
+    ]`)).toEqual(['Titre rédigé', 'Description rédigée'])
   } finally {
     await app.close()
   }
