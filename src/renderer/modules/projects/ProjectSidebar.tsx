@@ -6,7 +6,12 @@ import { terminalStore } from '../terminals/terminal-store'
 import { worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import './project-sidebar.css'
 
-type Row = { key: string; project: Project; worktree?: WorktreeSelection['worktree'] }
+type Row = {
+  key: string
+  project: Project
+  worktree?: WorktreeSelection['worktree']
+  descriptionId?: string
+}
 
 function statusText(status: WorktreeSelection['worktree']['status']): string {
   if (!status) return 'État Git indisponible'
@@ -35,7 +40,12 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     { key: project.id, project },
     ...(collapsed.has(project.id)
       ? []
-      : worktrees.map((worktree) => ({ key: worktree.path, project, worktree }))),
+      : worktrees.map((worktree) => ({
+          key: worktree.path,
+          project,
+          worktree,
+          descriptionId: `${statusId}-${encodeURIComponent(worktree.path)}`,
+        }))),
   ])
   const tabStop = rows.some(({ key }) => key === focusKey) ? focusKey : rows[0]?.key
   const label =
@@ -204,7 +214,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
         </div>
       )}
       <div role="tree" aria-label="Projets et worktrees" className="project-tree" onKeyDown={navigate}>
-        {rows.map(({ key, project, worktree }, index) => (
+        {rows.map(({ key, project, worktree, descriptionId }) => (
           <button
             key={key}
             type="button"
@@ -212,7 +222,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
             data-tree-key={key}
             tabIndex={key === tabStop ? 0 : -1}
             aria-level={worktree ? 2 : 1}
-            aria-describedby={worktree ? `${statusId}-${index}` : undefined}
+            aria-describedby={descriptionId}
             aria-expanded={worktree ? undefined : !collapsed.has(project.id)}
             aria-selected={worktree ? worktree.path === selected?.worktree.path : undefined}
             title={worktree?.path ?? project.path}
@@ -222,7 +232,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
             {worktree ? (
               <>
                 <span>{worktreeLabel(worktree)}</span>{' '}
-                <small id={`${statusId}-${index}`} aria-hidden="true">{statusText(worktree.status)}</small>
+                <small id={descriptionId} aria-hidden="true">{statusText(worktree.status)}</small>
               </>
             ) : (
               <strong>
