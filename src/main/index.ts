@@ -19,7 +19,7 @@ import { registerTerminalHistory } from './modules/terminals/history'
 import { startPtyHost } from './modules/terminals/pty-host'
 import { registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
-import { parseAction, quickLaunchActionId, registerSingleInstance, runMainAction } from './modules/shell/single-instance'
+import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { createMainWindow } from './modules/shell/window'
 
 if (!registerSingleInstance()) app.exit(0)
@@ -97,12 +97,7 @@ void app.whenReady().then(async () => {
   const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window)
   flushTerminalHistory(window)
-  const startupAction = parseAction(process.argv)
-  window.once('ready-to-show', () => {
-    // Afficher le parent d'abord pour que le lanceur prenne le focus en dernier.
-    if (!startupAction || startupAction === quickLaunchActionId) window.show()
-    if (startupAction && !runMainAction(startupAction)) window.show()
-  })
+  window.once('ready-to-show', runStartupAction)
 })
 void app.whenReady().then(registerGlobalShortcuts)
 app.on('window-all-closed', () => app.quit())

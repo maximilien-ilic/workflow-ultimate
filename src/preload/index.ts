@@ -6,10 +6,19 @@ import type {
   IpcChannel,
   IpcRequest,
   IpcResponse,
+  ShellAgentAction,
   TaskAgentStarted,
   TasksChanged,
   TerminalEvent,
 } from '../shared/ipc'
+
+const pendingShellActions: ShellAgentAction[] = []
+let shellActionListener: ((action: ShellAgentAction) => void) | undefined
+// Le main peut envoyer la première action avant que React ait enregistré les commandes.
+ipcRenderer.on('shell:agent-action', (_event, action: ShellAgentAction) => {
+  if (shellActionListener) shellActionListener(action)
+  else pendingShellActions.push(action)
+})
 
 const api = {
   invoke: <C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<IpcResponse<C>> =>
@@ -29,6 +38,11 @@ const api = {
     const wrapped = (_: unknown, event: AgentDesktopEvent) => listener(event)
     ipcRenderer.on('agents:desktop', wrapped)
     return () => ipcRenderer.removeListener('agents:desktop', wrapped)
+  },
+  onShellAgentAction: (listener: (action: ShellAgentAction) => void): (() => void) => {
+    shellActionListener = listener
+    for (const action of pendingShellActions.splice(0)) listener(action)
+    return () => { shellActionListener = undefined }
   },
   onTasksChanged: (listener: (event: TasksChanged) => void): (() => void) => {
     const wrapped = (_: unknown, event: TasksChanged) => listener(event)

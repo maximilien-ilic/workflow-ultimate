@@ -227,6 +227,7 @@ export type AgentSession = {
 export type QuickAgentStarted = Omit<AgentSession, 'terminalId'> & { terminalId: string }
 // Poussé sur le canal `agent:event` à la fenêtre qui a lancé l'agent.
 export type AgentDesktopEvent = { type: 'show-terminal'; terminalId: string } | { type: 'play-sound' }
+export type ShellAgentAction = 'agents.next-waiting' | 'agents.overview'
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }

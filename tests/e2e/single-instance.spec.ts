@@ -36,3 +36,17 @@ test('routes a second launch to the existing window', async () => {
     await app.close()
   }
 })
+
+test('ouvre la vue d’ensemble des agents au démarrage depuis la CLI', async () => {
+  const testInfo = test.info()
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${testInfo.outputPath('profile')}`, '--action', 'agents.overview'],
+    env: { ...process.env, XDG_CONFIG_HOME: testInfo.outputPath('config'), XDG_DATA_HOME: testInfo.outputPath('data') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.getByRole('dialog', { name: 'Vue d’ensemble des agents' })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
