@@ -22,6 +22,24 @@ const worktreePrefix = 'worktree:'
 const projectPrefix = 'project:'
 const statusIntervalMs = 2_000
 
+export type WorkspaceChoice = { key: string; title: string; projectId: string; path: string }
+
+export function workspaceChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
+  return groups.flatMap(({ project, worktrees }) => {
+    const main = worktrees.find((worktree) => worktree.main) ?? worktrees[0]
+    if (!main) return []
+    return [
+      { key: `${projectPrefix}${project.id}`, title: project.name, projectId: project.id, path: main.path },
+      ...worktrees.map((worktree) => ({
+        key: `${worktreePrefix}${worktree.path}`,
+        title: `${project.name} · ${worktreeLabel(worktree)}`,
+        projectId: project.id,
+        path: worktree.path,
+      })),
+    ]
+  })
+}
+
 function recentWorktree(groups: ProjectGroup[], key = ''): string | undefined {
   if (key.startsWith(worktreePrefix)) return key.slice(worktreePrefix.length)
   if (!key.startsWith(projectPrefix)) return undefined
@@ -74,14 +92,14 @@ export function useWorkspace({ followSelection = false } = {}) {
     }
   }, [followSelection])
 
-  function expand(id: string, expanded: boolean) {
+  const expand = useCallback((id: string, expanded: boolean) => {
     setCollapsed((previous) => {
       const next = new Set(previous)
       if (expanded) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
   const revision = useRef(0)
   const refreshing = useRef(0)
