@@ -169,3 +169,20 @@ it('attend la confirmation du webContents de la fenêtre', () => {
   expect(window.close).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('reprend le dernier historique sauvegardé si le PTY a disparu depuis le démarrage', () => {
+  mkdirSync(directory)
+  writeFileSync(file('layout.json'), JSON.stringify(layout))
+  writeFileSync(file(`${pane}.json`), JSON.stringify({ ...screen, cwd: '/tmp' }))
+  const isOpen = vi.fn(() => true)
+  registerTerminalHistory(directory, { isOpen, processId: () => process.pid })
+  const latest = { ...screen, data: 'sortie produite depuis le démarrage' }
+  call('saveHistory', { id: pane, ...latest })
+
+  expect(call('workspace')).toMatchObject({ livePanes: [pane] })
+  expect(call('loadHistory', { id: pane })).toEqual({ ...screen, cwd: '/tmp' })
+
+  isOpen.mockReturnValue(false)
+  expect(call('workspace')).toMatchObject({ livePanes: [], historyPanes: [pane] })
+  expect(call('loadHistory', { id: pane })).toEqual({ ...latest, cwd: process.cwd() })
+})

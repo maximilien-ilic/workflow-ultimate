@@ -106,11 +106,17 @@ export function registerTerminalHistory(
   // Le rejeu du renderer ajoute le flux du PTY courant à cette base fixe, y compris après un split.
   const restored = readHistories(historyFile, panes)
 
-  handle('terminal:workspace', (_, { sender }) => ({
-    layout,
-    livePanes: [...panes.keys()].filter((id) => terminals.isOpen(id, sender)),
-    historyPanes: [...restored.keys()],
-  }))
+  handle('terminal:workspace', (_, { sender }) => {
+    const livePanes: string[] = []
+    const panesToRestore = new Map<string, string>()
+    for (const [id, cwd] of panes) {
+      if (terminals.isOpen(id, sender)) livePanes.push(id)
+      else if (lastDirectories.has(id)) panesToRestore.set(id, cwd)
+    }
+    // Sans PTY à rejouer, le dernier instantané durable devient la base du prochain shell.
+    for (const [id, history] of readHistories(historyFile, panesToRestore)) restored.set(id, history)
+    return { layout, livePanes, historyPanes: [...restored.keys()] }
+  })
   handle('terminal:loadHistory', ({ id }) => restored.get(id) ?? null)
   handle('terminal:saveLayout', (next) => {
     const nextPanes = paneDirectories(next)
