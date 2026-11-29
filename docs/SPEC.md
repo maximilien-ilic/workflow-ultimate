@@ -39,6 +39,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### shell
 - L'appli démarre en moins de 1,5 s (démarrage à froid, mesuré) et restaure la dernière disposition (projet, onglets, tailles des panneaux).
+- Avec « Suivre le thème KDE », l’appli garde le texte et le fond de son propre thème si la paire KDE a un contraste inférieur à 4,5:1. L’accent KDE peut toujours s’appliquer.
 - Les réglages sont stockés dans `~/.config/workflow-ultimate/` et les données (SQLite) dans `~/.local/share/workflow-ultimate/`.
 - Icône dans le tray KDE (StatusNotifierItem) avec un badge quand un agent attend une réponse.
 - Notifications natives (freedesktop) quand un agent finit ou attend une réponse et que la fenêtre est sans focus. Un clic affiche son onglet. Le menu du tray permet de couper le son des notifications.
