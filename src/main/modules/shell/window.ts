@@ -49,7 +49,6 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
 
 export function createMainWindow(): BrowserWindow {
   const window = createRendererWindow({ width: 1280, height: 800, title: 'Workflow Ultimate' })
-  window.once('ready-to-show', () => window.show())
   const contents = window.webContents
   let lastRecovery = -Infinity
   contents.on('render-process-gone', (_event, { reason }) => {

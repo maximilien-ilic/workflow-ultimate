@@ -97,7 +97,12 @@ void app.whenReady().then(async () => {
   const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window)
   flushTerminalHistory(window)
-  if (parseAction(process.argv) === quickLaunchActionId) runMainAction(quickLaunchActionId)
+  const startupAction = parseAction(process.argv)
+  window.once('ready-to-show', () => {
+    // Afficher le parent d'abord pour que le lanceur prenne le focus en dernier.
+    if (!startupAction || startupAction === quickLaunchActionId) window.show()
+    if (startupAction && !runMainAction(startupAction)) window.show()
+  })
 })
 void app.whenReady().then(registerGlobalShortcuts)
 app.on('window-all-closed', () => app.quit())

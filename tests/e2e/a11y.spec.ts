@@ -58,8 +58,8 @@ for (const theme of ['dark', 'light'] as const) {
       await page.getByRole('treeitem', { name: 'main', exact: true }).click()
       await expect(page.getByRole('region', { name: 'Pull request' })).toBeVisible()
       await audit(page, 'Projet, barre latérale et panneau de contexte')
-      await page.getByRole('button', { name: 'Claude dans projet' }).click()
-      await expect(page.getByRole('tab', { name: /Claude · projet/ })).toContainText('attend une réponse')
+      await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+      await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('attend une réponse')
       await audit(page, 'Onglets, agent et terminal')
 
       async function checkDialog(name: string, open: () => Promise<void>, ready?: () => Promise<unknown>) {

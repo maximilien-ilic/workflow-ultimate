@@ -75,6 +75,8 @@ it('garde le badge tant qu’au moins une session attend, même si la fenêtre a
 })
 
 it('notifie les attentes et les fins en arrière-plan et sélectionne le terminal au clic', () => {
+  const retain = vi.spyOn(Set.prototype, 'add')
+  const release = vi.spyOn(Set.prototype, 'delete')
   const mainWindow = window(false)
   const change = registerAgentDesktop(mainWindow)
   change({ ...session, state: 'working' })
@@ -85,8 +87,17 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
     ['agents:desktop', { type: 'play-sound' }],
     ['agents:desktop', { type: 'play-sound' }],
   ])
+  const dismissed = mocks.notifications.mock.calls[0]?.[1] as EventEmitter
   const notification = mocks.notifications.mock.calls[1]?.[1] as EventEmitter
+  expect(retain).toHaveBeenCalledWith(dismissed)
+  expect(retain).toHaveBeenCalledWith(notification)
+  expect(release).not.toHaveBeenCalledWith(dismissed)
+  expect(release).not.toHaveBeenCalledWith(notification)
+  dismissed.emit('close')
+  expect(release).toHaveBeenCalledWith(dismissed)
+  expect(mocks.showWindow).not.toHaveBeenCalled()
   notification.emit('click')
+  expect(release).toHaveBeenCalledWith(notification)
   expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })

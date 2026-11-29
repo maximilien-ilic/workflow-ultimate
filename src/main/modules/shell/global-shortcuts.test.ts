@@ -56,7 +56,10 @@ describe('raccourci global', () => {
     expect((await globalShortcutStatus()).message).toContain('Meta+Shift+W attribué à Workflow Ultimate')
     portalResponse(null, '(@a(ssssssaiai) [],)')
     expect((await globalShortcutStatus()).message).toContain('Meta+Shift+W non attribué à Workflow Ultimate')
-    expect(globalShortcut.register).toHaveBeenCalledWith('Super+Shift+W', expect.any(Function))
+    expect(vi.mocked(globalShortcut.register).mock.calls).toEqual([
+      ['Super+Shift+W', expect.any(Function)],
+      ['Super+Shift+N', expect.any(Function)],
+    ])
     const toggle = vi.mocked(globalShortcut.register).mock.calls[0]![1]
     toggle()
     expect(window.hide).toHaveBeenCalledOnce()
@@ -72,10 +75,12 @@ describe('raccourci global', () => {
     toggle()
     expect(window.restore).toHaveBeenCalledOnce()
 
-    expect(app.once).toHaveBeenCalledWith('will-quit', expect.any(Function))
-    const unregister = vi.mocked(app.once).mock.calls[0]![1]
-    unregister()
-    expect(globalShortcut.unregister).toHaveBeenCalledExactlyOnceWith('Super+Shift+W')
+    expect(vi.mocked(app.once).mock.calls).toEqual([
+      ['will-quit', expect.any(Function)],
+      ['will-quit', expect.any(Function)],
+    ])
+    for (const [, unregister] of vi.mocked(app.once).mock.calls) unregister()
+    expect(vi.mocked(globalShortcut.unregister).mock.calls).toEqual([['Super+Shift+W'], ['Super+Shift+N']])
   })
 
   it('ouvre le lanceur avec Super+Shift+N même si Super+Shift+W est refusé', async () => {
@@ -85,11 +90,15 @@ describe('raccourci global', () => {
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window])
     await registerGlobalShortcuts()
 
-    expect(globalShortcut.register).toHaveBeenCalledWith('Super+Shift+N', expect.any(Function))
+    expect(vi.mocked(globalShortcut.register).mock.calls).toEqual([
+      ['Super+Shift+W', expect.any(Function)],
+      ['Super+Shift+N', expect.any(Function)],
+    ])
     const open = vi.mocked(globalShortcut.register).mock.calls[1]![1]
     open()
     expect(showQuickLaunch).toHaveBeenCalledExactlyOnceWith(window)
 
+    expect(app.once).toHaveBeenCalledExactlyOnceWith('will-quit', expect.any(Function))
     const unregister = vi.mocked(app.once).mock.calls[0]![1]
     unregister()
     expect(globalShortcut.unregister).toHaveBeenCalledExactlyOnceWith('Super+Shift+N')
@@ -109,6 +118,8 @@ describe('raccourci global', () => {
     await registerGlobalShortcuts()
     expect((await globalShortcutStatus()).state).toBe('unavailable')
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('--action window.show'))
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('--action agents.quick-launch'))
+    expect(app.once).not.toHaveBeenCalled()
   })
 
   it('laisse les raccourcis X11 au système', async () => {
