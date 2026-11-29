@@ -122,8 +122,16 @@ export function ShellLayout({
   discoverCommands?: () => Promise<readonly Command[]>
 }) {
   const { settings, ready, error, update } = useSettings()
+  const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })
   const toggle = useCallback(
     (side: Side) => {
+      const focused = document.activeElement
+      const panelId = panelIds[side]
+      if (document.getElementById(panelId)?.contains(focused) || focused?.getAttribute('aria-controls') === panelId) {
+        // Le panneau et sa poignée vont disparaître : déplacer le focus avant leur retrait.
+        panelButtons.current[side]?.focus()
+      }
+
       update((previous) => ({
         ...previous,
         layout: {
@@ -181,6 +189,7 @@ export function ShellLayout({
         {(['left', 'right'] as const).map((side) => (
           <button
             key={side}
+            ref={(button) => { panelButtons.current[side] = button }}
             type="button"
             disabled={!ready}
             aria-pressed={layout[side].visible}
