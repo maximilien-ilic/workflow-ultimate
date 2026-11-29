@@ -2,20 +2,21 @@ import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession } from '../../../shared/ipc'
 import { registerCommand } from '../palette/commands'
+import { selectionLabel, type WorktreeSelection } from '../projects/workspace'
 import { startAgentTab } from './agent-store'
 
 const agents: readonly AgentSession['agent'][] = ['claude-code', 'codex']
 
 export function AgentLaunchCommands({
-  cwd,
-  label,
+  selection,
   refresh,
 }: {
-  cwd: string | undefined
-  label: string | undefined
+  selection: WorktreeSelection | undefined
   refresh: () => Promise<void>
 }) {
   const [error, setError] = useState('')
+  const cwd = selection?.worktree.path
+  const label = selection && selectionLabel(selection)
 
   useEffect(() => {
     if (!cwd || !label) return

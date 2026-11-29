@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AppInfo } from '../shared/ipc'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
-import { selectionLabel, useWorkspace } from './modules/projects/workspace'
+import { useWorkspace } from './modules/projects/workspace'
 import { ShellLayout } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
@@ -66,11 +66,7 @@ export function App() {
           <p>{info ? `v${info.version} · Electron ${info.electron} · Node ${info.node}` : 'Chargement…'}</p>
         )}
         <TerminalArea />
-        <AgentLaunchCommands
-          cwd={selection?.worktree.path}
-          label={selection && selectionLabel(selection)}
-          refresh={refresh}
-        />
+        <AgentLaunchCommands selection={selection} refresh={refresh} />
         <AgentOverview />
         <TaskBoard key={boardProject} projectId={boardProject} focusRequest={taskFocus} onClose={() => setTaskFocus(null)} />
         <ReviewView projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
