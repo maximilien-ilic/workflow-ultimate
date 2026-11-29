@@ -111,3 +111,46 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
     await app.close()
   }
 })
+
+test('le volet Codex restauré après un redémarrage reprend le même thread', async () => {
+  const repo = join(dir, 'proj')
+  execFileSync('git', ['init', '-q', repo])
+  const launch = () => _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'success',
+    },
+  })
+  const app = await launch()
+  let sessionId: string
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Codex dans proj' }).click()
+    const header = page.getByRole('region', { name: 'Agent Codex' })
+    await expect(header.getByRole('button', { name: 'Reprendre' })).toBeVisible()
+    const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+    sessionId = session!.id
+  } finally {
+    await app.close()
+  }
+
+  const restarted = await launch()
+  try {
+    const page = await restarted.firstWindow()
+    const header = page.getByRole('region', { name: 'Agent Codex' })
+    await expect(header.getByRole('status')).toHaveText(/terminé/)
+    await header.getByRole('button', { name: 'Reprendre' }).click()
+    await expect(page.getByRole('tab', { name: /Codex.*\(reprise\)/ })).toBeVisible()
+    expect(await page.evaluate(() => window.wu.invoke('agents:list', {}))).toEqual([
+      expect.objectContaining({ id: sessionId }),
+    ])
+  } finally {
+    await restarted.close()
+  }
+})
