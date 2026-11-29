@@ -81,6 +81,21 @@ function inTransaction(db: DatabaseSync, write: () => void): void {
   }
 }
 
+function assertLegacyIssueSource(db: DatabaseSync, projectId: string, source: string): void {
+  // La migration 007 a laissé la provenance vide pour les projets ayant déjà importé des issues.
+  const links = db.prepare(`
+    SELECT DISTINCT issue_url AS url FROM tasks
+    JOIN projects ON projects.id = tasks.project_id
+    WHERE tasks.project_id = ? AND projects.github_repo IS NULL AND issue_number IS NOT NULL
+  `).all(projectId) as { url: string | null }[]
+  for (const { url } of links) {
+    const previous = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/\d+$/i.exec(url ?? '')?.[1]
+    if (previous && previous.toLowerCase() !== source.toLowerCase()) {
+      throw new Error(`Les issues de ce projet viennent de ${previous}, pas de ${source} : import refusé.`)
+    }
+  }
+}
+
 // Les issues sont liées par numéro : réimporter met à jour les tâches existantes.
 export async function syncIssues(db: DatabaseSync, projectId: string): Promise<void> {
   const path = await checkedProjectPath(db, projectId)
@@ -88,6 +103,7 @@ export async function syncIssues(db: DatabaseSync, projectId: string): Promise<v
   const issues = await fetchAllIssues(path, source)
   const tasks = createTasks(db)
   inTransaction(db, () => {
+    assertLegacyIssueSource(db, projectId, source)
     bindGithubRepo(db, projectId, source)
     for (const issue of issues) tasks.saveIssue(projectId, toTask(issue))
   })
