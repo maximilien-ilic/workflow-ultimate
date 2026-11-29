@@ -1,0 +1,35 @@
+pkgname=workflow-ultimate-bin
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Poste de pilotage d’agents IA pour KDE Plasma'
+arch=('x86_64')
+url='https://github.com/maximilien-ilic/workflow-ultimate'
+license=('MIT')
+depends=('alsa-lib' 'fuse3' 'git' 'gtk3' 'hicolor-icon-theme' 'mesa' 'nss')
+provides=("workflow-ultimate=$pkgver")
+conflicts=('workflow-ultimate')
+options=('!strip')
+
+_appimage="workflow-ultimate-$pkgver-x86_64.AppImage"
+_desktop='io.github.maximilien-ilic.workflow-ultimate.desktop'
+_icon='usr/share/icons/hicolor/512x512/apps/workflow-ultimate.png'
+source=("$url/releases/download/v$pkgver/$_appimage")
+noextract=("$_appimage")
+# shortcut: somme ignorée avant publication, la renseigner dès que l’AppImage de la release est disponible.
+sha256sums=('SKIP')
+
+prepare() {
+  local image="$srcdir/$_appimage"
+  chmod +x "$image"
+  "$image" --appimage-extract "$_desktop"
+  "$image" --appimage-extract "$_icon"
+}
+
+package() {
+  install -Dm755 "$srcdir/$_appimage" "$pkgdir/usr/lib/workflow-ultimate/workflow-ultimate.AppImage"
+  install -d "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
+  ln -s ../lib/workflow-ultimate/workflow-ultimate.AppImage "$pkgdir/usr/bin/workflow-ultimate"
+  sed 's/^Exec=AppRun /Exec=workflow-ultimate /' "$srcdir/squashfs-root/$_desktop" \
+    > "$pkgdir/usr/share/applications/$_desktop"
+  install -Dm644 "$srcdir/squashfs-root/$_icon" "$pkgdir/$_icon"
+}
