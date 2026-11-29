@@ -25,8 +25,10 @@ const api = {
   onTerminalHistoryFlush: (listener: () => void): void => {
     ipcRenderer.on('terminal:flush-history', () => listener())
   },
-  onAgentDesktopEvent: (listener: (event: AgentDesktopEvent) => void): void => {
-    ipcRenderer.on('agents:desktop', (_event, event: AgentDesktopEvent) => listener(event))
+  onAgentDesktopEvent: (listener: (event: AgentDesktopEvent) => void): (() => void) => {
+    const wrapped = (_: unknown, event: AgentDesktopEvent) => listener(event)
+    ipcRenderer.on('agents:desktop', wrapped)
+    return () => ipcRenderer.removeListener('agents:desktop', wrapped)
   },
   onTasksChanged: (listener: (event: TasksChanged) => void): (() => void) => {
     const wrapped = (_: unknown, event: TasksChanged) => listener(event)

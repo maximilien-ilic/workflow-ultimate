@@ -1,5 +1,6 @@
 import { app, Menu, Notification, Tray, nativeImage, type BrowserWindow } from 'electron'
 import { basename } from 'node:path'
+import { agentLabel } from '../../../shared/agent-label'
 import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
@@ -8,6 +9,7 @@ import { showMainWindow } from './single-instance'
 
 const appTitle = 'Workflow Ultimate'
 const notificationLabels = { waiting: 'attend une réponse', done: 'a terminé' }
+const notifications = new Set<Notification>()
 
 function openAgent(window: BrowserWindow, terminalId: string): void {
   if (window.isDestroyed()) return
@@ -28,7 +30,15 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, sou
     icon: appIconPath,
     silent: true,
   })
-  notification.on('click', () => openAgent(window, terminalId))
+  // Garder l'objet Electron accessible tant que le bureau peut encore signaler un clic.
+  notifications.add(notification)
+  const release = () => notifications.delete(notification)
+  notification.once('close', release)
+  notification.once('failed', release)
+  notification.once('click', () => {
+    release()
+    openAgent(window, terminalId)
+  })
   // Libnotify ne transmet pas l'option de son d'Electron. On joue le son depuis l'appli.
   if (soundEnabled()) {
     notification.once('show', () => {
@@ -87,7 +97,6 @@ export function registerAgentDesktop(window: BrowserWindow): (session: AgentSess
     const hasWaiting = waitingSessions.size > 0
     if (wasWaiting !== hasWaiting) tray.setImage(hasWaiting ? waitingIcon : appIcon)
     if (window.isDestroyed() || window.isFocused() || (state !== 'waiting' && state !== 'done')) return
-    const name = agent === 'claude-code' ? 'Claude Code' : 'Codex'
-    notify(window, session, `${name} ${notificationLabels[state]}`, soundEnabled)
+    notify(window, session, `${agentLabel[agent]} ${notificationLabels[state]}`, soundEnabled)
   }
 }

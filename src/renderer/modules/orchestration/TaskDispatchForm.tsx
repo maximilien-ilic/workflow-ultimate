@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession } from '../../../shared/ipc'
 
 export type SendTask = (agent: AgentSession['agent']) => Promise<boolean>
@@ -34,8 +35,8 @@ export function TaskDispatchForm({ send }: { send: SendTask }) {
       <label>
         Agent
         <select name="agent" autoFocus disabled={sending}>
-          <option value="claude-code">Claude Code</option>
-          <option value="codex">Codex</option>
+          <option value="claude-code">{agentLabel['claude-code']}</option>
+          <option value="codex">{agentLabel.codex}</option>
         </select>
       </label>
       <button type="submit" disabled={sending}>

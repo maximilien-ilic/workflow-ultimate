@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
+import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
 import notificationSoundUrl from '../shell/notification.wav'
 
@@ -119,15 +120,13 @@ export const agentStore = {
 }
 
 window.wu.onTaskAgentStarted(({ session, terminalId, branch }) => {
-  const name = session.agent === 'claude-code' ? 'Claude' : 'Codex'
-  const title = `${name} · ${branch}`
+  const title = `${agentLabel[session.agent]} · ${branch}`
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   terminalStore.openAttachedTab(session.cwd, title, terminalId)
 })
 
 export function attachQuickAgent(session: QuickAgentStarted) {
-  const agentName = session.agent === 'claude-code' ? 'Claude' : 'Codex'
-  const title = `${agentName} · ${session.cwd.split('/').at(-1)}`
+  const title = `${agentLabel[session.agent]} · ${session.cwd.split('/').at(-1)}`
   agentStore.started(session.terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   terminalStore.openAttachedTab(session.cwd, title, session.terminalId)
 }

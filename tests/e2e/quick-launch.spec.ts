@@ -107,7 +107,7 @@ exec "$WU_REAL_GIT" "$@"
     const prompt = launcher.getByRole('textbox', { name: 'Prompt' })
     await prompt.fill('Question pour Claude')
     await pressAndClose(launcher, 'Enter')
-    await expect(mainWindow.getByRole('tab', { name: /Claude · actif/ })).toHaveAttribute(
+    await expect(mainWindow.getByRole('tab', { name: /Claude Code · actif/ })).toHaveAttribute(
       'aria-selected',
       'true',
     )

@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgent } from '../agents/agent-store'
 import { terminalStore } from '../terminals/terminal-store'
@@ -161,10 +162,10 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     })
   }
 
-  function launch(agent: AgentSession['agent'], name: string) {
+  function launch(agent: AgentSession['agent']) {
     if (!selected || !label) return
     const cwd = selected.worktree.path
-    const title = `${name} · ${label}`
+    const title = `${agentLabel[agent]} · ${label}`
     void run(async () => {
       const id = await startAgent(cwd, title, { agent })
       terminalStore.openAttachedTab(cwd, title, id)
@@ -265,18 +266,18 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           <button
             type="button"
             disabled={busy}
-            aria-label={`Claude dans ${label}`}
-            onClick={() => launch('claude-code', 'Claude')}
+            aria-label={`${agentLabel['claude-code']} dans ${label}`}
+            onClick={() => launch('claude-code')}
           >
-            Claude
+            {agentLabel['claude-code']}
           </button>
           <button
             type="button"
             disabled={busy}
-            aria-label={`Codex dans ${label}`}
-            onClick={() => launch('codex', 'Codex')}
+            aria-label={`${agentLabel.codex} dans ${label}`}
+            onClick={() => launch('codex')}
           >
-            Codex
+            {agentLabel.codex}
           </button>
           <button
             type="button"

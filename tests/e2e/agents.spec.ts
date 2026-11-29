@@ -30,8 +30,8 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()
 
-  await page.getByRole('button', { name: 'Claude dans proj' }).click()
-  const tab = page.getByRole('tab', { name: /Claude · proj/ })
+  await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+  const tab = page.getByRole('tab', { name: /Claude Code · proj/ })
   await expect(tab).toContainText('attend une réponse')
 
   await page.locator('.terminal-host').first().click()

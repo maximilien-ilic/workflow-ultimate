@@ -30,12 +30,12 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), join(dir, name))
   await page.reload()
 
-  await page.getByRole('button', { name: 'Claude dans alpha' }).click()
-  await expect(page.getByRole('tab', { name: /Claude · alpha/ })).toContainText('attend une réponse')
+  await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
+  await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toContainText('attend une réponse')
   await page.getByRole('treeitem', { name: 'beta', exact: true }).press('ArrowRight')
   await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'Claude dans beta' }).click()
-  const beta = page.getByRole('tab', { name: /Claude · beta/ })
+  await page.getByRole('button', { name: 'Claude Code dans beta' }).click()
+  const beta = page.getByRole('tab', { name: /Claude Code · beta/ })
   await expect(beta).toContainText('attend une réponse')
 
   // On répond à beta (onglet actif) : il termine, alpha reste en attente.
@@ -47,10 +47,10 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   const overview = page.getByRole('dialog', { name: 'Vue d’ensemble des agents' })
   await expect(overview).toBeVisible()
   const items = overview.getByRole('listitem')
-  await expect(items.first()).toContainText('Claude · alpha — attend une réponse')
+  await expect(items.first()).toContainText('Claude Code · alpha — attend une réponse')
   await expect(items.first()).toContainText('Continuer ?') // aperçu des dernières lignes
   await expect(items.nth(1)).toContainText('terminé')
-  await overview.getByRole('button', { name: /Claude · alpha/ }).click()
+  await overview.getByRole('button', { name: /Claude Code · alpha/ }).click()
   const focused = page.locator('.terminal-tab:not([hidden]) .xterm-helper-textarea')
   await expect(focused).toBeFocused()
   await page.keyboard.press('Alt+2')
@@ -64,16 +64,16 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   // Depuis beta (terminé), Ctrl+Shift+J ramène à alpha, le seul agent en attente.
   await page.locator('.terminal-tab:not([hidden]) .terminal-host').click()
   await page.keyboard.press('Control+Shift+J')
-  await expect(page.getByRole('tab', { name: /Claude · alpha/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toHaveAttribute('aria-selected', 'true')
   await expect(focused).toBeFocused()
   await page.keyboard.type('oui\n')
-  await expect(page.getByRole('tab', { name: /Claude · alpha/ })).toContainText('terminé')
+  await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toContainText('terminé')
 
   // Fermer le volet d'alpha : il disparaît de la vue d'ensemble, et Ctrl+Shift+J n'y mène plus.
   await page.locator('.terminal-tab:not([hidden]) .terminal-host').click()
   await page.keyboard.press('Control+Shift+W')
   await page.keyboard.press('Control+Shift+A')
   await expect(overview.getByRole('listitem')).toHaveCount(1)
-  await expect(overview.getByRole('listitem').first()).toContainText('Claude · beta')
+  await expect(overview.getByRole('listitem').first()).toContainText('Claude Code · beta')
   await app.close()
 })

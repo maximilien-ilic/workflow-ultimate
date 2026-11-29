@@ -47,10 +47,14 @@ const actions = new Map<string, () => void>([
   ],
 ])
 
-export function runMainAction(id: string): void {
+export function runMainAction(id: string): boolean {
   const action = actions.get(id)
-  if (action) action()
-  else console.warn(`Action inconnue : ${id}`)
+  if (!action) {
+    console.warn(`Action inconnue : ${id}`)
+    return false
+  }
+  action()
+  return true
 }
 
 export function registerSingleInstance(): boolean {

@@ -34,8 +34,8 @@ async function openProject(page: Page, repo: string) {
   await page.reload()
   await page.getByRole('button', { name: 'Terminal dans projet' }).click()
   const terminalId = (await page.locator('.terminal-host').getAttribute('data-terminal-id'))!
-  await page.getByRole('button', { name: 'Claude dans projet' }).click()
-  await expect(page.getByRole('tab', { name: /Claude · projet/ })).toContainText('attend une réponse')
+  await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+  await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('attend une réponse')
   const [agent] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
   return { project, terminalId, agent: agent! }
 }

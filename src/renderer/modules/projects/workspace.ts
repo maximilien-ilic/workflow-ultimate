@@ -132,7 +132,9 @@ export function useWorkspace({ followSelection = false } = {}) {
     worktrees.map((worktree) => ({ project, worktree })),
   )
   const activePath = path ?? recentWorktree(groups, recent[0])
-  const selected = targets.find(({ worktree }) => worktree.path === activePath) ?? targets[0]
+  // Le lanceur ne doit pas envoyer un prompt ailleurs si sa cible récente a disparu.
+  const defaultTarget = followSelection && recent.length > 0 ? undefined : targets[0]
+  const selected = targets.find(({ worktree }) => worktree.path === activePath) ?? defaultTarget
   const projectId = selected?.project.id
   const polling = useRef(false)
   useEffect(() => {
@@ -173,7 +175,7 @@ export function useWorkspace({ followSelection = false } = {}) {
     }
   }, [projectId])
 
-  return { groups, selected, select, refresh, error, recent, collapsed, expand }
+  return { groups, targets, selected, select, refresh, error, recent, collapsed, expand }
 }
 
 export type Workspace = ReturnType<typeof useWorkspace>

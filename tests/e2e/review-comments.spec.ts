@@ -34,8 +34,8 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
       await focusTerminal()
       await page.keyboard.press('Control+Shift+G')
     }
-    await page.getByRole('button', { name: 'Claude dans proj' }).click()
-    await expect(page.getByRole('tab', { name: /Claude · proj/ })).toContainText('terminé')
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · proj/ })).toContainText('terminé')
     await openReview()
     const comments = review.getByRole('region', { name: 'Commentaires de revue' })
     const add = async (line: string, message: string) => {
