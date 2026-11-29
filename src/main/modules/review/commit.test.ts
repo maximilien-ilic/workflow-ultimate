@@ -119,6 +119,20 @@ describe('commitChanges', () => {
     expect(git(repo, 'status', '--porcelain')).toBe('')
   })
 
+  it('préserve les fichiers indexés si le commit sans sélection échoue', async () => {
+    writeFileSync(join(repo, 'a.txt'), 'version indexée\n')
+    git(repo, 'add', 'a.txt')
+    writeFileSync(join(repo, 'a.txt'), 'version sur disque\n')
+    writeFileSync(join(repo, 'b.txt'), 'non suivi\n')
+    git(repo, 'config', 'user.name', '')
+    git(repo, 'config', 'user.email', '')
+
+    await expect(commitChanges(repo, 'refusé')).rejects.toThrow(/ident|name/i)
+
+    expect(git(repo, 'show', ':a.txt')).toBe('version indexée')
+    expect(git(repo, 'status', '--short')).toBe('MM a.txt\n?? b.txt')
+  })
+
   it("affiche l'erreur de git telle quelle quand il n'y a rien à commiter", async () => {
     await expect(commitChanges(repo, 'vide')).rejects.toThrow(/nothing to commit|rien à valider/)
   })
