@@ -112,6 +112,8 @@ En thème clair, les valeurs suivantes remplacent les couleurs du thème sombre.
 
 Pour personnaliser une commande enregistrée, sélectionnez-la dans la palette puis choisissez « Modifier le raccourci ».
 
+Dans la palette, la recherche de sessions affiche celles dont le volet est ouvert. Sélectionner une session donne le focus à son terminal. [PR #287](https://github.com/maximilien-ilic/workflow-ultimate/pull/287)
+
 Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ctrl+Alt+B peut aussi être reçu comme Meta+Ctrl+B par le shell. Les raccourcis applicatifs avec Ctrl utilisent Maj dans un terminal.
 
 ### Raccourcis globaux (hors fenêtre, modifiables dans Configuration système → Raccourcis)

@@ -40,14 +40,14 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ### shell
 - L'appli démarre en moins de 1,5 s (démarrage à froid, mesuré) et restaure la dernière disposition (projet, onglets, tailles des panneaux).
 - Avec « Suivre le thème KDE », l’appli garde le texte et le fond de son propre thème si la paire KDE a un contraste inférieur à 4,5:1. L’accent KDE peut toujours s’appliquer.
-- Les réglages sont stockés dans `~/.config/workflow-ultimate/` et les données (SQLite) dans `~/.local/share/workflow-ultimate/`.
+- L’application range les réglages sous `$XDG_CONFIG_HOME/workflow-ultimate/` et les données SQLite sous `$XDG_DATA_HOME/workflow-ultimate/`. Par défaut, elle utilise `~/.config` et `~/.local/share` comme racines.
 - Icône dans le tray KDE (StatusNotifierItem) avec un badge quand un agent attend une réponse.
 - Notifications natives (freedesktop) quand un agent finit ou attend une réponse et que la fenêtre est sans focus. Un clic affiche son onglet. Le menu du tray permet de couper le son des notifications.
 - **Raccourcis globaux** (même quand la fenêtre n'a pas le focus) via le portail xdg `GlobalShortcuts`, que KDE supporte (feature Electron `GlobalShortcutsPortal`). Ils apparaissent et se modifient dans Configuration système → Raccourcis. Repli : des actions du `.desktop` / la CLI `workflow-ultimate --action <id>` envoyées à l'instance unique, à lier à un raccourci KDE.
 - Si l'appli plante, elle repart sur le même état (les PTY des agents tournent dans un processus séparé et survivent au rechargement de l'interface).
 
 ### projects
-- Ajouter un repo (glisser-déposer, sélecteur de dossier, ou scan de `~/orca/projects`).
+- Ajouter un repo (glisser-déposer, sélecteur de dossier, ou scan d’un dossier choisi comme `~/orca/projects`).
 - Barre latérale : projets → worktrees, avec la branche, le nombre de fichiers modifiés et les commits d'avance ou de retard.
 - Créer un worktree depuis une branche ou un ticket GitHub (`#12` → branche `feat/12-slug`), et le supprimer proprement (alerte s'il reste des changements non commités).
 

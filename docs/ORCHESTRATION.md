@@ -10,7 +10,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 | Décisions d'architecture | `docs/adr/NNNN-titre.md` |
 | Plan et ordre | `docs/ROADMAP.md` → milestones GitHub |
 | Travail à faire | Issues GitHub (une par ligne de la roadmap) |
-| Avancement | GitHub Project « Workflow Ultimate » (Kanban) |
+| Avancement | États des issues et des PR GitHub |
 | Règles pour les agents | `AGENTS.md` (lu par Codex) et `CLAUDE.md` (renvoie vers AGENTS.md) |
 
 ## 2. Labels
@@ -22,7 +22,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 - `needs-decision` : bloquée sur une décision humaine
 - `priority:high` (le reste a la priorité normale)
 
-## 3. Colonnes du Project
+## 3. Colonnes prévues pour le Project GitHub « Workflow Ultimate »
 
 `Backlog` → `Ready` (agent-ready et dépendances terminées) → `In progress` → `In review` (PR ouverte) → `Done`
 
@@ -57,7 +57,7 @@ Avant chaque commit, lancez `npm run typecheck && npm run lint && npm test`. La 
 
 ## 6. Branches et commits
 
-- Branches : `feat/<n>-slug`, `fix/<n>-slug`, `chore/<n>-slug`. `main` est protégée : on y entre uniquement par PR avec la CI verte.
+- Branches : `feat/<n>-slug`, `fix/<n>-slug`, `chore/<n>-slug`. Pour intégrer dans `main`, suivez la règle de revue et de CI du §5.
 - Commits au format Conventional Commits (`feat(agents): …`), squash au merge.
 - Versions en SemVer ; on tague `v0.<milestone>.0` à la fin de chaque milestone.
 
