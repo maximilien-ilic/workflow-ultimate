@@ -1,4 +1,5 @@
 import type { BrowserWindow, WebContents } from 'electron'
+import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import type { QuickAgentStarted } from '../../../shared/ipc'
 import { createRendererWindow } from './window'
 
@@ -21,7 +22,7 @@ export function showQuickLaunch(parent: BrowserWindow): void {
 
   const window = createRendererWindow(
     { ...launchWindowSize, parent, title: 'Lancement rapide', resizable: false, autoHideMenuBar: true },
-    'quick-launch',
+    QUICK_LAUNCH_HASH,
   )
   launcher = window
   window.once('closed', () => {

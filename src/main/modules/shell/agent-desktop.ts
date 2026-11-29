@@ -9,6 +9,7 @@ import { showMainWindow } from './single-instance'
 
 const appTitle = 'Workflow Ultimate'
 const notificationLabels = { waiting: 'attend une réponse', done: 'a terminé' }
+const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
 function openAgent(window: BrowserWindow, terminalId: string): void {
@@ -32,6 +33,12 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, sou
   })
   // Garder l'objet Electron accessible tant que le bureau peut encore signaler un clic.
   notifications.add(notification)
+  // Libnotify peut omettre « close » ; on garde la main sur les clics les plus récents.
+  if (notifications.size > MAX_RETAINED_NOTIFICATIONS) {
+    const oldest = notifications.values().next().value!
+    notifications.delete(oldest)
+    oldest.close()
+  }
   const release = () => notifications.delete(notification)
   notification.once('close', release)
   notification.once('failed', release)
