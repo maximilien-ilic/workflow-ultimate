@@ -145,8 +145,8 @@ export function createHost(send: (event: HostEvent) => void, bufferSize = 1_000_
     if (terminal.exited) return close(request.id)
     terminal.closing = true
     failWrites(terminal, 'Le PTY ferme pendant l’écriture.')
-    if (request.expiredSpawn && !terminal.killTimer) {
-      // Personne ne peut fermer ce PTY à la main s'il survit au premier signal.
+    if (!terminal.killTimer) {
+      // Le volet n’est plus accessible pour arrêter un processus qui ignore SIGHUP.
       terminal.killTimer = setTimeout(() => {
         try {
           terminal.pty.kill('SIGKILL')

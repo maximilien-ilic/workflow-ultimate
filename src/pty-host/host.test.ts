@@ -210,7 +210,7 @@ describe('pty-host', () => {
     expect(events).toEqual([{ type: 'closed', id: 'absent' }])
   })
 
-  it('tue un lancement expiré qui ignore SIGHUP avant de confirmer sa fermeture', async () => {
+  it.each([undefined, true] as const)('tue un processus qui ignore SIGHUP à la fermeture (lancement expiré : %s)', async (expiredSpawn) => {
     const { host, events, output, waitFor } = setup()
     host.handle({
       type: 'spawn',
@@ -226,8 +226,7 @@ describe('pty-host', () => {
       ...base,
     })
     await waitFor(() => output('t1').includes('prêt'))
-    const request = { type: 'kill', id: 't1', expiredSpawn: true } as const
-    host.handle(request)
+    host.handle(expiredSpawn ? { type: 'kill', id: 't1', expiredSpawn } : { type: 'kill', id: 't1' })
     await waitFor(() => events.some((event) => event.type === 'closed'))
     expect(events).toContainEqual({ type: 'exit', id: 't1', exitCode: 0, signal: constants.signals.SIGKILL })
     expect(events.at(-1)).toEqual({ type: 'closed', id: 't1' })
