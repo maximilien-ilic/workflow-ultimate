@@ -88,6 +88,9 @@ export async function pushBranch(repo: string): Promise<string> {
   ])
   const [, upstreamRemote, upstreamRef] = upstream.split('\n').find((line) => line.startsWith(branch + '\0'))
     ?.split('\0') ?? []
+  if (upstreamRemote === '.') {
+    throw new Error('La branche suivie est une branche locale. Configurez une branche distante avant de pousser.')
+  }
   const args = ['-c', 'credential.interactive=false', 'push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no']
   if (!upstreamRemote || !upstreamRef) args.push('--set-upstream')
   args.push('--', upstreamRemote || 'origin', `${branch}:${upstreamRef || branch}`)
