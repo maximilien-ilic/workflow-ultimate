@@ -1,3 +1,5 @@
+const MAX_BMP_CODE_POINT = 0xffff
+
 // Garde les `capacity` derniers caractères de sortie d'un terminal, pour les rejouer à une reconnexion.
 export class RingBuffer {
   private chunks: string[] = []
@@ -15,8 +17,11 @@ export class RingBuffer {
         this.chunks.shift()
         this.size -= first.length
       } else {
-        this.chunks[0] = first.slice(excess)
-        this.size -= excess
+        // La coupure peut tomber entre les deux unités UTF-16 d’un même caractère.
+        const cutSurrogatePair = (first.codePointAt(excess - 1) ?? 0) > MAX_BMP_CODE_POINT
+        const trim = cutSurrogatePair ? excess + 1 : excess
+        this.chunks[0] = first.slice(trim)
+        this.size -= trim
       }
     }
   }

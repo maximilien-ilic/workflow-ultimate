@@ -16,6 +16,15 @@ describe('RingBuffer', () => {
     expect(buf.read()).toBe('defgh')
   })
 
+  it.each([
+    [4, '猫xy'],
+    [5, '😀猫xy'],
+  ])('garde seulement des caractères complets avec une capacité de %i', (capacity, suffix) => {
+    const buf = new RingBuffer(capacity)
+    buf.push('a😀猫xy')
+    expect(buf.read()).toBe(suffix)
+  })
+
   it('accepte un morceau plus gros que la capacité', () => {
     const buf = new RingBuffer(3)
     buf.push('0123456789')
