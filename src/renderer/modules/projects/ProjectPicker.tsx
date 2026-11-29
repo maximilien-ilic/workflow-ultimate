@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { findCommands, registerCommand } from '../palette/commands'
-import { worktreeLabel, type Workspace } from './workspace'
-
-type Choice = { key: string; title: string; projectId: string; path: string }
+import { workspaceChoices, type Workspace, type WorkspaceChoice } from './workspace'
 
 export function ProjectPicker({ workspace }: { workspace: Workspace }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -12,19 +10,7 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
   const [active, setActive] = useState(0)
   const ranks = new Map(workspace.recent.map((key, index) => [key, index]))
   const rank = (key: string) => ranks.get(key) ?? workspace.recent.length
-  const choices = workspace.groups.flatMap(({ project, worktrees }) => {
-    const main = worktrees.find((worktree) => worktree.main) ?? worktrees[0]
-    if (!main) return []
-    return [
-      { key: `project:${project.id}`, title: project.name, projectId: project.id, path: main.path },
-      ...worktrees.map((worktree) => ({
-        key: `worktree:${worktree.path}`,
-        title: `${project.name} · ${worktreeLabel(worktree)}`,
-        projectId: project.id,
-        path: worktree.path,
-      })),
-    ]
-  })
+  const choices = workspaceChoices(workspace.groups)
   choices.sort((a, b) => rank(a.key) - rank(b.key))
   const matches = findCommands(choices, query)
   const index = Math.min(active, matches.length - 1)
@@ -57,7 +43,7 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
       document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
   }, [activeId])
 
-  function select(choice: Choice) {
+  function select(choice: WorkspaceChoice) {
     workspace.expand(choice.projectId, true)
     workspace.select(choice.path, choice.key)
     dialog.current?.close()

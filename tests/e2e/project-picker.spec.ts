@@ -15,7 +15,7 @@ test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', a
       { cwd: repo },
     )
   }
-  execFileSync('git', ['worktree', 'add', '-q', '-b', 'feature/rapide', outputPath('linked')], { cwd: beta })
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'feature/rapide', outputPath('linked worktree')], { cwd: beta })
 
   const launch = () =>
     _electron.launch({
@@ -64,6 +64,25 @@ test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', a
     const picker = page.getByRole('dialog', { name: 'Projets et worktrees' })
     await expect(picker.getByRole('option').first()).toHaveText('alpha')
     await expect(picker.getByRole('option').nth(1)).toHaveText('bêta · feature/rapide')
+    await picker.getByRole('combobox').press('Escape')
+
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    const search = palette.getByRole('combobox')
+    await search.fill('betaftrrp')
+    await expect(palette.getByRole('option', { selected: true })).toHaveText('bêta · feature/rapide')
+    await expect(search).toHaveAttribute('aria-activedescendant', /^\S+$/)
+    await search.press('Enter')
+    const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
+    await expect(tree.getByRole('treeitem', { name: 'feature/rapide' })).toHaveAttribute(
+      'aria-selected', 'true',
+    )
+
+    await page.keyboard.press('Control+Shift+P')
+    await search.fill('alpha')
+    await expect(palette.getByRole('option', { selected: true })).toHaveText('alpha')
+    await search.press('Enter')
+    await expect(page.getByRole('button', { name: 'Terminal dans alpha' })).toBeVisible()
   } finally {
     await restarted.close()
   }
