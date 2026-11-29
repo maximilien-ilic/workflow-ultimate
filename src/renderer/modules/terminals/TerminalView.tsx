@@ -21,6 +21,8 @@ type Props = {
   onFocus: () => void
 }
 
+const RESIZE_RETRY_DELAY_MS = 100
+
 const ack = (id: string, chars: number) => void window.wu.invoke('terminal:ack', { id, chars })
 
 // Un split remonte xterm alors qu'un collage peut encore attendre une réponse IPC.
@@ -164,14 +166,29 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
 
     const input = term.onData((data) => enqueueInput(id, data))
     let requestedSize: { cols: number; rows: number } | undefined
-    const syncSize = () => {
-      if (!ready || restoring || !el.clientWidth || !el.clientHeight) return
+    let resizeRetry: ReturnType<typeof setTimeout> | undefined
+    const syncSize = (canRetry = true) => {
+      if (disposed || !ready || restoring || !el.clientWidth || !el.clientHeight) return
       const { cols, rows } = term
       if (requestedSize?.cols === cols && requestedSize.rows === rows) return
-      requestedSize = { cols, rows }
-      void window.wu.invoke('terminal:resize', { id, cols, rows }).catch(console.error)
+      clearTimeout(resizeRetry)
+      const request = { cols, rows }
+      requestedSize = request
+      void window.wu.invoke('terminal:resize', { id, ...request }).catch((error: unknown) => {
+        if (disposed || requestedSize !== request) return
+        if (!canRetry) {
+          requestedSize = undefined
+          console.error(error)
+          return
+        }
+        // Une demande plus récente ou le démontage annule ce nouvel envoi.
+        resizeRetry = setTimeout(() => {
+          requestedSize = undefined
+          syncSize(false)
+        }, RESIZE_RETRY_DELAY_MS)
+      })
     }
-    const resized = term.onResize(syncSize)
+    const resized = term.onResize(() => syncSize())
     const observer = new ResizeObserver(() => {
       if (restoring) return
       fit.fit()
@@ -224,6 +241,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
 
     return () => {
       disposed = true
+      clearTimeout(resizeRetry)
       stopSaving()
       observer.disconnect()
       input.dispose()

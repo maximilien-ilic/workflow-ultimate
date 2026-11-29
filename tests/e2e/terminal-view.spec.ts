@@ -297,3 +297,50 @@ test('redimensionne le PTY du volet existant après un split', async () => {
     await app.close()
   }
 })
+
+test('retente le redimensionnement du PTY après un rejet sans changement de taille', async () => {
+  const repo = join(dir, 'avec-pty')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans avec-pty' }).click()
+    const host = page.locator('.terminal-host')
+    const id = (await host.getAttribute('data-terminal-id'))!
+    await host.click()
+    await page.keyboard.type('echo pret-$((6*7))\n')
+    await expect.poll(() => screenOf(page, id)).toMatch(/^pret-42$/m)
+
+    const resizeLog = join(dir, 'resize.log')
+    await app.evaluate(({ ipcMain }, log) => {
+      const { appendFileSync } = process.getBuiltinModule('node:fs')!
+      let first = true
+      ipcMain.removeHandler('terminal:resize')
+      ipcMain.handle('terminal:resize', (_event, size: { id: string; cols: number; rows: number }) => {
+        appendFileSync(log, JSON.stringify(size) + '\n')
+        if (first) {
+          first = false
+          throw new Error('échec transitoire')
+        }
+        return null
+      })
+    }, resizeLog)
+
+    await page.reload()
+    await expect(host).toHaveCount(1)
+    const requests = () => existsSync(resizeLog)
+      ? readFileSync(resizeLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+      : []
+    await expect.poll(requests).toHaveLength(2)
+    const [first, retry] = requests()
+    expect(first).toEqual({ id, cols: expect.any(Number), rows: expect.any(Number) })
+    expect(retry).toEqual(first)
+  } finally {
+    await app.close()
+  }
+})
