@@ -187,3 +187,9 @@ export async function startAgent(
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   return terminalId
 }
+
+export async function startAgentTab(cwd: string, label: string, agent: AgentSession['agent']): Promise<void> {
+  const title = `${agentLabel[agent]} · ${label}`
+  const terminalId = await startAgent(cwd, title, { agent })
+  terminalStore.openAttachedTab(cwd, title, terminalId)
+}
