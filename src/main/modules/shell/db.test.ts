@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -113,6 +113,31 @@ describe('migrate', () => {
 })
 
 describe('openDatabase', () => {
+  it('crée la base et ses fichiers WAL avec des permissions privées', () => {
+    const directory = join(dir, 'data')
+    const file = join(directory, 'app.db')
+    using db = openDatabase(file, [m1])
+    expect(version(db)).toBe(1)
+    expect(statSync(directory).mode & 0o777).toBe(0o700)
+    for (const path of [file, `${file}-wal`, `${file}-shm`]) {
+      expect(statSync(path).mode & 0o777, path).toBe(0o600)
+    }
+  })
+
+  it('resserre les permissions d’une base existante sans perdre ses données', () => {
+    const file = join(dir, 'app.db')
+    using previous = new DatabaseSync(file)
+    previous.exec('PRAGMA journal_mode = WAL')
+    migrate(previous, [m1])
+    previous.exec('INSERT INTO a DEFAULT VALUES')
+    const files = [file, `${file}-wal`, `${file}-shm`]
+    for (const path of files) chmodSync(path, 0o644)
+
+    using db = openDatabase(file, [m1])
+    expect(db.prepare('SELECT id FROM a').all()).toEqual([{ id: 1 }])
+    for (const path of files) expect(statSync(path).mode & 0o777, path).toBe(0o600)
+  })
+
   it("ne modifie pas une base plus récente que l'appli avant de la refuser", () => {
     const file = join(dir, 'app.db')
     const db = new DatabaseSync(file)
