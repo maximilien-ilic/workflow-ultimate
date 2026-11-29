@@ -44,7 +44,11 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
 
   // En-tête de l'agent : état lisible, puis « Reprendre » une fois le processus terminé.
   const header = page.getByRole('region', { name: 'Agent Claude Code' })
-  await expect(header.getByRole('status')).toHaveText(/terminé/)
+  const status = header.getByRole('status')
+  await expect(status).toHaveText(/terminé/)
+  await expect(status.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(63, 185, 80)')
+  await page.getByRole('button', { name: 'Thème clair', exact: true }).click()
+  await expect(status.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(33, 108, 53)')
   // Après un rechargement, l'en-tête restauré est réconcilié avec le main : l'agent est fini, donc « Reprendre ».
   await page.reload()
   await expect(header.getByRole('button', { name: 'Reprendre' })).toBeVisible()

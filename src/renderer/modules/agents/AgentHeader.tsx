@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
 import { stateLabel, startAgent, type AgentInfo } from './agent-store'
+import { AgentStateIcon } from './AgentStateIcon'
 
 function elapsed(since: number, now: number): string {
   const s = Math.max(0, Math.floor((now - since) / 1000))
@@ -18,12 +19,12 @@ export function AgentHeader({ terminalId, info, cwd }: { terminalId: string; inf
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  const { icon, text } = stateLabel[info.state]
+  const { text } = stateLabel[info.state]
 
   return (
     <section className="agent-header" data-state={info.state} aria-label={`Agent ${agentLabel[info.agent]}`}>
       <span className="agent-state" role="status">
-        <span aria-hidden="true">{icon}</span> {text}
+        <AgentStateIcon state={info.state} /> {text}
       </span>
       <span>{agentLabel[info.agent]}</span>
       <span title={cwd}>{cwd.split('/').at(-1)}</span>

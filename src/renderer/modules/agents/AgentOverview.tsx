@@ -3,6 +3,7 @@ import { registerCommand } from '../palette/commands'
 import { terminalStore } from '../terminals/terminal-store'
 import { lastLines } from '../terminals/terminal-instances'
 import { agentStore, stateLabel } from './agent-store'
+import { AgentStateIcon } from './AgentStateIcon'
 import { nextWaiting, sortForOverview } from './overview'
 
 // Seuls les agents dont le volet est encore ouvert : un volet fermé n'est plus atteignable.
@@ -48,7 +49,7 @@ export function AgentOverview() {
       {agents.length === 0 && <p>Aucun agent lancé.</p>}
       <ul>
         {agents.map(([terminalId, info]) => {
-          const { icon, text } = stateLabel[info.state]
+          const { text } = stateLabel[info.state]
           return (
             <li key={terminalId}>
               <button
@@ -58,7 +59,7 @@ export function AgentOverview() {
                   terminalStore.showPane(terminalId)
                 }}
               >
-                <span aria-hidden="true">{icon}</span> {info.title} — {text}
+                <AgentStateIcon state={info.state} /> {info.title} — {text}
               </button>
               <pre aria-hidden="true">{lastLines(terminalId, 5).join('\n')}</pre>
             </li>
