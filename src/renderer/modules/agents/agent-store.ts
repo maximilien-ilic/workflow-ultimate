@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
+import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
 import notificationSoundUrl from '../shell/notification.wav'
@@ -18,7 +19,7 @@ export type AgentInfo = {
 }
 
 const KEY = 'wu.agents'
-const mainWindow = window.location.hash !== '#quick-launch'
+const mainWindow = window.location.hash !== QUICK_LAUNCH_HASH
 const agents = new Map<string, AgentInfo>(load())
 const listeners = new Set<() => void>()
 let version = 0
