@@ -107,7 +107,11 @@ async function reconcile() {
   for (const [terminalId, info] of agents) {
     const session = sessions.find((s) => s.id === info.sessionId)
     if (!session || before.get(terminalId) !== info) continue
-    agents.set(terminalId, { ...info, state: session.state, exited: session.terminalId !== terminalId })
+    // Une reprise partage l'identifiant de session avec le volet d'origine.
+    const stillAttached = session.terminalId === terminalId
+    const exitedDuringReload = !info.exited && session.terminalId === null
+    const state = stillAttached || exitedDuringReload ? session.state : info.state
+    agents.set(terminalId, { ...info, state, exited: !stillAttached })
   }
   changed()
 }
