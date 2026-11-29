@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog } from 'electron'
 import type { DatabaseSync } from 'node:sqlite'
-import type { PickResult } from '../../../shared/ipc'
+import type { IpcResponse, PickResult } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { readAppSettings } from '../shell/settings'
 import { gitStatus } from './git-status'
@@ -16,6 +16,27 @@ import {
 } from './worktrees'
 
 export const projectWorkspaces = () => readAppSettings().orcaImport?.workspaces ?? defaultWorkspaces()
+
+// Lancer tous les sous-processus d'un coup retarde le traitement des autres IPC.
+const WORKTREE_STATUS_CONCURRENCY = 8
+
+async function worktreeSnapshot(repo: string): Promise<IpcResponse<'worktrees:snapshot'>> {
+  const worktrees = await listWorktrees(repo)
+  const snapshot: IpcResponse<'worktrees:snapshot'> = []
+  let nextIndex = 0
+
+  async function readStatuses() {
+    while (nextIndex < worktrees.length) {
+      const index = nextIndex++
+      const worktree = worktrees[index]!
+      const status = await gitStatus(worktree.path).catch(() => null)
+      snapshot[index] = { ...worktree, status }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(WORKTREE_STATUS_CONCURRENCY, worktrees.length) }, readStatuses))
+  return snapshot
+}
 
 async function addAll(db: DatabaseSync, paths: string[]): Promise<PickResult> {
   const result: PickResult = { added: [], rejected: [] }
@@ -50,19 +71,9 @@ export function registerProjectHandlers(db: DatabaseSync): void {
   const repoOf = (projectId: string) => getProject(db, projectId).path
 
   handle('worktrees:list', ({ projectId }) => listWorktrees(repoOf(projectId)))
-  async function worktreeSnapshot(projectId: string) {
-    const worktrees = await listWorktrees(repoOf(projectId))
-    return Promise.all(
-      worktrees.map(async (worktree) => ({
-        ...worktree,
-        status: await gitStatus(worktree.path).catch(() => null),
-      })),
-    )
-  }
-
-  handle('worktrees:snapshot', ({ projectId }) => worktreeSnapshot(projectId))
+  handle('worktrees:snapshot', ({ projectId }) => worktreeSnapshot(repoOf(projectId)))
   handle('worktrees:status', async ({ projectId }) =>
-    (await worktreeSnapshot(projectId)).map(({ path, status }) => ({ path, status })),
+    (await worktreeSnapshot(repoOf(projectId))).map(({ path, status }) => ({ path, status })),
   )
   handle('worktrees:create', ({ projectId, branch, create }) =>
     createWorktree(repoOf(projectId), projectWorkspaces(), { branch, create }),
