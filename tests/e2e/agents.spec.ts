@@ -56,6 +56,10 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
     /attend une réponse/,
   )
 
+  await page.reload()
+  await expect(resumed).toContainText('attend une réponse')
+  await expect(tab.filter({ hasNotText: '(reprise)' })).toContainText('terminé')
+
   // Fermer l'onglet repris : il disparaît, et son agent est arrêté.
   await page
     .getByRole('region', { name: 'Agent Claude Code' })
