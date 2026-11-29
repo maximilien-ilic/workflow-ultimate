@@ -13,6 +13,7 @@ async function audit(page: Page, view: string, selector?: string) {
   const violations = await page.evaluate(async (context) => {
     const { violations } = await (window as Window & { axe: typeof axe }).axe.run(context ?? document)
     return violations
+      // Le contraste du texte est un critère WCAG AA même si axe classe la violation sous « serious ».
       .filter(({ impact, id }) => impact === 'serious' || impact === 'critical' || id === 'color-contrast')
       .map(({ id, nodes }) => ({ id, elements: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))
   }, selector)

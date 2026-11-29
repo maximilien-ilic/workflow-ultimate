@@ -4,13 +4,20 @@ import type { KdePalette } from '../../../shared/ipc'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
 
-function parseColor(value: string | undefined): { css: string; light: boolean } | undefined {
+// Linéarisation sRGB pour la luminance relative WCAG.
+function linearize(channel: number): number {
+  const srgb = channel / 255
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+}
+
+function parseColor(value: string | undefined): { css: string; light: boolean; luminance: number } | undefined {
   if (!value || !/^\d{1,3},\s*\d{1,3},\s*\d{1,3}(?:,\s*255)?$/.test(value)) return
   const [red = 0, green = 0, blue = 0] = value.split(',').map(Number)
   if (red > 255 || green > 255 || blue > 255) return
   return {
     css: `rgb(${red}, ${green}, ${blue})`,
     light: 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 128,
+    luminance: 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue),
   }
 }
 
@@ -35,13 +42,17 @@ function parsePalette(text: string): KdePalette {
   const foreground = parseColor(entries.get('Colors:Window/ForegroundNormal'))
   const accent = parseColor(entries.get('General/AccentColor')) ??
     parseColor(entries.get('Colors:Selection/BackgroundNormal'))
+
+  if (!background || !foreground) return { accent: accent?.css }
+  const brighter = Math.max(background.luminance, foreground.luminance)
+  const darker = Math.min(background.luminance, foreground.luminance)
+  if ((brighter + 0.05) / (darker + 0.05) < 4.5) return { accent: accent?.css }
+
   return {
     accent: accent?.css,
-    ...(background && foreground ? {
-      background: background.css,
-      foreground: foreground.css,
-      scheme: background.light ? 'light' : 'dark',
-    } : {}),
+    background: background.css,
+    foreground: foreground.css,
+    scheme: background.light ? 'light' : 'dark',
   }
 }
 
