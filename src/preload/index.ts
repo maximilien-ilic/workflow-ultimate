@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { ipcRequestSchemas } from '../shared/ipc'
 import type {
   AgentDesktopEvent,
   AgentEvent,
@@ -21,8 +22,13 @@ ipcRenderer.on('shell:agent-action', (_event, action: ShellAgentAction) => {
 })
 
 const api = {
-  invoke: <C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<IpcResponse<C>> =>
-    ipcRenderer.invoke(channel, req),
+  invoke: async <C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<IpcResponse<C>> => {
+    // Le type TypeScript disparaît dans le renderer. Seuls les canaux du contrat traversent le pont.
+    if (typeof channel !== 'string' || !Object.hasOwn(ipcRequestSchemas, channel)) {
+      throw new Error('Canal IPC non autorisé')
+    }
+    return ipcRenderer.invoke(channel, req)
+  },
   // Chemin local d'un fichier ou dossier déposé (glisser-déposer) ; chaîne vide s'il n'en a pas.
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   // Sortie et fin des terminaux, poussées par le main. Renvoie la fonction de désabonnement.
