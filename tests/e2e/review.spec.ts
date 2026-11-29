@@ -80,7 +80,7 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await review.getByRole('textbox', { name: 'Message de commit' }).fill('chore: supprimer le fichier obsolète')
   await review.getByRole('button', { name: 'Commiter' }).click()
   await expect.poll(() => git('log', '-1', '--format=%s').toString().trim()).toBe('chore: supprimer le fichier obsolète')
-  expect(git('status', '--porcelain').toString().trim()).toBe('?? tardif.txt')
+  await expect.poll(() => git('status', '--porcelain').toString().trim()).toBe('?? tardif.txt')
 
   // Sans dépôt distant, l'erreur de git s'affiche telle quelle.
   await review.getByRole('button', { name: 'Pousser' }).click()
