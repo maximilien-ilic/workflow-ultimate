@@ -12,8 +12,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { branchForIssue, createWorktree, listWorktrees, removeWorktree } from './worktrees'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { branchForIssue, createWorktree, issueBranch, listWorktrees, removeWorktree } from './worktrees'
 
 let dir: string
 let repo: string
@@ -29,7 +29,10 @@ beforeEach(() => {
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
   git(repo, 'branch', 'existante')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('branchForIssue', () => {
   it.each([
@@ -38,6 +41,25 @@ describe('branchForIssue', () => {
     [7, 'x'.repeat(80), `feat/7-${'x'.repeat(40)}`],
   ])('#%i « %s » → %s', (n, title, branch) => {
     expect(branchForIssue(n, title)).toBe(branch)
+  })
+})
+
+describe('issueBranch', () => {
+  it('résout le ticket dans le dépôt du projet avec les invites désactivées', async () => {
+    writeFileSync(join(dir, 'gh'), [
+      '#!/bin/sh',
+      'if [ -n "$GH_REPO" ] || [ -n "$GH_HOST" ] || [ -n "$GIT_DIR" ] || [ "$GH_PROMPT_DISABLED" != 1 ]; then',
+      '  echo "Contexte GitHub inattendu" >&2',
+      '  exit 1',
+      'fi',
+      'printf "%s\\n" "Ticket du projet"',
+    ].join('\n'), { mode: 0o700 })
+    vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+    vi.stubEnv('GH_REPO', 'example/autre')
+    vi.stubEnv('GH_HOST', 'github.example.test')
+    vi.stubEnv('GIT_DIR', join(dir, 'autre', '.git'))
+
+    await expect(issueBranch(repo, 42)).resolves.toBe('feat/42-ticket-du-projet')
   })
 })
 

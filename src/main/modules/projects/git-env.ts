@@ -50,3 +50,11 @@ export function remoteGitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Proce
     LC_ALL: 'C',
   }
 }
+
+export function githubCliEnv(): NodeJS.ProcessEnv {
+  const env = remoteGitEnv()
+  // Le dépôt et l’hôte viennent du worktree courant ou d’un argument explicite.
+  delete env.GH_REPO
+  delete env.GH_HOST
+  return { ...env, GH_PROMPT_DISABLED: '1' }
+}
