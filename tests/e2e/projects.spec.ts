@@ -169,3 +169,30 @@ test('annuler le retrait d’un projet conserve sa tâche locale', async () => {
     await app.close()
   }
 })
+
+test('la description d’un worktree conserve son identifiant quand un autre projet est replié', async () => {
+  const alpha = join(dir, 'alpha')
+  const beta = join(dir, 'beta avec espaces')
+  execFileSync('git', ['init', '-q', '-b', 'alpha-main', alpha])
+  execFileSync('git', ['init', '-q', '-b', 'beta-main', beta])
+
+  const app = await launch()
+  try {
+    const page = await app.firstWindow()
+    for (const repo of [alpha, beta]) await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+
+    const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
+    const alphaProject = tree.getByRole('treeitem', { name: 'alpha', exact: true })
+    const betaWorktree = tree.getByRole('treeitem', { name: 'beta-main', exact: true })
+    await expect(betaWorktree).toHaveAccessibleDescription('Propre')
+    const descriptionId = await betaWorktree.getAttribute('aria-describedby')
+    expect(descriptionId).toBeTruthy()
+    await alphaProject.press('Enter')
+    await expect(tree.getByRole('treeitem', { name: 'alpha-main', exact: true })).toHaveCount(0)
+    await expect(betaWorktree).toHaveAttribute('aria-describedby', descriptionId!)
+    await expect(betaWorktree).toHaveAccessibleDescription('Propre')
+  } finally {
+    await app.close()
+  }
+})

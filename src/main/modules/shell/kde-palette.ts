@@ -4,6 +4,8 @@ import type { KdePalette } from '../../../shared/ipc'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
 
+const WCAG_AA_NORMAL_TEXT_CONTRAST = 4.5
+
 // Linéarisation sRGB pour la luminance relative WCAG.
 function linearize(channel: number): number {
   const srgb = channel / 255
@@ -46,7 +48,7 @@ function parsePalette(text: string): KdePalette {
   if (!background || !foreground) return { accent: accent?.css }
   const brighter = Math.max(background.luminance, foreground.luminance)
   const darker = Math.min(background.luminance, foreground.luminance)
-  if ((brighter + 0.05) / (darker + 0.05) < 4.5) return { accent: accent?.css }
+  if ((brighter + 0.05) / (darker + 0.05) < WCAG_AA_NORMAL_TEXT_CONTRAST) return { accent: accent?.css }
 
   return {
     accent: accent?.css,
