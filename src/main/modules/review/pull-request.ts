@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import type { PullRequestContext } from '../../../shared/ipc'
-import { remoteGitEnv, runGit } from '../projects/git-env'
+import { githubCliEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
 const GH_TIMEOUT_MS = 15_000
@@ -24,11 +24,8 @@ const trackedPullRequest = pullRequest.extend({ mergedAt: z.iso.datetime().nulli
 const checks = z.array(z.object({ name: z.string(), bucket: z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']) }))
 
 export async function gh(repo: string, args: string[]) {
-  const env = remoteGitEnv()
-  delete env.GH_REPO
-  delete env.GH_HOST
   const command = exec('gh', args, {
-    cwd: repo, env: { ...env, GH_PROMPT_DISABLED: '1' }, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_OUTPUT_BYTES,
+    cwd: repo, env: githubCliEnv(), timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_OUTPUT_BYTES,
   })
   command.child.stdin?.end()
   try {
