@@ -159,6 +159,16 @@ describe('pushBranch', () => {
     expect(git(join(dir, 'remote.git'), 'log', '-1', '--format=%s', 'revue')).toBe('nouvelle version')
   })
 
+  it('refuse de mettre à jour une branche suivie locale lors du push', async () => {
+    git(repo, 'branch', '--set-upstream-to=main')
+    const main = git(repo, 'rev-parse', 'main')
+    git(repo, 'commit', '-qm', 'commit sur la branche de travail', '--allow-empty')
+
+    await expect(pushBranch(repo)).rejects.toThrow(/branche locale/)
+
+    expect(git(repo, 'rev-parse', 'main')).toBe(main)
+  })
+
   it('garde la commande SSH configurée et impose le mode non interactif pour OpenSSH', async () => {
     const ssh = join(dir, 'ssh')
     writeFileSync(ssh, '#!/bin/sh\nprintf "SSH %s %s %s\\n" "$*" "$SSH_ASKPASS_REQUIRE" "$GIT_TERMINAL_PROMPT" >&2\nexit 1\n', {
