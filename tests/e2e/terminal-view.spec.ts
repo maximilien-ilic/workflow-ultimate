@@ -344,3 +344,41 @@ test('retente le redimensionnement du PTY après un rejet sans changement de tai
     await app.close()
   }
 })
+
+test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne dans xterm', async () => {
+  const repo = join(dir, 'raccourci-terminal')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans raccourci-terminal' }).click()
+    const tabs = page.getByRole('tablist', { name: 'Onglets de terminaux' }).getByRole('tab')
+    const terminal = page.getByRole('textbox', { name: 'Terminal input' })
+    await expect(terminal).toBeFocused()
+    await page.keyboard.press('Control+Shift+p')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await palette.getByRole('combobox').fill('Nouveau terminal')
+    await expect(palette.getByRole('option', { selected: true })).toContainText('Ctrl+Shift+T')
+    await palette.getByRole('button', { name: 'Modifier le raccourci' }).click()
+    await palette.getByRole('textbox', { name: 'Nouveau raccourci' }).fill('Ctrl+Shift+U')
+    await palette.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(palette.getByRole('option', { selected: true })).toContainText('Ctrl+Shift+U')
+    await page.keyboard.press('Escape')
+    await expect(terminal).toBeFocused()
+
+    await page.keyboard.press('Control+Shift+t')
+    await expect(tabs).toHaveCount(1)
+    await page.keyboard.press('Control+Shift+u')
+    await expect(tabs).toHaveCount(2)
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Alt+1')
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  } finally {
+    await app.close()
+  }
+})
