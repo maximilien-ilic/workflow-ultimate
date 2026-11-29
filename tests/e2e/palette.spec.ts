@@ -64,3 +64,33 @@ test('opens the palette, runs commands and restores custom shortcuts', async () 
     await second.close()
   }
 })
+
+test('fermer le sélecteur ouvert par la palette rend le focus au bouton Commandes', async () => {
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: test.info().outputPath('config'),
+      XDG_DATA_HOME: test.info().outputPath('data'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    const opener = page.getByRole('button', { name: /^Commandes/ })
+    await expect(opener).toBeEnabled()
+    // Un raccourci peut être lancé depuis une zone sans contrôle focalisé.
+    await expect(page.locator('body')).toBeFocused()
+    await page.keyboard.press('Control+Shift+p')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    const search = palette.getByRole('combobox')
+    await search.fill('Changer de projet')
+    await search.press('Enter')
+    const picker = page.getByRole('dialog', { name: 'Projets et worktrees' })
+    await expect(picker.getByRole('combobox')).toBeFocused()
+    await picker.getByRole('combobox').press('Escape')
+    await expect(picker).toBeHidden()
+    await expect(opener).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})
