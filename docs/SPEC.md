@@ -28,7 +28,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `agents` | Adaptateurs Claude Code / Codex : lancement dans un worktree, détection d'état, reprise de session | `projects`, `terminals` |
 | `review` | Diff d'un worktree, commentaires, commit, push, PR via `gh` | `projects` |
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
-| `palette` | Palette de commandes (Ctrl+K) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
+| `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
 
@@ -81,7 +81,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Le tableau affiche la file d’attente et permet de la réordonner au clavier. Le réglage du nombre d’agents simultanés (3 par défaut) reporte les nouveaux envois jusqu’à ce qu’une place se libère.
 
 ### palette
-- Ctrl+K ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
+- Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
 - Chaque action a un raccourci modifiable, et les raccourcis apparaissent dans la palette.
 
 ## 4. Stack technique
@@ -104,10 +104,11 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ## 5. Commandes
 
 ```
-npm install          # installe les dépendances et recompile les modules natifs (postinstall)
+npm ci               # installe les dépendances du lockfile (node-pty utilise N-API)
+node node_modules/electron/install.js # installe le binaire Electron, comme en CI
 npm run dev          # appli en mode dev, rechargement à chaud
 npm run typecheck    # tsc --noEmit sur main, preload et renderer
-npm run lint         # eslint . (+ --fix)
+npm run lint         # eslint . (npm run lint -- --fix pour corriger)
 npm test             # vitest run
 npm run test:e2e     # playwright test (Electron)
 npm run build        # build de production
@@ -159,7 +160,7 @@ export type AgentKind = 'claude-code' | 'codex';
 
 ## 9. Limites
 
-- **Toujours** : lancer `npm run typecheck && npm test` avant de commiter ; un ticket = une branche = une PR ; mettre à jour la spec si le comportement change.
+- **Toujours** : lancer `npm run typecheck && npm run lint && npm test` avant de commiter ; un ticket = une branche = une PR ; mettre à jour la spec si le comportement change.
 - **Demander d'abord** : ajouter une dépendance, changer le schéma SQLite, modifier la CI, changer un contrat IPC existant, ajouter un module hors v1.
 - **Jamais** : commiter des secrets ou des tokens ; désactiver ou supprimer un test pour passer au vert ; lancer un agent avec des droits élevés (`--dangerously-skip-permissions`) sans action explicite de l'utilisateur dans l'interface.
 

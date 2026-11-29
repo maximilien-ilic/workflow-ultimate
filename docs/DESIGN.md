@@ -55,7 +55,7 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 Thème sombre par défaut, thème clair complet ; option « suivre le thème KDE » (lecture de `kdeglobals`, accent compris).
 
 ```css
-:root[data-theme="dark"] {
+:root {
   --bg:        #0f1115;  /* fond appli */
   --bg-raised: #161920;  /* panneaux */
   --bg-hover:  #1d212a;
@@ -71,12 +71,27 @@ Thème sombre par défaut, thème clair complet ; option « suivre le thème KDE
 }
 ```
 
+En thème clair, les valeurs suivantes remplacent les couleurs du thème sombre. Le rayon et la grille de 4 px sont communs aux deux thèmes.
+
+| Token | Valeur claire |
+|---|---|
+| `--bg` | `#f7f8fb` |
+| `--bg-raised` | `#fff` |
+| `--bg-hover` | `#eceff5` |
+| `--border` | `#c4cbd6` |
+| `--fg` | `#202734` |
+| `--fg-muted` | `#515d70` |
+| `--accent` | `#086c9e` |
+| `--ok` | `#216c35` |
+| `--warn` | `#855200` |
+| `--danger` | `#b52624` |
+
 - **Typo interface** : Inter (ou police système KDE : Noto Sans), 13 px en compact, 14 px en confortable.
 - **Typo code/terminal** : JetBrains Mono, ligatures désactivables, taille réglable par terminal (Ctrl+= / Ctrl+-).
 - **Icônes** : Lucide, trait de 1,5 px, 16 px.
 - **Mouvement** : 120 à 180 ms, en ease-out, uniquement pour les changements d'état. Coupé si `prefers-reduced-motion` est actif.
 
-## 5. Raccourcis par défaut (tous modifiables)
+## 5. Raccourcis par défaut
 
 | Action | Raccourci |
 |---|---|
@@ -84,6 +99,8 @@ Thème sombre par défaut, thème clair complet ; option « suivre le thème KDE
 | Changer de projet / worktree | Ctrl+Shift+O |
 | Nouvel agent dans le worktree courant | Ctrl+Shift+N |
 | Nouveau terminal | Ctrl+Shift+T |
+| Scinder le terminal verticalement / horizontalement | Ctrl+Shift+D / Ctrl+Shift+E |
+| Fermer le volet de terminal actif | Ctrl+Shift+W |
 | Agent suivant qui attend une réponse | Ctrl+Shift+J (Ctrl+J est un caractère utile dans un shell) |
 | Vue d'ensemble des agents | Ctrl+Shift+A |
 | Ouvrir le diff du worktree | Ctrl+Shift+G |
@@ -92,6 +109,8 @@ Thème sombre par défaut, thème clair complet ; option « suivre le thème KDE
 | Onglet n | Alt+1…9 |
 | Masquer/afficher la barre latérale | Ctrl+Shift+B |
 | Masquer/afficher le panneau de contexte | Ctrl+Alt+Shift+B |
+
+Pour personnaliser une commande enregistrée, sélectionnez-la dans la palette puis choisissez « Modifier le raccourci ».
 
 Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ctrl+Alt+B peut aussi être reçu comme Meta+Ctrl+B par le shell. Les raccourcis applicatifs avec Ctrl utilisent Maj dans un terminal.
 
