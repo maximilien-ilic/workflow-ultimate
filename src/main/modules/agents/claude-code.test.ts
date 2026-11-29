@@ -11,6 +11,13 @@ describe('shellQuote', () => {
 })
 
 describe('claudeHookSettings', () => {
+  it('filtre les notifications Claude sur les demandes qui bloquent la session', () => {
+    const { hooks } = claudeHookSettings(notify)
+    expect(hooks['Notification']).toMatchObject([
+      { matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog' },
+    ])
+  })
+
   it('branche UserPromptSubmit, Notification et Stop sur wu-notify via le Node embarqué', () => {
     const settings = claudeHookSettings(notify)
     const command = (event: string) => settings.hooks[event]?.[0]?.hooks[0]?.command
