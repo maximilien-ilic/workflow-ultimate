@@ -163,7 +163,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {
     owned(id, event.sender)
-    host.send({ type: 'resize', id, cols, rows })
+    if (processIds.has(id) || starting.has(id)) host.send({ type: 'resize', id, cols, rows })
     return null
   })
   handle('terminal:kill', ({ id }, event) => {
