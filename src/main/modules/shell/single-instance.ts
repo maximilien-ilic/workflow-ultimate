@@ -61,14 +61,20 @@ export function registerSingleInstance(): boolean {
   // Chromium peut réordonner les arguments transmis par second-instance.
   if (!app.requestSingleInstanceLock({ action: parseAction(process.argv) })) return false
 
+  let pendingActions: string[] | undefined = []
+  app.once('browser-window-created', () => {
+    // La première fenêtre est la principale. Laisser son constructeur et le reste de l'initialisation se terminer.
+    queueMicrotask(() => {
+      const actions = pendingActions ?? []
+      pendingActions = undefined
+      for (const action of actions) runMainAction(action)
+    })
+  })
   app.on('second-instance', (_event, _argv, _cwd, data) => {
     const id = data && typeof data === 'object' && 'action' in data ? data.action : null
-    if (typeof id !== 'string' || !actionId.test(id)) {
-      showMainWindow()
-      return
-    }
-
-    runMainAction(id)
+    const action = typeof id === 'string' && actionId.test(id) ? id : 'window.show'
+    if (pendingActions) pendingActions.push(action)
+    else runMainAction(action)
   })
   return true
 }
