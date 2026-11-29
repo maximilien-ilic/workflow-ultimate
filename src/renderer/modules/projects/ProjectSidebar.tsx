@@ -1,9 +1,9 @@
 import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
-import { startAgent } from '../agents/agent-store'
+import { startAgentTab } from '../agents/agent-store'
 import { terminalStore } from '../terminals/terminal-store'
-import { worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
+import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import './project-sidebar.css'
 
 type Row = {
@@ -48,8 +48,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
         }))),
   ])
   const tabStop = rows.some(({ key }) => key === focusKey) ? focusKey : rows[0]?.key
-  const label =
-    selected && (selected.worktree.main ? selected.project.name : worktreeLabel(selected.worktree))
+  const label = selected && selectionLabel(selected)
 
   async function run(action: () => Promise<unknown>) {
     setMessages([])
@@ -174,10 +173,8 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
   function launch(agent: AgentSession['agent']) {
     if (!selected || !label) return
     const cwd = selected.worktree.path
-    const title = `${agentLabel[agent]} · ${label}`
     void run(async () => {
-      const id = await startAgent(cwd, title, { agent })
-      terminalStore.openAttachedTab(cwd, title, id)
+      await startAgentTab(cwd, label, agent)
       await refresh()
     })
   }

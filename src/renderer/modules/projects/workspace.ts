@@ -13,6 +13,10 @@ export function worktreeLabel(worktree: WorktreeSummary): string {
   )
 }
 
+export function selectionLabel({ project, worktree }: WorktreeSelection): string {
+  return worktree.main ? project.name : worktreeLabel(worktree)
+}
+
 const recentKey = 'wu.workspace-recents'
 const worktreePrefix = 'worktree:'
 const projectPrefix = 'project:'
