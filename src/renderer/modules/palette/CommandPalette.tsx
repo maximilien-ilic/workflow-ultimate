@@ -64,7 +64,7 @@ export function CommandPalette({
       if (!enabled || event.defaultPrevented || event.repeat || event.isComposing) return
       const binding = eventKeybinding(event)
       if (!binding || dialog.current?.open) return
-      if (!event.shiftKey && event.target instanceof Element && event.target.closest('.terminal-host')) return
+      if (event.ctrlKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.terminal-host')) return
       if (binding === paletteKeybinding) {
         event.preventDefault()
         event.stopPropagation()
@@ -72,7 +72,9 @@ export function CommandPalette({
         return
       }
 
-      const command = commands.find((entry) => commandKeybinding(entry, keybindings) === binding)
+      // Les personnalisations enregistrées restent prioritaires si une nouvelle commande reprend leur touche.
+      const command = commands.find(({ id }) => keybindings[id] === binding) ??
+        commands.find((entry) => commandKeybinding(entry, keybindings) === binding)
       if (command) {
         event.preventDefault()
         event.stopPropagation()
