@@ -46,10 +46,10 @@ describe('agent events socket', () => {
     const runtime = join(directory, 'run')
     const state = join(directory, 'state')
     const env = { XDG_RUNTIME_DIR: runtime, XDG_STATE_HOME: state }
-    expect(await agentSocketPath(env, directory)).toBe(join(state, 'workflow-ultimate/agent.sock'))
-    mkdirSync(runtime)
-    expect(await agentSocketPath(env, directory)).toBe(join(runtime, 'workflow-ultimate.sock'))
-    expect(await agentSocketPath({}, directory)).toBe(
+    expect(await agentSocketPath({ env, home: directory })).toBe(join(state, 'workflow-ultimate/agent.sock'))
+    mkdirSync(runtime, { mode: 0o700 })
+    expect(await agentSocketPath({ env, home: directory })).toBe(join(runtime, 'workflow-ultimate.sock'))
+    expect(await agentSocketPath({ env: {}, home: directory })).toBe(
       join(directory, '.local/state/workflow-ultimate/agent.sock'),
     )
   })
