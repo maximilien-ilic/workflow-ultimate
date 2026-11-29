@@ -59,3 +59,32 @@ it('garde les erreurs de chaque projet et efface seulement celles des tâches r�
   expect(queue.failures('project')).toEqual([])
   expect(queue.failures('autre')).toEqual([{ id: 2, message: 'Tâche 2 : Dossier absent' }])
 })
+
+it('relance la file si une place se libère pendant la fin du cycle précédent', async () => {
+  let active = 0
+  const queue = createTaskQueue(() => active === 0, vi.fn())
+  let markDeferred!: () => void
+  const deferred = new Promise<void>((resolve) => { markDeferred = resolve })
+  let allowRetry!: () => void
+  const canRetry = new Promise<void>((resolve) => { allowRetry = resolve })
+  const launch = vi.fn().mockResolvedValue(true)
+  launch.mockImplementationOnce(async (hasSlot: () => boolean) => {
+    active++
+    const canStart = hasSlot()
+    markDeferred()
+    await canRetry
+    return canStart
+  })
+  queue.enqueue(job(1), launch)
+
+  const first = queue.drain()
+  await deferred
+  active--
+  // La place se libère avant que le cycle précédent ait remis la tâche en tête.
+  const available = queue.drain()
+  allowRetry()
+  await Promise.all([first, available])
+
+  expect(launch).toHaveBeenCalledTimes(2)
+  expect(queue.list()).toEqual([])
+})
