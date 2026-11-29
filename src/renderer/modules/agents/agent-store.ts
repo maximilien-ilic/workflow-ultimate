@@ -17,15 +17,16 @@ export type AgentInfo = {
   exited: boolean // le processus de l'agent est terminé : seul « Reprendre » a encore un sens
 }
 
-// Agents par terminal. sessionStorage : survit à un rechargement du renderer, comme les onglets.
 const KEY = 'wu.agents'
+const mainWindow = window.location.hash !== '#quick-launch'
 const agents = new Map<string, AgentInfo>(load())
 const listeners = new Set<() => void>()
 let version = 0
 
 function load(): [string, AgentInfo][] {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as [string, AgentInfo][]
+    const saved = sessionStorage.getItem(KEY) ?? (mainWindow ? localStorage.getItem(KEY) : null)
+    return JSON.parse(saved ?? '[]') as [string, AgentInfo][]
   } catch {
     return []
   }
@@ -39,6 +40,22 @@ function changed() {
     // sans stockage, l'en-tête d'agent disparaît seulement après un rechargement
   }
   listeners.forEach((l) => l())
+}
+
+// Le profil garde le lien entre le volet et la session après un arrêt complet.
+if (mainWindow) {
+  let savedTabs = terminalStore.get().tabs
+  terminalStore.subscribe(() => {
+    const { tabs } = terminalStore.get()
+    if (tabs === savedTabs) return
+    savedTabs = tabs
+    const attached = [...agents].filter(([terminalId]) => terminalStore.hasPane(terminalId))
+    try {
+      localStorage.setItem(KEY, JSON.stringify(attached))
+    } catch {
+      // L'en-tête reste disponible après un rechargement via sessionStorage.
+    }
+  })
 }
 
 // Le PTY peut émettre des événements pendant la restauration, avant la création de l’onglet.
