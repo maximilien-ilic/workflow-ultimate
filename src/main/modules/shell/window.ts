@@ -37,9 +37,11 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
   // Toute nouvelle fenêtre est refusée ; les liens des terminaux passent par shell:openUrl (http/https)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const withoutHash = (u: string) => u.split('#')[0]
-  const stayOnRenderer = (event: Electron.Event, target: string) => {
-    if (withoutHash(target) !== withoutHash(url.href)) event.preventDefault()
+  const stayOnRenderer = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
+    // La fenêtre charge une seule page, sans sous-frame.
+    if (!event.isMainFrame || withoutHash(event.url) !== withoutHash(url.href)) event.preventDefault()
   }
+  win.webContents.on('will-frame-navigate', stayOnRenderer)
   win.webContents.on('will-navigate', stayOnRenderer)
   win.webContents.on('will-redirect', stayOnRenderer)
 
