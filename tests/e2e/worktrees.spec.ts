@@ -135,3 +135,57 @@ test('la barre latérale suit les changements Git depuis le terminal intégré',
     await app.close()
   }
 })
+
+test('crée et sélectionne un worktree depuis un numéro de ticket GitHub', async () => {
+  const repo = join(dir, 'app')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+if [ "$1 $2 $3" != 'issue view 12' ]; then
+  echo 'Ticket inconnu' >&2
+  exit 1
+fi
+printf 'Réparer le formulaire\\n'
+`, { mode: 0o700 })
+
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: {
+      ...process.env,
+      HOME: dir,
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    const sidebar = page.getByRole('complementary', { name: 'Barre latérale' })
+    const openForm = sidebar.getByRole('button', { name: 'Créer un worktree…' })
+    const branch = sidebar.getByRole('textbox', { name: /Branche/ })
+    await openForm.click()
+    await branch.fill('#12')
+    await branch.press('Enter')
+    await expect(sidebar.getByRole('treeitem', { name: 'feat/12-reparer-le-formulaire' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const worktrees = await page.evaluate(
+      (projectId) => window.wu.invoke('worktrees:list', { projectId }),
+      project.id,
+    )
+    expect(worktrees.map(({ branch }) => branch)).toEqual(['main', 'feat/12-reparer-le-formulaire'])
+
+    await openForm.click()
+    await branch.fill('#13')
+    await branch.press('Enter')
+    await expect(sidebar.getByRole('alert')).toContainText('Ticket #13 introuvable')
+    await expect(branch).toHaveValue('#13')
+  } finally {
+    await app.close()
+  }
+})
