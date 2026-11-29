@@ -59,6 +59,8 @@ describe('raccourci global', () => {
     expect(vi.mocked(globalShortcut.register).mock.calls).toEqual([
       ['Super+Shift+W', expect.any(Function)],
       ['Super+Shift+N', expect.any(Function)],
+      ['Super+Shift+J', expect.any(Function)],
+      ['Super+Alt+A', expect.any(Function)],
     ])
     const toggle = vi.mocked(globalShortcut.register).mock.calls[0]![1]
     toggle()
@@ -78,9 +80,13 @@ describe('raccourci global', () => {
     expect(vi.mocked(app.once).mock.calls).toEqual([
       ['will-quit', expect.any(Function)],
       ['will-quit', expect.any(Function)],
+      ['will-quit', expect.any(Function)],
+      ['will-quit', expect.any(Function)],
     ])
     for (const [, unregister] of vi.mocked(app.once).mock.calls) unregister()
-    expect(vi.mocked(globalShortcut.unregister).mock.calls).toEqual([['Super+Shift+W'], ['Super+Shift+N']])
+    expect(vi.mocked(globalShortcut.unregister).mock.calls).toEqual([
+      ['Super+Shift+W'], ['Super+Shift+N'], ['Super+Shift+J'], ['Super+Alt+A'],
+    ])
   })
 
   it('ouvre le lanceur avec Super+Shift+N même si Super+Shift+W est refusé', async () => {
@@ -93,6 +99,8 @@ describe('raccourci global', () => {
     expect(vi.mocked(globalShortcut.register).mock.calls).toEqual([
       ['Super+Shift+W', expect.any(Function)],
       ['Super+Shift+N', expect.any(Function)],
+      ['Super+Shift+J', expect.any(Function)],
+      ['Super+Alt+A', expect.any(Function)],
     ])
     const open = vi.mocked(globalShortcut.register).mock.calls[1]![1]
     open()
@@ -129,4 +137,26 @@ describe('raccourci global', () => {
     expect(globalShortcut.register).not.toHaveBeenCalled()
     expect((await globalShortcutStatus()).state).toBe('not-wayland')
   })
+})
+
+it('demande les raccourcis du prochain agent en attente et de la vue d’ensemble', async () => {
+  portalResponse(null)
+  vi.mocked(globalShortcut.register).mockReturnValue(true)
+  const send = vi.fn()
+  const window = {
+    isMinimized: () => false, show: vi.fn(), focus: vi.fn(),
+    webContents: { isLoadingMainFrame: () => false, isDestroyed: () => false, send },
+  }
+  vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window as unknown as BrowserWindow])
+  await registerGlobalShortcuts()
+
+  const shortcuts = new Map(vi.mocked(globalShortcut.register).mock.calls)
+  expect(shortcuts.has('Super+Shift+J')).toBe(true)
+  expect(shortcuts.has('Super+Alt+A')).toBe(true)
+  shortcuts.get('Super+Shift+J')?.()
+  shortcuts.get('Super+Alt+A')?.()
+  expect(send.mock.calls).toEqual([
+    ['shell:agent-action', 'agents.next-waiting'],
+    ['shell:agent-action', 'agents.overview'],
+  ])
 })

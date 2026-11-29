@@ -1,8 +1,11 @@
 import { app, BrowserWindow } from 'electron'
+import type { ShellAgentAction } from '../../../shared/ipc'
 import { isQuickLaunchWindow, showQuickLaunch } from './quick-launch'
 
 const actionId = /^[a-z0-9.-]+$/
 export const quickLaunchActionId = 'agents.quick-launch'
+const agentActions: readonly ShellAgentAction[] = ['agents.next-waiting', 'agents.overview']
+let pendingActions: (() => void)[] | undefined
 
 export function parseAction(argv: readonly string[]): string | null {
   for (let index = 1; index < argv.length; index++) {
@@ -35,6 +38,18 @@ function toggleMainWindow(): void {
   else showMainWindow()
 }
 
+function showAgentAction(action: ShellAgentAction): void {
+  const window = mainWindow()
+  if (!window) return
+  showMainWindow(window)
+  const contents = window.webContents
+  const send = () => {
+    if (!contents.isDestroyed()) contents.send('shell:agent-action', action)
+  }
+  if (contents.isLoadingMainFrame()) contents.once('did-finish-load', send)
+  else send()
+}
+
 const actions = new Map<string, () => void>([
   ['window.show', showMainWindow],
   ['window.toggle', toggleMainWindow],
@@ -45,6 +60,7 @@ const actions = new Map<string, () => void>([
       if (main) showQuickLaunch(main)
     },
   ],
+  ...agentActions.map((action): [string, () => void] => [action, () => showAgentAction(action)]),
 ])
 
 export function runMainAction(id: string): boolean {
@@ -57,23 +73,29 @@ export function runMainAction(id: string): boolean {
   return true
 }
 
-export function registerSingleInstance(): boolean {
-  // Chromium peut réordonner les arguments transmis par second-instance.
-  if (!app.requestSingleInstanceLock({ action: parseAction(process.argv) })) return false
+export function runStartupAction(): void {
+  const queued = pendingActions
+  pendingActions = undefined
+  for (const action of queued ?? []) action()
+}
 
-  let pendingActions: string[] | undefined = []
-  app.once('browser-window-created', () => {
-    // La première fenêtre est la principale. Laisser son constructeur et le reste de l'initialisation se terminer.
-    queueMicrotask(() => {
-      const actions = pendingActions ?? []
-      pendingActions = undefined
-      for (const action of actions) runMainAction(action)
-    })
-  })
+function showStartupWindow(id: string | null): void {
+  // Afficher le parent d'abord pour que le lanceur prenne le focus en dernier.
+  if (!id || id === quickLaunchActionId) mainWindow()?.show()
+  if (id && !runMainAction(id)) mainWindow()?.show()
+}
+
+export function registerSingleInstance(): boolean {
+  const startupAction = parseAction(process.argv)
+  // Chromium peut réordonner les arguments transmis par second-instance.
+  if (!app.requestSingleInstanceLock({ action: startupAction })) return false
+
+  // L'action initiale précède celles reçues avant que la fenêtre soit prête.
+  pendingActions = [() => showStartupWindow(startupAction)]
   app.on('second-instance', (_event, _argv, _cwd, data) => {
     const id = data && typeof data === 'object' && 'action' in data ? data.action : null
     const action = typeof id === 'string' && actionId.test(id) ? id : 'window.show'
-    if (pendingActions) pendingActions.push(action)
+    if (pendingActions) pendingActions.push(() => runMainAction(action))
     else runMainAction(action)
   })
   return true

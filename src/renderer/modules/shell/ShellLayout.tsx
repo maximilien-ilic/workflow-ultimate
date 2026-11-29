@@ -3,7 +3,7 @@ import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
 import type { Settings } from '../../../shared/settings'
 import { CommandPalette } from '../palette/CommandPalette'
-import { registerCommand, type Command } from '../palette/commands'
+import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
 import { KdeTheme } from './KdeTheme'
 import { ThemeButton } from './ThemeButton'
@@ -153,6 +153,10 @@ export function ShellLayout({
       removeRight()
     }
   }, [toggle])
+
+  useEffect(() => window.wu.onShellAgentAction((action) => {
+    commandRegistry.getCommands().find(({ id }) => id === action)?.run()
+  }), [])
 
   const { layout } = settings
   const panel = (side: Side, contents: ReactNode) => (

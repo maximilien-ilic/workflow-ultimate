@@ -1,14 +1,20 @@
 import { EventEmitter } from 'node:events'
 import { app, BrowserWindow } from 'electron'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { showQuickLaunch } from './quick-launch'
-import { parseAction, registerSingleInstance } from './single-instance'
+import { parseAction, registerSingleInstance, runStartupAction } from './single-instance'
 
 vi.mock('electron', () => ({
   app: Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true }),
   BrowserWindow: { getAllWindows: vi.fn() },
 }))
 vi.mock('./quick-launch', () => ({ isQuickLaunchWindow: () => false, showQuickLaunch: vi.fn() }))
+
+afterEach(() => {
+  app.removeAllListeners('second-instance')
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
 
 describe('parseAction', () => {
   it.each([
@@ -34,21 +40,43 @@ describe('parseAction', () => {
   })
 })
 
-it('exécute le lancement rapide reçu avant la création de la fenêtre principale', async () => {
-  const window = {} as BrowserWindow
+it('exécute le lancement rapide reçu avant la création de la fenêtre principale', () => {
+  const window = { show: vi.fn() } as unknown as BrowserWindow
   vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([])
+  vi.stubGlobal('process', { ...process, argv: ['electron'] })
   expect(registerSingleInstance()).toBe(true)
 
   app.emit('second-instance', {}, [], '/projet', { action: 'agents.quick-launch' })
   expect(showQuickLaunch).not.toHaveBeenCalled()
 
   vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window])
-  app.emit('browser-window-created', {}, window)
-  await Promise.resolve()
+  runStartupAction()
 
   expect(showQuickLaunch).toHaveBeenCalledExactlyOnceWith(window)
 
   vi.mocked(showQuickLaunch).mockClear()
   app.emit('second-instance', {}, [], '/projet', { action: 'agents.quick-launch' })
   expect(showQuickLaunch).toHaveBeenCalledExactlyOnceWith(window)
+})
+
+
+it('exécute une seule fois l’action CLI initiale, avant les actions reçues pendant le démarrage', () => {
+  vi.stubGlobal('process', { ...process, argv: ['electron', '--action', 'agents.overview'] })
+  vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([])
+  expect(registerSingleInstance()).toBe(true)
+  app.emit('second-instance', {}, [], '/projet', { action: 'agents.next-waiting' })
+
+  const send = vi.fn()
+  const window = {
+    isMinimized: () => false, show: vi.fn(), focus: vi.fn(),
+    webContents: { isLoadingMainFrame: () => false, isDestroyed: () => false, send },
+  }
+  vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window as unknown as BrowserWindow])
+  runStartupAction()
+  runStartupAction()
+
+  expect(send.mock.calls).toEqual([
+    ['shell:agent-action', 'agents.overview'],
+    ['shell:agent-action', 'agents.next-waiting'],
+  ])
 })
