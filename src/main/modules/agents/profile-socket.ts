@@ -6,5 +6,5 @@ import { agentSocketPath } from './socket'
 // ne se disputent pas le même socket. Partagé par le démarrage et la page Diagnostic.
 export async function profileSocketPath(): Promise<string> {
   const profile = createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 8)
-  return (await agentSocketPath()).replace(/\.sock$/, `-${profile}.sock`)
+  return agentSocketPath({ profile })
 }
