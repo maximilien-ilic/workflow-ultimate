@@ -37,7 +37,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 ## 5. Cycle d'une tâche déléguée
 
 ```
-issue Ready ──► worktree feat/<n>-slug ──► agent (Claude Code ou Codex)
+issue Ready ──► worktree par issue ──► agent (Claude Code ou Codex)
                                                │  TDD : test rouge → vert → refactor
                                                ▼
                     PR « Closes #n » ◄── typecheck + lint + test en local
@@ -47,11 +47,13 @@ issue Ready ──► worktree feat/<n>-slug ──► agent (Claude Code ou Cod
 ```
 
 1. **Choisir** : la plus ancienne issue `Ready` du milestone en cours, dont les dépendances sont terminées.
-2. **Isoler** : un worktree par issue (avec Orca pour l'instant, puis avec l'appli elle-même dès que M2 sera fini).
+2. **Isoler** chaque issue dans son worktree, sur une branche dédiée issue de `origin/main` à jour. Le §8 décrit le lancement dans Orca.
 3. **Briefer l'agent** avec un prompt court : « Implémente #n. Lis AGENTS.md et la section de SPEC.md liée. Suis TDD. Ouvre une PR qui ferme #n. »
 4. **Parallélisme** : 3 agents au maximum en même temps, sur des modules différents, pour éviter les conflits.
 5. **Review et fusion** : l'autre agent relit la PR (Claude relit Codex, Codex relit Claude) et conclut par « OK pour fusion » ou par des points bloquants. Claude fusionne seulement quand la CI est verte **et** que cette relecture ne laisse aucun point bloquant (décision du 2026-11-23). La relecture est notée en commentaire sur la PR. L'humain garde un droit de veto et peut annuler une fusion.
 6. **Fin de milestone** : `/ponytail-audit` sur le repo, et la spec est mise à jour si quelque chose a changé.
+
+Avant chaque commit, lancez `npm run typecheck && npm run lint && npm test`. La CI répète ces contrôles, construit l’application puis lance les tests e2e sous Xvfb. Pour les exécuter localement, suivez le [README](../README.md#vérifier-et-empaqueter).
 
 ## 6. Branches et commits
 
