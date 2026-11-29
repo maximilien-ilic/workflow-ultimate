@@ -22,7 +22,7 @@ Au premier lancement, l’application propose un aperçu de l’import Orca si e
 | Afficher la vue d’ensemble des agents | Ctrl+Shift+A |
 | Ouvrir le tableau de tâches | Ctrl+Shift+K |
 
-Sur KDE Wayland, Meta+Shift+N ouvre le lanceur rapide si Plasma a attribué le raccourci. Pour une installation empaquetée, la commande `workflow-ultimate --action agents.quick-launch` ouvre le même lanceur.
+Sur KDE Wayland, Meta+Shift+N ouvre le lanceur rapide si Plasma a attribué le raccourci. Avec le paquet pacman, `workflow-ultimate --action agents.quick-launch` ouvre le même lanceur. Avec l’AppImage, passez `--action agents.quick-launch` au fichier exécutable.
 
 ## Vérifier et empaqueter
 
