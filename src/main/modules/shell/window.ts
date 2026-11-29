@@ -20,6 +20,25 @@ export function rendererUrl(): string {
   )
 }
 
+function restrictRendererPermissions(session: Electron.Session, renderer: string): void {
+  const rendererDocument = renderer.split('#', 1)[0]
+  // Seuls le terminal et le diagnostic utilisent une permission Chromium : le presse-papiers.
+  const allowsClipboard = (
+    permission: string,
+    { isMainFrame, requestingUrl }: { isMainFrame: boolean; requestingUrl?: string },
+  ) =>
+    (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write') &&
+    isMainFrame &&
+    requestingUrl?.split('#', 1)[0] === rendererDocument
+
+  session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    contents !== null && allowsClipboard(permission, details),
+  )
+  session.setPermissionRequestHandler((_contents, permission, reply, details) =>
+    reply(allowsClipboard(permission, details)),
+  )
+}
+
 export function createRendererWindow(options: Electron.BrowserWindowConstructorOptions, fragment = ''): BrowserWindow {
   const url = new URL(rendererUrl())
   url.hash = fragment
@@ -33,6 +52,8 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
       sandbox: true,
     },
   })
+
+  restrictRendererPermissions(win.webContents.session, url.href)
 
   // Toute nouvelle fenêtre est refusée ; les liens des terminaux passent par shell:openUrl (http/https)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
