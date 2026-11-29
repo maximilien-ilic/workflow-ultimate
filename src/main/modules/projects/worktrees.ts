@@ -147,7 +147,8 @@ export async function removeWorktree(repo: string, path: string, opts: { force: 
   if (!target) throw new Error(`${path} n'est pas un worktree de ce projet`)
   if (target.main) throw new Error(`${path} est le worktree principal : il ne se supprime pas`)
   if (!opts.force) {
-    const status = await runGit(path, ['status', '--porcelain', '-z', '--untracked-files=normal'])
+    // Git supprime aussi les fichiers ignorés, y compris ceux que le dépôt ne peut pas restaurer.
+    const status = await runGit(path, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching'])
     const files = status.split('\0').filter(Boolean).length
     if (files > 0) throw new DirtyWorktreeError(path, files)
   }

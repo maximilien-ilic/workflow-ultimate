@@ -150,6 +150,18 @@ describe('worktrees', () => {
     expect(existsSync(path)).toBe(false)
   })
 
+  it('demande confirmation avant de perdre un fichier ignoré', async () => {
+    const path = await createWorktree(repo, workspaces, { branch: 'feat/ignore', create: true })
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'notes.txt\n')
+    const notes = join(path, 'notes.txt')
+    writeFileSync(notes, 'notes locales')
+
+    await expect(removeWorktree(repo, path, { force: false })).rejects.toThrow(/1 fichier\(s\) non commité/)
+    expect(readFileSync(notes, 'utf8')).toBe('notes locales')
+    await removeWorktree(repo, path, { force: true })
+    expect(existsSync(path)).toBe(false)
+  })
+
   it('refuse un chemin dont un parent a été remplacé par un lien symbolique', async () => {
     const path = await createWorktree(repo, workspaces, { branch: 'feat/c', create: true })
     // Le dossier du projet dans workspaces devient un lien vers un autre dossier qui imite le worktree.
