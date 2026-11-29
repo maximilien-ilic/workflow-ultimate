@@ -89,9 +89,12 @@ const subprojectCommit = (sha: string) => Buffer.from(`Subproject commit ${sha}\
 
 // Version au point de départ de la branche ; TOO_LARGE si elle dépasse la limite.
 async function readBefore(repo: string, mergeBase: string, path: string): Promise<Buffer> {
-  const entry = await runGit(repo, ['--literal-pathspecs', 'ls-tree', '-z', mergeBase, '--', path])
-  const gitlink = /^160000 commit ([a-f0-9]+)\t/.exec(entry)?.[1]
+  const entry = await runGit(repo, ['--literal-pathspecs', 'ls-tree', '-l', '-z', mergeBase, '--', path])
+  const gitlink = /^160000 commit ([a-f0-9]+) +-\t/.exec(entry)?.[1]
   if (gitlink) return subprojectCommit(gitlink)
+  // La taille Git suffit pour écarter un blob volumineux sans l’extraire.
+  const size = /^\d{6} blob [a-f0-9]+ +(\d+)\t/.exec(entry)?.[1]
+  if (size !== undefined && Number(size) > MAX_BYTES) return TOO_LARGE
   try {
     const { stdout } = await exec('git', ['-C', repo, 'show', `${mergeBase}:${path}`], {
       encoding: 'buffer',
