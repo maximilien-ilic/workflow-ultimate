@@ -25,6 +25,7 @@ import type { registerTerminalHandlers } from './ipc'
 const PRIVATE_FILE_MODE = 0o600
 const PRIVATE_DIRECTORY_MODE = 0o700
 const CLOSE_TIMEOUT_MS = 3_000
+const MAX_HISTORY_READ_ATTEMPTS = 3
 const LAYOUT_FILE = 'layout.json'
 
 function readSaved<T>(path: string, schema: z.ZodType<T>): T | undefined {
@@ -124,7 +125,7 @@ export function registerTerminalHistory(
 
   handle('terminal:workspace', async (_, { sender }) => {
     const listLivePanes = () => [...panes.keys()].filter((id) => terminals.isOpen(id, sender))
-    for (;;) {
+    for (let attempt = 0; attempt < MAX_HISTORY_READ_ATTEMPTS; attempt++) {
       const readingRevision = revision
       const livePanes = listLivePanes()
       const live = new Set(livePanes)
@@ -143,6 +144,8 @@ export function registerTerminalHistory(
       for (const { id, history } of histories) if (history) restored.set(id, history)
       return { layout, livePanes, historyPanes: [...restored.keys()] }
     }
+    // Des changements répétés ne doivent pas bloquer la restauration du renderer.
+    return { layout, livePanes: listLivePanes(), historyPanes: [...restored.keys()] }
   })
   handle('terminal:loadHistory', ({ id }) => restored.get(id) ?? null)
   handle('terminal:saveLayout', (next) => {

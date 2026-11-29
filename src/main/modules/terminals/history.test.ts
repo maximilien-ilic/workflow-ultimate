@@ -209,3 +209,25 @@ it('ne restaure pas un historique si son volet a été fermé pendant la lecture
   expect(await workspace).toEqual({ layout: empty, livePanes: [], historyPanes: [] })
   expect(call('loadHistory', { id: pane })).toBeNull()
 })
+
+it('renvoie la disposition courante et le dernier historique restauré après trois lectures invalidées', async () => {
+  mkdirSync(directory)
+  writeFileSync(file('layout.json'), JSON.stringify(layout))
+  const initial = { ...screen, cwd: '/tmp' }
+  writeFileSync(file(`${pane}.json`), JSON.stringify(initial))
+  start()
+  call('saveHistory', { id: pane, ...screen })
+
+  const updatedLayout = { ...layout, tabs: [{ ...layout.tabs[0]!, title: 'Disposition courante' }] }
+  const read = vi.mocked(asyncFiles.readFile)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    read.mockImplementationOnce(async () => {
+      call('saveLayout', updatedLayout)
+      return JSON.stringify({ ...initial, data: 'instantané invalidé' })
+    })
+  }
+
+  expect(await call('workspace')).toEqual({ layout: updatedLayout, livePanes: [], historyPanes: [pane] })
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(call('loadHistory', { id: pane })).toEqual(initial)
+})
