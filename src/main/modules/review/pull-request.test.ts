@@ -172,3 +172,18 @@ it('écarte les forks et les anciennes fusions lors d’une réutilisation de br
   await expect(readBranchPullRequest(repo, branch, Date.parse('2026-11-26T08:00:00Z'))).resolves.toBeUndefined()
   await expect(readBranchPullRequest(repo, branch, Date.parse('2026-11-25T08:00:00Z'))).resolves.toBe('MERGED')
 })
+
+it('cherche la PR d’une branche supprimée sans adopter l’upstream d’une branche descendante', async () => {
+  const deletedBranch = 'archive'
+  git('branch', deletedBranch)
+  git('branch', '-d', deletedBranch)
+  git('branch', 'archive/suite')
+  git('update-ref', 'refs/remotes/origin/autre', 'HEAD')
+  git('branch', '--set-upstream-to=origin/autre', 'archive/suite')
+  fakeGh(`
+    [ "$1 $2 $3 $4" = "pr list --repo=github.com/example/projet --head=archive" ] || exit 9
+    echo '[{"number":11,"title":"Archive","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}]'
+  `)
+
+  await expect(readBranchPullRequest(repo, deletedBranch, Date.now())).resolves.toBe('OPEN')
+})

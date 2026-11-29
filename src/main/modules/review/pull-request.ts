@@ -71,10 +71,12 @@ export async function resolveBranchPullRequestRepository(repo: string): Promise<
 async function pullRequestTarget(repo: string, branch: string, resolvedRepository?: string) {
   const localRef = HEAD_REF_PREFIX + branch
   const [upstream, repository] = await Promise.all([
-    runGit(repo, ['for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)', localRef]),
+    runGit(repo, ['for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', localRef]),
     resolvedRepository ?? resolveGithubRepository(repo),
   ])
-  const [remote, configuredRef] = upstream.split('\0')
+  // Git inclut aussi les références descendantes quand la branche exacte a été supprimée.
+  const [, remote, configuredRef] = upstream.split('\n').find((line) => line.startsWith(localRef + '\0'))
+    ?.split('\0') ?? []
   const ref = configuredRef || localRef
   if (remote === '.' || !ref.startsWith(HEAD_REF_PREFIX)) throw new Error(PUSH_REQUIRED)
   const pushUrls = await runGit(repo, ['remote', 'get-url', '--push', '--all', '--', remote || 'origin'])
