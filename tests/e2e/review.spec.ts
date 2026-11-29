@@ -57,12 +57,17 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await expect(review.locator('.editor.original')).toContainText('1 + 1')
   await expect(review.locator('.editor.modified')).toContainText('40 + 2')
 
+  const modifiedEditor = review.getByRole('textbox', { name: 'Après les modifications' })
+  await modifiedEditor.focus()
   await page.keyboard.press('Alt+ArrowDown')
   await expect(files.nth(1).getByRole('button')).toHaveAttribute('aria-current', 'true')
   await expect(review.locator('.editor.modified')).toContainText('neuf')
 
   unlinkSync(join(repo, 'calc.ts'))
+  await expect(files.nth(1).getByRole('button')).toBeFocused()
   await page.keyboard.press('Alt+ArrowUp')
+  await expect(files.first().getByRole('button')).toHaveAttribute('aria-current', 'true')
+  await expect(files.first().getByRole('button')).toBeFocused()
   await expect(review.getByRole('status')).toContainText('ENOENT')
   await expect(review.locator('.editor.modified')).not.toContainText('neuf')
   writeFileSync(join(repo, 'calc.ts'), 'export const total = 40 + 2\n')

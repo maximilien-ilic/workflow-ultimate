@@ -96,6 +96,7 @@ async function activeWorktree(): Promise<{ projectId: string; worktreePath: stri
 export function ReviewView({ projectId, worktreePath }: { projectId?: string; worktreePath?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
+  const filesList = useRef<HTMLUListElement>(null)
   const editor = useRef<import('monaco-editor').editor.IStandaloneDiffEditor | null>(null)
   const opening = useRef(0)
   const [target, setTarget] = useState<Target | null>(null)
@@ -256,6 +257,17 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const count = target?.files.length ?? 0
   const status = message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
   const activeAnchor = anchor?.file === file ? anchor : undefined
+
+  function navigateFile(direction: -1 | 1, source: EventTarget) {
+    const next = (selected + direction + count) % count
+    const list = filesList.current
+    if (next !== selected && source instanceof Node && (host.current?.contains(source) || list?.contains(source))) {
+      // Retirer le modèle de Monaco efface son focus. Le bouton du nouveau fichier le garde.
+      list?.children[next]?.querySelector('button')?.focus()
+    }
+    setSelected(next)
+  }
+
   return (
     <dialog
       ref={dialog}
@@ -264,8 +276,8 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       onKeyDown={(e) => {
         if (!e.altKey || count === 0) return
         if (e.target instanceof Element && e.target.closest('.review-comments')) return
-        if (e.key === 'ArrowDown') setSelected((i) => (i + 1) % count)
-        else if (e.key === 'ArrowUp') setSelected((i) => (i - 1 + count) % count)
+        if (e.key === 'ArrowDown') navigateFile(1, e.target)
+        else if (e.key === 'ArrowUp') navigateFile(-1, e.target)
         else return
         if (count > 1) setFileMessage(null)
         e.preventDefault()
@@ -289,7 +301,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       </header>
       <div role="status">{status && <p>{status}</p>}</div>
       <div className="review-body">
-        <ul aria-label="Fichiers modifiés">
+        <ul ref={filesList} aria-label="Fichiers modifiés">
           {target?.files.map((f, i) => (
             <li key={f.path}>
               <input
