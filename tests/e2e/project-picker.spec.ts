@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { _electron, expect, test } from '@playwright/test'
 
 test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', async () => {
@@ -66,5 +66,49 @@ test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', a
     await expect(picker.getByRole('option').nth(1)).toHaveText('bêta · feature/rapide')
   } finally {
     await restarted.close()
+  }
+})
+
+test('le sélecteur distingue un projet inaccessible d’une liste vide', async () => {
+  const repo = test.info().outputPath('projet-déplacé')
+  mkdirSync(repo, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: test.info().outputPath('config'),
+      XDG_DATA_HOME: test.info().outputPath('data'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    renameSync(repo, test.info().outputPath('nouvel-emplacement'))
+    await page.reload()
+    const sidebar = page.getByRole('complementary', { name: 'Barre latérale' })
+    await expect(sidebar.getByRole('alert')).toContainText('projet-déplacé')
+
+    await page.keyboard.press('Control+Shift+o')
+    const picker = page.getByRole('dialog', { name: 'Projets et worktrees' })
+    await expect(picker.getByRole('alert')).toContainText('projet-déplacé')
+    await expect(picker.getByText('Aucun projet ou worktree trouvé.')).toBeHidden()
+    await picker.getByRole('combobox').press('Escape')
+
+    const available = test.info().outputPath('projet-disponible')
+    mkdirSync(available, { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main', available])
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), available)
+    await page.reload()
+    await expect(sidebar.getByRole('treeitem', { name: 'projet-disponible', exact: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+o')
+    await expect(picker.getByRole('alert')).toContainText('projet-déplacé')
+    const search = picker.getByRole('combobox')
+    await search.fill('projet-disponible')
+    await expect(picker.getByRole('option', { selected: true })).toHaveText('projet-disponible')
+    await search.press('Enter')
+    await expect(picker).toBeHidden()
+  } finally {
+    await app.close()
   }
 })

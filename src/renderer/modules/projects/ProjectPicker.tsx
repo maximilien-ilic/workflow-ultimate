@@ -29,6 +29,8 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
   const matches = findCommands(choices, query)
   const index = Math.min(active, matches.length - 1)
   const selected = matches[index]
+  const unavailable = workspace.groups.filter(({ error }) => error)
+  const hasErrors = Boolean(workspace.error) || unavailable.length > 0
   const activeId = selected && `${listId}-${index}`
 
   const show = useCallback(() => {
@@ -104,7 +106,15 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
           </li>
         ))}
       </ul>
-      {matches.length === 0 && <p role="status">Aucun projet ou worktree trouvé.</p>}
+      {hasErrors && (
+        <div role="alert">
+          {workspace.error && <p>Impossible de charger les projets : {workspace.error}</p>}
+          {unavailable.map(({ project, error }) => (
+            <p key={project.id}>{project.name} · {error}</p>
+          ))}
+        </div>
+      )}
+      {matches.length === 0 && !hasErrors && <p role="status">Aucun projet ou worktree trouvé.</p>}
     </dialog>
   )
 }
