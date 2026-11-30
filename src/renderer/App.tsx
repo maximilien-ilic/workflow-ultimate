@@ -27,7 +27,6 @@ export function App() {
     setPage(next)
   }, [])
   const showAtelier = useCallback(() => showPage('atelier'), [showPage])
-  const showReview = useCallback(() => showPage('diff'), [showPage])
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
@@ -46,6 +45,12 @@ export function App() {
   useEffect(() => window.wu.onTaskAgentStarted(() => void refresh()), [refresh])
   const selection = workspace.selected
   const { expand, groups, select } = workspace
+  const showReview = useCallback((terminalCwd?: string) => {
+    if (terminalCwd && groups.some(({ worktrees }) => worktrees.some(({ path }) => path === terminalCwd))) {
+      select(terminalCwd)
+    }
+    showPage('diff')
+  }, [groups, select, showPage])
   const discoverCommands = useCallback(async () => {
     const targets = workspaceChoices(groups).map(({ key, path, projectId, title }) => ({
       id: encodeURIComponent(key),
