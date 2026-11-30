@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
+import type { AgentActivity, AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
 import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
@@ -23,6 +23,25 @@ const mainWindow = window.location.hash !== QUICK_LAUNCH_HASH
 const agents = new Map<string, AgentInfo>(load())
 const listeners = new Set<() => void>()
 let version = 0
+
+const activityListeners = new Set<() => void>()
+let activities = new Map<string, AgentActivity>()
+
+export const agentActivities = {
+  get: (): ReadonlyMap<string, AgentActivity> => activities,
+  subscribe(listener: () => void) {
+    activityListeners.add(listener)
+    return () => activityListeners.delete(listener)
+  },
+}
+
+function setActivity(terminalId: string, activity: AgentActivity | null) {
+  if ((activities.get(terminalId) ?? null) === activity) return
+  activities = new Map(activities)
+  if (activity) activities.set(terminalId, activity)
+  else activities.delete(terminalId)
+  activityListeners.forEach((listener) => listener())
+}
 
 function load(): [string, AgentInfo][] {
   try {
@@ -65,13 +84,18 @@ const earlyStates = new Map<string, AgentEvent>()
 window.wu.onAgentEvent((event) => {
   const { terminalId, sessionId, state } = event
   const info = agents.get(terminalId)
+  if (info && info.sessionId !== sessionId) return
+  if (event.type === 'activity') {
+    if (!info?.exited) setActivity(terminalId, event.activity)
+    return
+  }
+  if (state !== 'working') setActivity(terminalId, null)
   if (!info) {
     earlyStates.delete(terminalId)
     earlyStates.set(terminalId, event)
     if (earlyStates.size > EARLY_EVENT_LIMIT) earlyStates.delete(earlyStates.keys().next().value!)
     return
   }
-  if (info.sessionId !== sessionId) return
   agents.set(terminalId, { ...info, state })
   changed()
 })
@@ -82,11 +106,16 @@ const earlyExits = new Set<string>()
 window.wu.onTerminalEvent((event) => {
   // pty-host perdu : tous les processus d'agents ont disparu, « Reprendre » doit être proposé partout.
   if (event.type === 'host-restarted') {
+    if (activities.size) {
+      activities = new Map()
+      activityListeners.forEach((listener) => listener())
+    }
     for (const [terminalId, info] of agents) agents.set(terminalId, { ...info, exited: true })
     changed()
     return
   }
   if (event.type !== 'exit') return
+  setActivity(event.id, null)
   const info = agents.get(event.id)
   if (!info) {
     earlyExits.add(event.id)

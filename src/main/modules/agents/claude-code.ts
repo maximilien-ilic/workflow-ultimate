@@ -2,7 +2,7 @@
 // sans jamais modifier ~/.claude. Les hooks appellent wu-notify, qui écrit sur le socket des agents.
 
 export type NotifyTarget = { node: string; script: string }
-type Hook = { matcher?: string; hooks: { type: 'command'; command: string; timeout: number }[] }
+type Hook = { matcher?: string; hooks: { type: 'command'; command: string; timeout: number; async?: true }[] }
 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
@@ -20,6 +20,9 @@ export function claudeHookSettings(notify: NotifyTarget): { hooks: Record<string
       // Le rappel après un tour terminé et les notifications d’authentification ne bloquent pas Claude.
       Notification: hook('needs-input', 'permission_prompt|elicitation_dialog|elicitation_url_dialog'),
       Stop: hook('turn-finished'),
+      PreToolUse: [{
+        hooks: [{ type: 'command', command: notifyCommand(notify, 'activity'), timeout: 5, async: true }],
+      }],
     },
   }
 }

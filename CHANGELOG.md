@@ -5,6 +5,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 
 ## [Non publié]
 
+### Ajouté
+
+- La ville affiche l’activité des agents Claude Code. Les tests animent l’observatoire et la revue allume le faisceau du phare. Seule la catégorie d’activité est transmise par le hook.
+
 ### Modifié
 
 - Le terminal désactive les images Sixel et iTerm, dont les décodeurs WebAssembly sont bloqués par la CSP du renderer.

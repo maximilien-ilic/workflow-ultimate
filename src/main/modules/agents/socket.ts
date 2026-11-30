@@ -5,6 +5,7 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
+import type { AgentActivity } from '../../../shared/ipc'
 import type { AgentEvent } from './state'
 
 const maxLineBytes = 64 * 1024
@@ -14,7 +15,11 @@ const agentKind = z.enum(['claude-code', 'codex'])
 const event = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
   z.strictObject({ type: z.literal('pty-exit'), code: z.number().int().nullable() }),
-]) satisfies z.ZodType<AgentEvent>
+  z.strictObject({
+    type: z.literal('activity'),
+    activity: z.enum(['code', 'tests', 'review', 'other']) satisfies z.ZodType<AgentActivity>,
+  }),
+]) satisfies z.ZodType<AgentEvent | { type: 'activity'; activity: AgentActivity }>
 const envelope = z.strictObject({
   sessionId: z.uuid(),
   agent: agentKind,

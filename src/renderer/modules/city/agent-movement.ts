@@ -2,7 +2,7 @@ import type * as THREE from 'three'
 import type { AgentSession, AgentState } from '../../../shared/ipc'
 import type { CityAgent } from './city-data'
 import { createMascots, poseMascot, type Mascot } from './mascots/mascot'
-import { destination, speciesFor, type CityLayout, type Place, type Point } from './placement'
+import { destination, speciesFor, type CityLayout, type Landmark, type Place, type Point } from './placement'
 import { agentSpot, angleDelta, planRoute, walkRoute } from './routes'
 
 type Spot = ReturnType<typeof agentSpot>
@@ -47,10 +47,15 @@ function move(walker: Walker, dt: number, still: boolean) {
   poseMascot(walker.mascot, walker.phase, walker.state, moving, still)
 }
 
-function assignSpots(agents: readonly CityAgent[], layout: CityLayout) {
+function assignSpots(
+  agents: readonly CityAgent[],
+  layout: CityLayout,
+  places: ReadonlyMap<string, Landmark>,
+) {
   const byPlace = new Map<Place, AgentSession[]>()
   for (const { session } of agents) {
-    const place = destination(layout, session.state, session.cwd)
+    const landmark = places.get(session.id)
+    const place = landmark ? layout.landmarks[landmark] : destination(layout, session.state, session.cwd)
     if (!byPlace.has(place)) byPlace.set(place, [])
     byPlace.get(place)!.push(session)
   }
@@ -69,7 +74,7 @@ export function createWalkers(mascots: ReturnType<typeof createMascots>, scene: 
   const walkers = new Map<string, Walker>()
 
   return {
-    update(agents: readonly CityAgent[], layout: CityLayout, still: boolean) {
+    update(agents: readonly CityAgent[], layout: CityLayout, places: ReadonlyMap<string, Landmark>, still: boolean) {
       const ids = new Set(agents.map(({ session }) => session.id))
       const buildings = [...layout.sites.values(), ...Object.values(layout.landmarks)]
       for (const [id, walker] of walkers) {
@@ -78,7 +83,7 @@ export function createWalkers(mascots: ReturnType<typeof createMascots>, scene: 
         walkers.delete(id)
       }
 
-      for (const [index, { session, place, goal }] of assignSpots(agents, layout).entries()) {
+      for (const [index, { session, place, goal }] of assignSpots(agents, layout, places).entries()) {
         const walker = walkers.get(session.id)
         if (!walker) {
           const mascot = mascots.build(speciesFor(session.id), session.agent)

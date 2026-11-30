@@ -18,10 +18,16 @@ describe('claudeHookSettings', () => {
     ])
   })
 
+  it('observe le début de tous les outils en arrière-plan', () => {
+    expect(claudeHookSettings(notify).hooks['PreToolUse']).toEqual([
+      { hooks: [{ type: 'command', command: expect.stringMatching(/ claude-code activity$/), timeout: 5, async: true }] },
+    ])
+  })
+
   it('branche UserPromptSubmit, Notification et Stop sur wu-notify via le Node embarqué', () => {
     const settings = claudeHookSettings(notify)
     const command = (event: string) => settings.hooks[event]?.[0]?.hooks[0]?.command
-    expect(Object.keys(settings.hooks)).toEqual(['UserPromptSubmit', 'Notification', 'Stop'])
+    expect(Object.keys(settings.hooks)).toEqual(['UserPromptSubmit', 'Notification', 'Stop', 'PreToolUse'])
     expect(command('Stop')).toBe(
       `ELECTRON_RUN_AS_NODE=1 '/opt/Workflow Ultimate/workflow-ultimate' '/opt/res/wu-notify' claude-code turn-finished`,
     )

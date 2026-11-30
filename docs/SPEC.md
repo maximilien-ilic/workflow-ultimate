@@ -70,6 +70,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - État de chaque agent : `démarrage`, `travaille`, `attend une réponse`, `terminé`, `erreur`. Il vient des hooks des CLI (Claude Code : `Notification`/`Stop` ; Codex : `notify`), qui écrivent sur un socket local de l'appli. Lire la sortie du terminal sert seulement de repli.
 - Reprendre une session existante (`claude --resume`, `codex resume`).
 - Vue d’ensemble : les agents aux volets ouverts apparaissent dans des cartes avec leur portrait, leur état et leur durée depuis le lancement, les cinq dernières lignes du terminal et un accès à celui-ci. Les agents en attente apparaissent en premier. Échap ferme la vue et rend le focus au contrôle précédent.
+- Claude Code publie seulement une catégorie d’activité déduite localement de `PreToolUse` lancé en arrière-plan. Les outils de modification et de lecture ou recherche et les commandes de test explicitement reconnues, avec des arguments simples, donnent `code`, `review` et `tests`. Les autres donnent `other`. Aucun détail de l’outil n’est transmis ni conservé. L’activité reste en mémoire pendant l’état « travaille » et expire après 10 minutes pour les tests et 60 secondes pour les autres catégories. Codex et les sessions sans hook d’activité conservent le comportement existant.
 
 ### review
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.
@@ -90,9 +91,10 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### city
 - La ville représente les sessions dont le terminal vit ou dont le volet est ouvert. La liste les conserve toutes et la scène affiche au plus 30 mascottes, en priorité celles qui attendent, sont en erreur ou travaillent. Chaque session garde son espèce, avec une tenue rouge pour Claude Code et bleue pour Codex.
-- Un chantier par worktree. Les agents qui travaillent ou sont en erreur se tiennent devant leur chantier, ceux en attente rejoignent la place et ceux qui ont terminé vont à l’auberge.
-- Le phare et le port représentent les PR ouvertes et fusionnées. Une PR fusionnée correspond au commit de tête du worktree. Les autres bâtiments restent décoratifs.
-- La fiche de la mascotte et la liste accessible affichent l’état, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.
+- Un chantier par worktree. Par défaut, les agents qui travaillent ou sont en erreur se tiennent devant leur chantier, ceux en attente rejoignent la place et ceux qui ont terminé vont à l’auberge.
+- Après 3 secondes de stabilité de la destination, un agent qui lance des tests rejoint l’observatoire et un agent qui relit rejoint le phare. Les autres activités ramènent au chantier. La coupole et la lumière de l’observatoire s’animent pour les tests, et le faisceau du phare s’allume pour la revue. La perte d’activité ou un changement d’état reprend immédiatement la destination habituelle.
+- La lanterne du phare et le port représentent les PR ouvertes et fusionnées. Une PR fusionnée correspond au commit de tête du worktree.
+- La fiche de la mascotte et la liste accessible affichent l’état, l’activité connue, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.
 - Les états de PR s’affichent au fil des réponses de GitHub. Lors d’un changement de l’inventaire, les worktrees dont le projet, le chemin et la branche restent identiques conservent le dernier état reçu. Les états des worktrees supprimés ou de leurs anciennes branches disparaissent immédiatement.
 - Le rendu 3D suit le thème à chaud, respecte le mouvement réduit et peut être mis en pause. Il est chargé à l’ouverture de la ville et libéré à sa fermeture. La liste fonctionne aussi sans WebGL.
 

@@ -32,7 +32,6 @@ export function buildLighthouse(g: THREE.Group, kit: TownKit) {
     mesh(cyl(0.025, 0.025, 0.42, 6), deep, s, Math.sin(t) * 1.06, 6.68, Math.cos(t) * 1.06, true)
   }
   turn(mesh(tor(1.06, 0.04), deep, s, 0, 6.9, 0), Math.PI / 2)
-  mesh(cyl(0.6, 0.6, 1, 12), lit, s, 0, 6.98)
   for (let i = 0; i < 6; i++) {
     const t = (i / 6) * 6.283
     mesh(box(0.06, 1, 0.06), woodDark, s, Math.sin(t) * 0.6, 6.98, Math.cos(t) * 0.6, true)
@@ -59,6 +58,7 @@ export function buildLighthouse(g: THREE.Group, kit: TownKit) {
   gable(h, 1.8, 2, 0.75, 1.1, roof)
   win(h, 0, 0.65, 0.8, 0.4, 0.45, { shut: trim })
   bake(s)
+  const lantern = mesh(cyl(0.6, 0.6, 1, 12), deep, g, 0, 6.98)
   const b = group(g, 0, 6.98, 0),
     bm = new THREE.MeshBasicMaterial({
       color: lacquerColor('#ffe9b0'),
@@ -75,8 +75,9 @@ export function buildLighthouse(g: THREE.Group, kit: TownKit) {
   }
   b.visible = false
   return {
-    update(active: boolean, time: number) {
-      b.visible = active
+    update(openPr: boolean, reviewing: boolean, time: number) {
+      lantern.material = openPr || reviewing ? lit : deep
+      b.visible = reviewing
       b.rotation.y = time * 0.5
     },
     dispose: () => bm.dispose(),

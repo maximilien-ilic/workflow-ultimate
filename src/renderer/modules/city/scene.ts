@@ -1,6 +1,7 @@
 import type { ThemeColors } from '../../../shared/theme-settings'
 import * as THREE from 'three'
 import type { CityData } from './city-data'
+import { createActivityDestinations } from './activity-destinations'
 import { createWalkers } from './agent-movement'
 import { buildTown } from './buildings/town'
 import { createTownKit } from './buildings/town-kit'
@@ -63,6 +64,8 @@ export function createCityScene(
   let last: number | undefined
   let time = 0
   let contextLost = false
+  let activityTimer: ReturnType<typeof setTimeout> | undefined
+  const resolveDestinations = createActivityDestinations()
 
   function projectPin(x: number, y: number, z: number, width: number, height: number) {
     projection.set(x, y, z).project(camera)
@@ -125,6 +128,15 @@ export function createCityScene(
 
   function invalidate() {
     if (!raf && !document.hidden && !contextLost) raf = requestAnimationFrame(frame)
+  }
+
+  function updateActivity(data: CityData, mascots: CityData['agents']) {
+    clearTimeout(activityTimer)
+    const { places, delay } = resolveDestinations(mascots, performance.now())
+    town?.update(data, places)
+    walkers.update(mascots, layout, places, paused || media.matches)
+    if (delay !== undefined) activityTimer = setTimeout(() => updateActivity(data, mascots), Math.ceil(delay))
+    invalidate()
   }
 
   function stop() {
@@ -206,9 +218,7 @@ export function createCityScene(
         })
         sun.shadow.camera.updateProjectionMatrix()
       }
-      town.update(data)
-      walkers.update(mascots, layout, paused || media.matches)
-      invalidate()
+      updateActivity(data, mascots)
     },
     recolor(colors: ThemeColors) {
       recolorCity(colors, materials, scene, fog, hemi)
@@ -224,6 +234,7 @@ export function createCityScene(
     },
     portrait: portraits.draw,
     dispose() {
+      clearTimeout(activityTimer)
       stop()
       unbind()
       resize.disconnect()

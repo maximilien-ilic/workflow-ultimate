@@ -1,3 +1,4 @@
+import type { AgentActivity } from '../../../shared/ipc'
 import type { Ref } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
@@ -12,6 +13,13 @@ const glyphs: Record<Species, string> = {
   loutre: '🦦',
   ours: '🐻',
   hibou: '🦉',
+}
+
+const activityLabels: Record<AgentActivity, string> = {
+  code: 'Modification de fichiers',
+  tests: 'Tests',
+  review: 'Lecture et recherche',
+  other: 'Autre activité',
 }
 
 export type ListedAgent = CityAgent & { tree: string; label: string; species: Species }
@@ -43,6 +51,12 @@ function AgentDetails({ agent }: { agent: ListedAgent }) {
       <dd>
         <AgentStateIcon state={state} /> {stateLabel[state].text}
       </dd>
+      {agent.activity && (
+        <>
+          <dt>Activité</dt>
+          <dd>{activityLabels[agent.activity]}</dd>
+        </>
+      )}
       <dt>Tâche</dt>
       <dd>{agent.task ?? 'Aucune tâche liée'}</dd>
       <dt>Worktree</dt>
