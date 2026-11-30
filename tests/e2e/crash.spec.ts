@@ -53,12 +53,12 @@ function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Pro
   return app.evaluate(({ BrowserWindow }, timeoutMs) => {
     const contents = BrowserWindow.getAllWindows()[0]!.webContents
     return new Promise<boolean>((resolve, reject) => {
-      const crashTimeout = setTimeout(() => {
-        contents.removeListener('render-process-gone', crashed)
-        reject(new Error('Le crash du renderer n’a pas été observé.'))
-      }, 8_000)
-      function crashed() {
-        clearTimeout(crashTimeout)
+      // La collecte du dump peut retarder cet événement. Playwright borne déjà le test entier.
+      contents.once('render-process-gone', (_event, { reason }) => {
+        if (reason !== 'crashed') {
+          reject(new Error(`Fin inattendue du renderer : ${reason}`))
+          return
+        }
         const loaded = () => {
           clearTimeout(reloadTimeout)
           resolve(true)
@@ -68,8 +68,7 @@ function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Pro
           resolve(false)
         }, timeoutMs)
         contents.once('did-finish-load', loaded)
-      }
-      contents.once('render-process-gone', crashed)
+      })
       contents.forcefullyCrashRenderer()
     })
   }, timeoutMs)
