@@ -40,13 +40,16 @@ export function AgentCounts() {
   useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   const agents = agentStore.openPanes()
 
+  const active = agents.some(([, { exited, state }]) => !exited && state !== 'done' && state !== 'error')
+
   return (
     <ul className="shell-counts" aria-label="Compteurs d’agents">
       {counts.map(({ state, singular, plural }) => {
-        const count = agents.filter(([, info]) => info.state === state || (
-          state === 'working' && info.state === 'starting'
-        )).length
-        if (state === 'error' && count === 0) return null
+        const count = agents.filter(([, info]) => {
+          if (state === 'done' || state === 'error') return info.state === state
+          return !info.exited && (info.state === state || (state === 'working' && info.state === 'starting'))
+        }).length
+        if (count === 0 && (active || state === 'error')) return null
         return <li key={state} data-state={state}><AgentStateIcon state={state} /> {count} {count === 1 ? singular : plural}</li>
       })}
     </ul>

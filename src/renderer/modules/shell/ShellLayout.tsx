@@ -9,6 +9,7 @@ import { Diagnostics } from './Diagnostics'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import { useSettings } from './use-settings'
+import { LacRougeLandscape } from './LacRougeLandscape'
 import './layout.css'
 
 const DesignSystemDemo = import.meta.env.DEV ? lazy(() => import('./DesignSystemDemo')) : null
@@ -235,7 +236,7 @@ export function ShellLayout({
 
   return (
     <div className="shell">
-      <div className="shell-landscape" aria-hidden="true"><div /></div>
+      <LacRougeLandscape />
       <header className="shell-tile shell-bar">
         <nav aria-label="Espaces de travail" className="shell-spaces">
           {pages.map(({ id, label, command }, index) => (

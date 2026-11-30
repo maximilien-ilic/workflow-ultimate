@@ -74,6 +74,9 @@ for (const theme of themes) {
       await expect.soft(stateLabel).toHaveCSS('clip-path', 'none')
       await expect.soft(agentTab).toHaveCSS('background-color', theme.raised)
       await expect(agentTab.locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
+      const agentHeader = page.locator('.terminal-pane').getByRole('region', { name: 'Agent Claude Code' })
+      await expect(agentHeader.getByText('main', { exact: true })).toBeVisible()
+      await expect(page.getByRole('list', { name: 'Compteurs d’agents' }).getByRole('listitem')).toHaveText(['◐ 1 attend'])
       await audit(page, 'Onglets, agent et terminal')
 
       async function checkDialog(name: string, open: () => Promise<void>, ready?: () => Promise<unknown>) {
@@ -119,6 +122,8 @@ for (const theme of themes) {
       await page.evaluate((projectId) => window.wu.invoke('tasks:create', { projectId, title: 'Relire le diff', body: '' }), project.id)
       await checkWorkspace('Tableau de tâches', press('Control+Shift+K'), () =>
         expect(page.getByText('Relire le diff', { exact: true })).toBeVisible())
+      await page.getByRole('button', { name: 'Plus d’actions pour projet' }).click()
+      await audit(page, 'Menu du projet')
       await checkDialog('Retirer le projet projet', () =>
         page.getByRole('button', { name: 'Retirer projet', exact: true }).click())
       await checkDialog('Diagnostic', command('Diagnostic'), () =>

@@ -1,8 +1,10 @@
+import { Boxes, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
 import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
 import { terminalStore } from '../terminals/terminal-store'
+import { ProjectActionsMenu } from './ProjectActionsMenu'
 import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import './project-sidebar.css'
 
@@ -35,7 +37,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
   const confirmation = useRef<HTMLDialogElement>(null)
   const [projectRemoval, setProjectRemoval] = useState<{ project: Project; taskCount: number }>()
   const projectConfirmation = useRef<HTMLDialogElement>(null)
-  const projectRemovalOpener = useRef<HTMLButtonElement>(null)
+  const removalOpener = useRef<HTMLButtonElement>(null)
   const rows: Row[] = groups.flatMap(({ project, worktrees }) => [
     { key: project.id, project },
     ...(collapsed.has(project.id)
@@ -170,6 +172,22 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     })
   }
 
+  function restoreRemovalFocus() {
+    const opener = removalOpener.current
+    if (opener?.isConnected) opener.focus()
+    removalOpener.current = null
+  }
+
+  function projectMenu(project: Project, worktree?: WorktreeSelection) {
+    return <ProjectActionsMenu name={project.name} busy={busy} onRemove={(opener) => {
+      removalOpener.current = opener
+      removeProject(project)
+    }} onDeleteWorktree={worktree && !worktree.worktree.main ? (opener) => {
+      removalOpener.current = opener
+      remove(worktree, false)
+    } : undefined} />
+  }
+
   function launch(agent: AgentSession['agent']) {
     if (!selected || !label) return
     const cwd = selected.worktree.path
@@ -181,26 +199,26 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
 
   return (
     <section aria-label="Projets" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
-      <h2>Projets</h2>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'repo' })))
-        }
-      >
-        Ajouter un dépôt…
-      </button>{' '}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'scan' })))
-        }
-      >
-        Scanner un dossier…
-      </button>
-      <p>Ou déposez un dossier ici.</p>
+      <header className="project-toolbar">
+        <h2>Projets</h2>
+        <button type="button" className="project-icon" disabled={busy} aria-label="Ajouter un dépôt…"
+          title="Ajouter un dépôt…" onClick={() =>
+            void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'repo' })))
+          }>
+          <FolderPlus size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="project-icon" disabled={busy} aria-label="Scanner un dossier…"
+          title="Scanner un dossier…" onClick={() =>
+            void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'scan' })))
+          }>
+          <FolderOpen size={16} aria-hidden="true" />
+        </button>
+        {selected && <button type="button" className="project-icon" disabled={busy}
+          aria-expanded={creating} aria-label="Créer un worktree…" title="Créer un worktree…"
+          onClick={() => setCreating(!creating)}>
+          <GitBranchPlus size={16} aria-hidden="true" />
+        </button>}
+      </header>
       {(error || messages.length > 0) && (
         <div role="alert">
           {error}
@@ -227,8 +245,8 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           >
             {worktree ? (
               <>
-                <span>{worktreeLabel(worktree)}</span>{' '}
-                <small id={descriptionId} aria-hidden="true">{statusText(worktree.status)}</small>
+                <span>{worktreeLabel(worktree)}</span>
+                <small id={descriptionId} title={statusText(worktree.status)} aria-hidden="true">{statusText(worktree.status)}</small>
               </>
             ) : (
               <strong>
@@ -248,70 +266,34 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
                   {project.name} · {error}
                 </p>
               )}
-              <button type="button" disabled={busy} onClick={(event) => {
-                projectRemovalOpener.current = event.currentTarget
-                removeProject(project)
-              }}>
-                Retirer {project.name}
-              </button>
+              {projectMenu(project)}
             </div>
           ),
       )}
       {selected && label && (
         <div className="project-actions" aria-label={`Actions pour ${label}`}>
-          <button
-            type="button"
-            aria-label={`Terminal dans ${label}`}
-            onClick={() => {
+          <button type="button" className="project-icon" aria-label={`Terminal dans ${label}`}
+            title="Nouveau terminal" onClick={() => {
               terminalStore.openTab(selected.worktree.path, label)
               void refresh()
-            }}
-          >
-            Terminal
+            }}>
+            <Terminal size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`${agentLabel['claude-code']} dans ${label}`}
-            onClick={() => launch('claude-code')}
-          >
-            {agentLabel['claude-code']}
+          <button type="button" className="project-icon" disabled={busy}
+            aria-label={`${agentLabel['claude-code']} dans ${label}`} title={agentLabel['claude-code']}
+            onClick={() => launch('claude-code')}>
+            <Sparkles size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`${agentLabel.codex} dans ${label}`}
-            onClick={() => launch('codex')}
-          >
-            {agentLabel.codex}
+          <button type="button" className="project-icon" disabled={busy}
+            aria-label={`${agentLabel.codex} dans ${label}`} title={agentLabel.codex}
+            onClick={() => launch('codex')}>
+            <Boxes size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-expanded={creating}
-            onClick={() => setCreating(!creating)}
-          >
-            Créer un worktree…
-          </button>
-          {!selected.worktree.main && (
-            <button type="button" disabled={busy} onClick={() => remove(selected, false)}>
-              Supprimer le worktree
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(event) => {
-              projectRemovalOpener.current = event.currentTarget
-              removeProject(selected.project)
-            }}
-          >
-            Retirer {selected.project.name}
-          </button>
+          {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>
               <label>
-                Branche ou ticket GitHub <input name="branch" required maxLength={200} placeholder="feature/… ou #12" />
+                Branche ou ticket GitHub <input name="branch" autoFocus required maxLength={200} placeholder="feature/… ou #12" />
               </label>
               <label>
                 <input type="checkbox" name="create" defaultChecked /> Créer la branche (nom saisi)
@@ -326,11 +308,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
       <dialog
         ref={projectConfirmation}
         aria-label={`Retirer le projet ${projectRemoval?.project.name ?? ''}`}
-        onClose={() => {
-          const opener = projectRemovalOpener.current
-          if (opener?.isConnected) opener.focus()
-          projectRemovalOpener.current = null
-        }}
+        onClose={restoreRemovalFocus}
       >
         {projectRemoval && <p>
           {projectRemoval.taskCount === 1
@@ -349,7 +327,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           Retirer le projet et ses tâches
         </button>
       </dialog>
-      <dialog ref={confirmation} aria-label="Supprimer le worktree">
+      <dialog ref={confirmation} aria-label="Supprimer le worktree" onClose={restoreRemovalFocus}>
         <p>{removal?.files} fichier(s) avec des changements seront perdus.</p>
         {messages.length > 0 && <p role="alert">{messages.join('\n')}</p>}
         <button type="button" onClick={() => confirmation.current?.close()}>

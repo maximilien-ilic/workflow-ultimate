@@ -3,7 +3,7 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: var(--space, 4px);
+  gap: var(--gap);
 }
 
 .task-board-columns li {
@@ -20,13 +20,36 @@
 .task-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: var(--gap);
 }
 
 .task-toolbar h2 { margin: 0; }
 
-.task-board-columns { gap: var(--gap); }
+.task-toolbar > button:last-child { margin-inline-start: auto; }
+
+.task-create-form,
+.task-edit-form,
+.task-card-actions,
+.task-dispatch-form,
+.task-queue form,
+.task-queue label,
+.task-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.task-edit-form :is(input, textarea) { width: 100%; }
+.task-dispatch-form { flex-basis: 100%; }
+.task-dispatch-form label { display: grid; gap: 4px; }
+
+.task-queue input { width: 6ch; }
+.task-queue ol { margin: 8px 0; padding: 0; list-style: none; }
+.task-queue li + li { margin-top: 6px; }
+.task-queue li span { min-width: 0; overflow-wrap: anywhere; }
 
 .task-board-columns > section {
   min-width: 0;

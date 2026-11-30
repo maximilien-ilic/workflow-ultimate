@@ -339,23 +339,23 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         <div ref={host} className="review-editor" />
       </div>
       {target && (
-        <ReviewComments
-          ref={commentEditor}
-          key={target.request}
-          projectId={target.projectId}
-          worktreePath={target.worktreePath}
-          filePath={file?.path}
-          anchor={activeAnchor}
-        />
-      )}
-      {target && (
-        <CommitForm
-          projectId={target.projectId}
-          worktreePath={target.worktreePath}
-          checkedPaths={checkedPaths}
-          onCommitted={() => loadChanges({ projectId: target.projectId, worktreePath: target.worktreePath }, target.request)}
-          onSuggestMessage={suggestMessage}
-        />
+        <div className="review-tools">
+          <ReviewComments
+            ref={commentEditor}
+            key={target.request}
+            projectId={target.projectId}
+            worktreePath={target.worktreePath}
+            filePath={file?.path}
+            anchor={activeAnchor}
+          />
+          <CommitForm
+            projectId={target.projectId}
+            worktreePath={target.worktreePath}
+            checkedPaths={checkedPaths}
+            onCommitted={() => loadChanges({ projectId: target.projectId, worktreePath: target.worktreePath }, target.request)}
+            onSuggestMessage={suggestMessage}
+          />
+        </div>
       )}
     </section>
   )

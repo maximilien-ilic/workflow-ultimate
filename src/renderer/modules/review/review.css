@@ -1,4 +1,5 @@
 .review {
+  --review-files: min(250px, 32%);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -12,7 +13,8 @@
   align-items: center;
 }
 .review-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--review-files) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   gap: var(--gap);
@@ -21,16 +23,25 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  width: 28%;
   overflow: auto;
   font-size: 12px;
+}
+.review-body li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.review-body li button {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 .review-body button[aria-current='true'] {
   border-color: var(--accent);
   font-weight: 700;
 }
 .review-editor {
-  flex: 1;
   min-width: 0;
   min-height: 150px;
   overflow: hidden;
@@ -40,17 +51,29 @@
     linear-gradient(var(--panel), var(--panel)) padding-box,
     var(--tile-outline) border-box;
 }
-.commit-form { display: flex; gap: 8px; align-items: flex-start; padding-top: 8px; }
-.commit-form textarea { flex: 1; min-height: 3em; }
-
-.review-comments {
-  max-height: 34%;
+.review-tools {
+  max-height: 42%;
   overflow: auto;
-  margin-block-start: 8px;
-  border-top: 1px solid var(--border);
+  margin-block-start: var(--gap);
+  margin-inline-start: calc(var(--review-files) + var(--gap));
+  border-top: 1px solid var(--line);
 }
-.review-comments h3 { margin: 4px 0; }
-.review-comments form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.review-comments label { display: inline-flex; gap: 4px; align-items: center; }
+
+.commit-form,
+.review-comments form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.commit-form { padding-block-start: 10px; }
+.commit-form textarea { flex: 1 1 160px; min-height: 3em; }
+.review-comments h3 { margin: 8px 0; }
+.review-comments label { display: inline-flex; gap: 6px; align-items: center; }
 .review-comments input[type='number'] { width: 6ch; }
 .review-comments ul { overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .review-tools { margin-inline-start: 0; }
+}
