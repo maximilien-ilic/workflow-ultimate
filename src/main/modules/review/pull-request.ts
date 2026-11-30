@@ -11,6 +11,7 @@ export const GH_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 const MAX_BUFFER_EXCEEDED = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
 const PUSH_REQUIRED = 'Poussez le commit courant vers GitHub avant de créer sa pull request.'
 const PR_HISTORY_LIMIT = 100
+const PR_BODY_LIMIT = 20_000
 const HEAD_REF_PREFIX = 'refs/heads/'
 const pullRequestUrl = z.string().regex(/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/\d+$/i)
 const pullRequest = z.object({
@@ -119,10 +120,13 @@ async function draftFor(repo: string, branch: string, inferIssue: boolean): Prom
   const body = parts.join('\0').trim()
   const issue = inferIssue ? /^(?:feat|fix|chore)\/(\d+)(?:-|$)/.exec(branch)?.[1] : undefined
   const closes = issue && `Closes #${issue}`
-  const hasClosingLine = closes && body.split('\n').some((line) => line.trim().toLowerCase() === closes.toLowerCase())
+  // Une ligne coupée à la limite peut perdre une partie du numéro de ticket.
+  const lastCompleteLine = body.length <= PR_BODY_LIMIT ? body.length : body.lastIndexOf('\n', PR_BODY_LIMIT)
+  const completeBody = body.slice(0, Math.max(0, lastCompleteLine))
+  const hasClosingLine = closes && completeBody.split('\n').some((line) => line.trim().toLowerCase() === closes.toLowerCase())
   const description = closes && !hasClosingLine
-    ? [body.slice(0, 20_000 - closes.length - 2), closes].filter(Boolean).join('\n\n')
-    : body.slice(0, 20_000)
+    ? [body.slice(0, PR_BODY_LIMIT - closes.length - 2), closes].filter(Boolean).join('\n\n')
+    : body.slice(0, PR_BODY_LIMIT)
   return { kind: 'draft', branch, title: (title || branch).slice(0, 256), body: description }
 }
 
