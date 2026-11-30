@@ -7,10 +7,11 @@ import { ReviewComments, type CommentAnchor, type ReviewCommentEditor } from './
 import { terminalStore } from '../terminals/terminal-store'
 import './review.css'
 
-type Target = {
+type Worktree = { projectId: string; worktreePath: string }
+const worktreeKey = ({ projectId, worktreePath }: Worktree) => JSON.stringify([projectId, worktreePath])
+
+type Target = Worktree & {
   request: number
-  projectId: string
-  worktreePath: string
   mergeBase: string
   head: string
   headFiles: string[]
@@ -81,21 +82,10 @@ function showVersions(
   })
 }
 
-// Worktree du terminal actif : celui dont le chemin est le dossier courant de l'onglet.
-async function activeWorktree(): Promise<{ projectId: string; worktreePath: string } | null> {
-  const cwd = terminalStore.activeCwd()
-  if (!cwd) return null
-  for (const project of await window.wu.invoke('projects:list', {})) {
-    const worktrees = await window.wu.invoke('worktrees:list', { projectId: project.id }).catch(() => [])
-    if (worktrees.some((w) => w.path === cwd)) return { projectId: project.id, worktreePath: cwd }
-  }
-  return null
-}
-
 // Diff du worktree actif (Ctrl+Shift+G) : fichiers à gauche, diff Monaco à droite, Alt+↓/↑ pour naviguer.
 export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }: {
   active: boolean
-  onOpen: () => void
+  onOpen: (terminalCwd?: string) => void
   onClose: () => void
   projectId?: string
   worktreePath?: string
@@ -105,7 +95,11 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
   const filesList = useRef<HTMLUListElement>(null)
   const editor = useRef<import('monaco-editor').editor.IStandaloneDiffEditor | null>(null)
   const opening = useRef(0)
-  const [target, setTarget] = useState<Target | null>(null)
+  const [loaded, setTarget] = useState<Target | null>(null)
+  const [visited, setVisited] = useState<Worktree[]>([])
+  const [reload, setReload] = useState(0)
+  const activeKey = useRef<string | null>(null)
+  const target = active && loaded?.projectId === projectId && loaded?.worktreePath === worktreePath ? loaded : null
   const [selected, setSelected] = useState(0)
   const [inline, setInline] = useState(false)
   const inlineRef = useRef(inline)
@@ -117,8 +111,12 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
 
   const [excluded, setExcluded] = useState<Set<string>>(new Set()) // fichiers décochés pour le commit
 
-  const loadChanges = useCallback(async (wt: { projectId: string; worktreePath: string }, request: number) => {
+  const loadChanges = useCallback(async (wt: Worktree, request: number, reset = false) => {
     if (request !== opening.current) return
+    if (reset) {
+      setTarget(null)
+      setFileMessage(null)
+    }
     setError('')
     setMessage(MESSAGE_LOADING_CHANGES)
     try {
@@ -126,6 +124,9 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
       if (request !== opening.current) return
       setFileMessage(null)
       setTarget({ ...wt, ...changes, request })
+      setVisited((previous) => previous.some((other) => worktreeKey(other) === worktreeKey(wt))
+        ? previous
+        : [...previous, wt])
       setSelected(0)
       setExcluded(new Set())
       setMessage(changes.files.length === 0 ? `Aucun changement par rapport à ${changes.base}.` : '')
@@ -134,24 +135,19 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
     }
   }, [])
 
-  const open = useCallback(async () => {
+  const open = useCallback(() => {
     const fromTerminal = document.activeElement?.closest('.terminal-host')
+    onOpen(fromTerminal ? terminalStore.activeCwd() ?? undefined : undefined)
+    setReload((previous) => previous + 1)
+  }, [onOpen])
+
+  useLayoutEffect(() => {
+    if (!active) return
     const request = ++opening.current
-    onOpen()
-    setTarget(null)
-    setError('')
-    setMessage(MESSAGE_LOADING_CHANGES)
-    setFileMessage(null)
-    try {
-      const selection = projectId && worktreePath ? { projectId, worktreePath } : null
-      const wt = fromTerminal ? (await activeWorktree()) ?? selection : selection
-      if (request !== opening.current) return
-      if (wt) await loadChanges(wt, request)
-      else setMessage(MESSAGE_NO_WORKTREE)
-    } catch (e) {
-      if (request === opening.current) setError(String(e))
-    }
-  }, [loadChanges, onOpen, projectId, worktreePath])
+    const worktree = projectId && worktreePath ? { projectId, worktreePath } : null
+    activeKey.current = worktree && worktreeKey(worktree)
+    if (worktree) void loadChanges(worktree, request, true)
+  }, [active, projectId, worktreePath, reload, loadChanges])
 
   const toggleIncluded = (path: string) =>
     setExcluded((previous) => {
@@ -182,7 +178,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         id: 'review.open',
         title: 'Voir le diff du worktree',
         keybinding: 'Ctrl+Shift+G',
-        run: () => void open(),
+        run: open,
       }),
     [open],
   )
@@ -256,6 +252,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
   }, [target, file, compareHead])
 
   const cancelReview = useCallback(() => {
+    activeKey.current = null
     opening.current++
     if (editor.current) {
       clearVersions(editor.current)
@@ -271,7 +268,9 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
   }, [active, cancelReview])
 
   const count = target?.files.length ?? 0
-  const status = message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
+  const status = projectId && worktreePath
+    ? message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
+    : MESSAGE_NO_WORKTREE
   const activeAnchor = anchor?.file === file ? anchor : undefined
 
   function navigateFile(direction: -1 | 1, source: EventTarget) {
@@ -307,8 +306,8 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
         <button onClick={onClose}>Fermer</button>
       </header>
-      <div role="status">{status && !error && <p>{status}</p>}</div>
-      {error && <p role="alert">{error}</p>}
+      <div role="status">{status && (!error || !projectId || !worktreePath) && <p>{status}</p>}</div>
+      {error && projectId && worktreePath && <p role="alert">{error}</p>}
       <div className="review-body">
         <ul ref={filesList} aria-label="Fichiers modifiés">
           {target?.files.map((f, i) => (
@@ -338,25 +337,28 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         </ul>
         <div ref={host} className="review-editor" />
       </div>
-      {target && (
-        <div className="review-tools">
-          <ReviewComments
-            ref={commentEditor}
-            key={target.request}
-            projectId={target.projectId}
-            worktreePath={target.worktreePath}
-            filePath={file?.path}
-            anchor={activeAnchor}
-          />
-          <CommitForm
-            projectId={target.projectId}
-            worktreePath={target.worktreePath}
-            checkedPaths={checkedPaths}
-            onCommitted={() => loadChanges({ projectId: target.projectId, worktreePath: target.worktreePath }, target.request)}
-            onSuggestMessage={suggestMessage}
-          />
-        </div>
-      )}
+      {visited.map((worktree) => {
+        const key = worktreeKey(worktree)
+        const visible = target !== null && key === worktreeKey(target)
+        return (
+          <div key={key} className="review-tools" hidden={!visible}>
+            <ReviewComments
+              {...worktree}
+              ref={visible ? commentEditor : undefined}
+              filePath={visible ? file?.path : undefined}
+              anchor={visible ? activeAnchor : undefined}
+            />
+            <CommitForm
+              {...worktree}
+              checkedPaths={visible ? checkedPaths : []}
+              onCommitted={async () => {
+                if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
+              }}
+              onSuggestMessage={suggestMessage}
+            />
+          </div>
+        )
+      })}
     </section>
   )
 }

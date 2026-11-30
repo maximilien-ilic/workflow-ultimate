@@ -145,6 +145,70 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
     await page.locator('.terminal-host').first().click()
     await page.keyboard.press('Control+Shift+G')
     await expect(files).toHaveText('A principal.txt')
+    const breadcrumb = page.locator('.shell-branch')
+    await expect(breadcrumb).toHaveText('projmain')
+
+    const commit = review.getByRole('form', { name: 'Commit' })
+    const message = commit.getByRole('textbox', { name: 'Message de commit' })
+    const comment = review.getByRole('textbox', { name: 'Commentaire' })
+    await message.fill('chore: principal uniquement')
+    await comment.fill('Commentaire pour principal.txt')
+    const selectWorktree = async (title: string) => {
+      await page.keyboard.press('Control+Shift+O')
+      await page.getByRole('option', { name: title, exact: true }).click()
+    }
+    await selectWorktree('proj · feat/lié')
+    await expect(breadcrumb).toHaveText('projfeat/lié')
+    await expect(files).toHaveText('A secondaire.txt')
+    await expect(message).toHaveValue('')
+    await expect(comment).toHaveValue('')
+    await expect(commit.getByRole('button', { name: 'Commiter' })).toBeDisabled()
+
+    await selectWorktree('proj · main')
+    await expect(files).toHaveText('A principal.txt')
+    await expect(message).toHaveValue('chore: principal uniquement')
+    await expect(comment).toHaveValue('Commentaire pour principal.txt')
+    await review.getByRole('button', { name: 'Ajouter le commentaire' }).click()
+    await expect(review.getByRole('listitem').filter({ hasText: 'Commentaire pour principal.txt' })).toContainText('principal.txt:1')
+    await selectWorktree('proj · feat/lié')
+    await expect(files).toHaveText('A secondaire.txt')
+    await expect(review.getByText('Commentaire pour principal.txt', { exact: false })).not.toBeVisible()
+
+    const requests = await app.evaluateHandle(({ BrowserWindow }) => {
+      const { ipc } = BrowserWindow.getAllWindows()[0]!.webContents
+      const commit = Promise.withResolvers<void>()
+      const push = Promise.withResolvers<void>()
+      const paths: string[] = []
+      ipc.handle('review:commit', async (_event, { worktreePath }: { worktreePath: string }) => {
+        paths.push(worktreePath)
+        await commit.promise
+        throw new Error('Commit refusé')
+      })
+      ipc.handle('review:push', async (_event, { worktreePath }: { worktreePath: string }) => {
+        paths.push(worktreePath)
+        await push.promise
+        return { output: 'Push terminé' }
+      })
+      return { commit: commit.resolve, push: push.resolve, paths }
+    })
+    await selectWorktree('proj · main')
+    await commit.getByRole('button', { name: 'Commiter' }).click()
+    await expect(message).toBeDisabled()
+    await selectWorktree('proj · feat/lié')
+    await commit.getByRole('button', { name: 'Pousser' }).click()
+    await expect(message).toBeDisabled()
+    await selectWorktree('proj · main')
+    await expect(message).toBeDisabled()
+    await expect.poll(() => requests.evaluate(({ paths }) => paths)).toEqual([repo, linked])
+    await requests.evaluate(({ commit, push }) => {
+      commit()
+      push()
+    })
+    await expect(commit.getByRole('alert')).toContainText('Commit refusé')
+    await expect(message).toHaveValue('chore: principal uniquement')
+    await expect(commit.getByRole('status')).not.toBeVisible()
+    await selectWorktree('proj · feat/lié')
+    await expect(commit.getByRole('status')).toHaveText('Push terminé')
   } finally {
     await app.close()
   }
