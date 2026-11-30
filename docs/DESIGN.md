@@ -43,7 +43,7 @@
 | État | Icône | Couleur (token) | Comportement |
 |---|---|---|---|
 | démarrage | ○ | `--fg-muted` | — |
-| travaille | ● (pulsation lente) | `--accent` | — |
+| travaille | ● (deux pulsations lentes à l’entrée dans cet état) | `--accent` | — |
 | attend une réponse | ◐ | `--warn` | badge dans le tray + notification + tête de liste |
 | terminé | ✓ | `--ok` | notification si la fenêtre n'a pas le focus |
 | erreur | ✕ | `--danger` | notification native avec lien vers la sortie (après la v1) |
@@ -89,7 +89,7 @@ En thème clair, les valeurs suivantes remplacent les couleurs du thème sombre.
 - **Typo interface** : Inter (ou police système KDE : Noto Sans), 13 px en compact, 14 px en confortable (densité réglable après la v1).
 - **Typo code/terminal** : JetBrains Mono, ligatures désactivables après la v1, taille réglable par terminal (Ctrl+= / Ctrl+-).
 - **Icônes** : adoption de Lucide après la v1 (trait de 1,5 px, 16 px).
-- **Mouvement** : 120 à 180 ms, en ease-out, uniquement pour les changements d'état. Coupé si `prefers-reduced-motion` est actif.
+- **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut
 
