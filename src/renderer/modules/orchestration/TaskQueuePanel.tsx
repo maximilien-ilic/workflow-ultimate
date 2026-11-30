@@ -15,7 +15,7 @@ export function TaskQueuePanel({
   }
 
   return (
-    <section aria-label="File d’attente">
+    <section className="task-queue" aria-label="File d’attente">
       <h3>File d’attente</h3>
       <form key={queue.limit} onSubmit={saveLimit}>
         <label>
@@ -30,7 +30,7 @@ export function TaskQueuePanel({
         <ol>
           {queue.pending.map(({ id, title }, index) => (
             <li key={id}>
-              {title}{' '}
+              <span>{title}</span>
               {([-1, 1] as const).map((direction) => {
                 const target = index + direction
                 const available = target >= 0 && target < queue.pending.length

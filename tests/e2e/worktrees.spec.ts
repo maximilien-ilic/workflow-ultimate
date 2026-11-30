@@ -63,6 +63,8 @@ test('créer un worktree, refuser sa suppression avec des changements, puis le s
   expect(existsSync(path)).toBe(true)
 
   await linked.click()
+  const actions = sidebar.getByRole('button', { name: /^Plus d’actions pour / })
+  await actions.click()
   await sidebar.getByRole('button', { name: 'Supprimer le worktree' }).click()
   const confirmation = page.getByRole('dialog', { name: 'Supprimer le worktree' })
   await expect(confirmation).toContainText('1 fichier')

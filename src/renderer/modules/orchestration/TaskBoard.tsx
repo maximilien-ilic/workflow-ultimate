@@ -49,8 +49,8 @@ function TaskForm({ task, onSave, onClose }: { task?: Task; onSave: SaveDraft; o
   }
 
   return (
-    <form onSubmit={submit}>
-      <input data-task-focus={task?.id} aria-label={task ? 'Titre de la tâche' : 'Nouvelle tâche'} value={title}
+    <form className={task ? 'task-edit-form' : 'task-create-form'} onSubmit={submit}>
+      <input data-task-focus={task?.id} aria-label={task ? 'Titre de la tâche' : 'Nouvelle tâche'} value={title} placeholder={task ? undefined : 'Nouvelle tâche'}
         onChange={(e) => setTitle(e.target.value)} autoFocus={Boolean(task)} readOnly={saving} required />
       {task && <textarea aria-label="Description de la tâche" value={body} onChange={(e) => setBody(e.target.value)} readOnly={saving} />}
       <button className="primary-action" type="submit" aria-disabled={saving}>{task ? 'Enregistrer' : 'Ajouter'}</button>
@@ -69,7 +69,7 @@ function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
     setEditorCloseFocus(restoreFocus)
   }
   if (editing)
-    return <TaskForm task={task} onClose={closeEditor} onSave={onSave} />
+    return <li><TaskForm task={task} onClose={closeEditor} onSave={onSave} /></li>
   const moveButton = (direction: Direction) => {
     const target = neighbour(task.status, direction)
     if (!target) return null
@@ -85,10 +85,12 @@ function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
       {task.issueNumber && <span>#{task.issueNumber} </span>}
       <strong>{task.title}</strong>
       {task.body && <p>{task.body}</p>}
-      {moveButton(-1)}
-      <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
-      {moveButton(1)}
-      {task.status === 'todo' && !queued && <TaskDispatchForm send={onSend} />}
+      <div className="task-card-actions">
+        {moveButton(-1)}
+        <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
+        {moveButton(1)}
+        {task.status === 'todo' && !queued && <TaskDispatchForm send={onSend} />}
+      </div>
     </li>
   )
 }
@@ -228,15 +230,15 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
     <section ref={board} className="task-workspace shell-tile" aria-label="Tableau de tâches" hidden={!active}>
       <header className="task-toolbar">
         <h2 tabIndex={-1}>Tâches</h2>
+        {projectId && <TaskForm onSave={(draft) => apply(window.wu.invoke('tasks:create', { projectId, ...draft }))} />}
+        {projectId && (
+          <button type="button" onClick={() => importIssues(projectId)} disabled={importing}>
+            Importer les issues GitHub
+          </button>
+        )}
         <button type="button" onClick={onClose}>Fermer</button>
       </header>
       {!projectId && <p>Aucun projet sélectionné.</p>}
-      {projectId && <TaskForm onSave={(draft) => apply(window.wu.invoke('tasks:create', { projectId, ...draft }))} />}
-      {projectId && (
-        <button type="button" onClick={() => importIssues(projectId)} disabled={importing}>
-          Importer les issues GitHub
-        </button>
-      )}
       <p role="status">{importing ? 'Import des issues…' : ''}</p>
       {error && <p role="alert">{error}</p>}
       {dispatchFailures.length > 0 && <div role="alert">

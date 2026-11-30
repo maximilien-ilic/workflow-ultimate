@@ -14,10 +14,10 @@
 
 ## 2. Disposition
 
-La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est dessiné à partir des tokens du thème. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
+La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est redessiné lors d’un changement de dimensions ou de palette. Ses arbres se reflètent dans le lac. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
 
-- **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Les terminaux remplissent la zone centrale. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
-- **Diff** : la liste de fichiers et Monaco occupent leur propre espace. Les commentaires et le commit restent accessibles dans la même vue.
+- **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Chaque worktree affiche son état à droite du nom. Les actions destructives sont dans le menu « Plus d’actions ». Les terminaux remplissent la zone centrale. Les agents affichent leur état, leur nom et leur branche dans l’en-tête de leur volet. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
+- **Diff** : la liste de fichiers réserve 250 px lorsque la largeur le permet. Monaco occupe le reste. Les commentaires et le commit restent accessibles dans la même vue.
 - **Tâches** : les colonnes du tableau et la file d’attente occupent leur propre espace.
 - **Thèmes** : les palettes et l’éditeur sont accessibles depuis la barre du haut.
 - Échap depuis Diff, Tâches ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.

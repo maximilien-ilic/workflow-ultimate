@@ -5,7 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { getThemeColors, getThemeScheme, subscribeTheme } from '../shell/app-theme'
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { HISTORY_LINES } from '../../../shared/terminal-history'
@@ -19,6 +19,7 @@ type Props = {
   id: string
   cwd: string
   active: boolean
+  header?: ReactNode
   focusRequest: number
   onFocus: () => void
 }
@@ -87,7 +88,7 @@ function terminalTheme(): ITheme {
   }
 }
 
-export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) {
+export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
@@ -291,7 +292,8 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
   }, [active, focusRequest])
 
   return (
-    <div className="terminal-pane" data-active={active} onFocus={onFocus} onMouseDown={onFocus}>
+    <div className="terminal-pane" data-active={active}>
+      {header}
       {searching && (
         <input
           className="terminal-search"
@@ -309,7 +311,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
           }}
         />
       )}
-      <div ref={container} className="terminal-host" data-terminal-id={id} />
+      <div ref={container} className="terminal-host" data-terminal-id={id} onFocus={onFocus} onMouseDown={onFocus} />
     </div>
   )
 }

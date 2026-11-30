@@ -3,7 +3,7 @@ import { AgentHeader } from '../agents/AgentHeader'
 import { agentStore, stateLabel } from '../agents/agent-store'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { registerCommand, type Command } from '../palette/commands'
-import { selectionLabel, type WorktreeSelection } from '../projects/workspace'
+import { selectionLabel, worktreeLabel, type ProjectGroup, type WorktreeSelection } from '../projects/workspace'
 import { Button } from '../shell/design-primitives'
 import { paneIds } from './pane-tree'
 import type { PaneTree } from './pane-tree'
@@ -41,11 +41,13 @@ const terminalCommands: Command[] = [
 
 function Panes({
   tab,
+  branch,
   tree,
   visible,
   focusRequest,
 }: {
   tab: Tab
+  branch?: string
   tree: PaneTree
   visible: boolean
   focusRequest: number
@@ -53,12 +55,21 @@ function Panes({
   if (tree.type === 'split')
     return (
       <div className="terminal-split" data-dir={tree.dir}>
-        <Panes tab={tab} tree={tree.a} visible={visible} focusRequest={focusRequest} />
-        <Panes tab={tab} tree={tree.b} visible={visible} focusRequest={focusRequest} />
+        <Panes tab={tab} branch={branch} tree={tree.a} visible={visible} focusRequest={focusRequest} />
+        <Panes tab={tab} branch={branch} tree={tree.b} visible={visible} focusRequest={focusRequest} />
       </div>
     )
+  const info = agentStore.get(tree.id)
+  const header = info && (
+    <AgentHeader terminalId={tree.id} info={info} cwd={tab.cwd} branch={branch}
+      onClose={() => {
+        terminalStore.focusPane(tab.id, tree.id)
+        terminalStore.closeActivePane()
+      }} />
+  )
   return (
     <TerminalView
+      header={header}
       key={tree.id}
       id={tree.id}
       cwd={tab.cwd}
@@ -82,7 +93,11 @@ function tabTitle(tab: Tab) {
   )
 }
 
-export function TerminalArea({ selection, visible }: { selection: WorktreeSelection | undefined; visible: boolean }) {
+export function TerminalArea({ selection, groups, visible }: {
+  selection: WorktreeSelection | undefined
+  groups: ProjectGroup[]
+  visible: boolean
+}) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
   const worktreePath = selection?.worktree.path
@@ -107,6 +122,7 @@ export function TerminalArea({ selection, visible }: { selection: WorktreeSelect
     return () => unregister.forEach((remove) => remove())
   }, [])
 
+  const branches = new Map(groups.flatMap(({ worktrees }) => worktrees.map((worktree) => [worktree.path, worktreeLabel(worktree)])))
   if (tabs.length === 0) return <p className="terminal-empty shell-tile">Aucun terminal ouvert.</p>
   return (
     <section className="terminal-area" aria-label="Terminaux">
@@ -125,11 +141,8 @@ export function TerminalArea({ selection, visible }: { selection: WorktreeSelect
       {/* Les onglets inactifs restent montés (masqués) : leurs terminaux continuent d'afficher la sortie. */}
       {tabs.map((tab) => (
         <div key={tab.id} role="tabpanel" className="terminal-tab" hidden={tab.id !== activeTab}>
-          {agentStore.get(tab.activePane) && (
-            <AgentHeader terminalId={tab.activePane} info={agentStore.get(tab.activePane)!} cwd={tab.cwd} />
-          )}
           <Suspense fallback={null}>
-            <Panes tab={tab} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
+            <Panes tab={tab} branch={branches.get(tab.cwd)} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
           </Suspense>
         </div>
       ))}

@@ -1,29 +1,87 @@
+.project-toolbar,
+.project-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.project-toolbar { margin-block-end: 6px; }
+.project-drop-hint { color: var(--muted); }
+.project-toolbar h2 { flex: 1; margin: 0; }
+
+.project-icon {
+  display: inline-grid;
+  place-items: center;
+  padding: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.project-icon:hover { background: var(--raised); }
+.project-icon svg { stroke-width: 1.5; }
+
 .project-tree {
   display: grid;
   gap: 2px;
 }
 
 .project-tree [role='treeitem'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(44%);
+  gap: 6px;
   text-align: left;
-  overflow-wrap: anywhere;
+  border: 0;
+  background: transparent;
+  padding: 5px 7px;
+  border-radius: 8px;
 }
 
-.project-tree [aria-level='2'] {
-  margin-inline-start: 1rem;
+.project-tree [aria-level='2'] { margin-inline-start: 10px; }
+
+.project-tree [role='treeitem'] > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.project-tree [aria-selected='true'] {
-  font-weight: 700;
-  border-color: currentColor;
+.project-tree small { color: var(--muted); text-align: end; }
+.project-tree [role='treeitem']:hover,
+.project-tree [aria-selected='true'] { background: var(--raised); }
+.project-tree [aria-selected='true'] { font-weight: 700; }
+
+.project-actions { margin-block-start: 8px; }
+
+.project-actions form {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+  justify-items: start;
+  margin-block-start: 4px;
 }
 
-.project-actions {
+.project-actions form label:first-child { display: grid; gap: 4px; width: 100%; }
+.project-actions input[name='branch'] { min-width: 0; }
+
+.project-menu {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--fg);
+}
+
+.project-menu:popover-open { display: grid; gap: 4px; }
+.project-menu button {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-block-start: 0.75rem;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border-color: transparent;
+  text-align: left;
 }
-
-.project-actions form label {
-  display: block;
-}
+.project-menu button:hover { background: var(--raised); }

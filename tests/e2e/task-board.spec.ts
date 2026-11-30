@@ -78,6 +78,8 @@ test('créer, éditer et déplacer une tâche sans la souris', async () => {
 
     await page.keyboard.press('Tab') // Ajouter
     await page.keyboard.press('Tab') // Importer les issues GitHub
+    await page.keyboard.press('Tab') // Fermer, sur la même barre
+    await expect(board.getByRole('button', { name: 'Fermer', exact: true })).toBeFocused()
     await page.keyboard.press('Tab') // Éditer
     await page.keyboard.press('Tab')
     await expect(board.getByRole('button', { name: 'Déplacer « Écrire le test » vers En cours' })).toBeFocused()

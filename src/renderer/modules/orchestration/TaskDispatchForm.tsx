@@ -31,7 +31,7 @@ export function TaskDispatchForm({ send }: { send: SendTask }) {
       </button>
     )
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <form className="task-dispatch-form" onSubmit={(event) => void submit(event)}>
       <label>
         Agent
         <select name="agent" autoFocus disabled={sending}>

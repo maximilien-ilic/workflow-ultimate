@@ -92,7 +92,7 @@ export function App() {
     >
       <ProjectPicker workspace={workspace} />
       <div className="atelier-workspace" hidden={page !== 'atelier'}>
-        <TerminalArea selection={selection} visible={page === 'atelier'} />
+        <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} />
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
