@@ -71,6 +71,25 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
     await openReview()
     await expect(comments.getByText('a.txt:2 (avant) — Vérifier la suppression.', { exact: false })).toBeVisible()
     await expect(comments.getByText('a.txt:4 (après) — Ajouter un exemple.', { exact: false })).toBeVisible()
+    const commitMessage = review.getByRole('textbox', { name: 'Message de commit' })
+    const commitButton = review.getByRole('button', { name: 'Commiter', exact: true })
+    for (const width of [1280, 680]) {
+      await app.evaluate(({ BrowserWindow }, width) => {
+        BrowserWindow.getAllWindows()[0]!.setContentSize(width, 800)
+      }, width)
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+      await expect(commitMessage).toBeInViewport({ ratio: 1 })
+      await expect(commitButton).toBeInViewport({ ratio: 1 })
+      await comments.focus()
+      await expect(comments).toBeFocused()
+      await page.keyboard.press('Home')
+      const scrollTop = () => comments.evaluate((element) => element.scrollTop)
+      await expect.poll(scrollTop).toBe(0)
+      await page.keyboard.press('PageDown')
+      await expect.poll(scrollTop).toBeGreaterThan(0)
+      await expect(commitMessage).toBeInViewport({ ratio: 1 })
+      await expect(commitButton).toBeInViewport({ ratio: 1 })
+    }
     await comments.getByRole('button', { name: "Envoyer à l’agent" }).click()
     const expected = '\x1b[200~Commentaires de revue :\na.txt:2 (avant) — Vérifier la suppression.\na.txt:4 (après) — Ajouter un exemple.\n' +
       longComments.map((body) => `a.txt:4 (après) — ${body}`).join('\n') + '\x1b[201~\r'

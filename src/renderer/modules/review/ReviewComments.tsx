@@ -81,7 +81,7 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref 
   }
 
   return (
-    <section className="review-comments" aria-label="Commentaires de revue">
+    <section className="review-comments" aria-label="Commentaires de revue" tabIndex={0}>
       <h3>Commentaires de revue</h3>
       {filePath && draft && (
         <form key={filePath} onSubmit={add}>
