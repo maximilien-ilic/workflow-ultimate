@@ -39,6 +39,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### shell
 - L'appli démarre en moins de 1,5 s (démarrage à froid, mesuré) et restaure la dernière disposition (projet, onglets, tailles des panneaux).
+- L’application empaquetée refuse de démarrer si Chromium reçoit `--no-sandbox`. Elle explique la cause avant de charger un renderer, y compris quand le lanceur AppImage ajoute cette option faute d’espaces de noms utilisateur ou de commande `unshare`.
 - Avec « Suivre le thème KDE », l’appli garde le texte et le fond de son propre thème si la paire KDE a un contraste inférieur à 4,5:1. L’accent KDE peut toujours s’appliquer.
 - L’application range les réglages sous `$XDG_CONFIG_HOME/workflow-ultimate/` et les données SQLite sous `$XDG_DATA_HOME/workflow-ultimate/`. Par défaut, elle utilise `~/.config` et `~/.local/share` comme racines.
 - Icône dans le tray KDE (StatusNotifierItem) avec un badge quand un agent attend une réponse.
