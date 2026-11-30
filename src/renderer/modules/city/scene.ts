@@ -1,3 +1,4 @@
+import type { ThemeColors } from '../../../shared/theme-settings'
 import * as THREE from 'three'
 import type { CityData } from './city-data'
 import { createWalkers } from './agent-movement'
@@ -9,7 +10,7 @@ import { layoutCity } from './placement'
 import { createPortraits } from './portrait'
 import { createCityCamera } from './scene-camera'
 import { bindCityInput } from './scene-input'
-import { recolorCity, type CityColors } from './scene-theme'
+import { recolorCity } from './scene-theme'
 
 type CityPins = { agents: Map<string, HTMLElement>; places: Map<string, HTMLElement> }
 const initialLayout = layoutCity([])
@@ -194,7 +195,7 @@ export function createCityScene(
       walkers.update(data.agents, layout, paused || media.matches)
       invalidate()
     },
-    recolor(colors: CityColors) {
+    recolor(colors: ThemeColors) {
       recolorCity(colors, materials, scene, fog, hemi)
       invalidate()
     },

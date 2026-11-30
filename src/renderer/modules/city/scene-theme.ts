@@ -1,3 +1,4 @@
+import type { ThemeColors } from '../../../shared/theme-settings'
 import { Color, type Fog, type HemisphereLight, type Scene } from 'three'
 import { lacquerColor, type Materials } from './materials'
 
@@ -15,12 +16,10 @@ const surfaces = {
   ridge: 'ridge',
   path: 'line',
   sky: 'sky-low',
-} as const
-
-export type CityColors = Record<(typeof surfaces)[keyof typeof surfaces], string>
+} as const satisfies Record<string, keyof ThemeColors>
 
 export function recolorCity(
-  colors: CityColors,
+  colors: ThemeColors,
   materials: Materials,
   scene: Scene,
   fog: Fog,

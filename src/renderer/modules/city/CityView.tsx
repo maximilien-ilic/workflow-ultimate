@@ -1,22 +1,21 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { stateLabel } from '../agents/agent-store'
 import { Button } from '../shell/design-primitives'
+import { getThemeColors, subscribeTheme } from '../shell/app-theme'
 import { CityAgents, listAgents } from './CityAgents'
 import { landmarkLabels, type CityData } from './city-data'
 import { createCityScene } from './scene'
-import type { CityColors } from './scene-theme'
 import './city.css'
 
 export default function CityView({
   data,
-  colors,
   onOpenTerminal,
 }: {
   data: CityData
-  colors: CityColors
   onOpenTerminal: (id: string) => void
 }) {
+  const colors = useSyncExternalStore(subscribeTheme, getThemeColors)
   const [selectedId, setSelectedId] = useState<string>()
   const [paused, setPaused] = useState(false)
   const [failed, setFailed] = useState(false)
