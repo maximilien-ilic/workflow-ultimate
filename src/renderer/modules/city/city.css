@@ -78,6 +78,7 @@
   z-index: 3;
 }
 
+.city-controls button[aria-pressed='true'],
 .city-agent-pin[aria-pressed='true'],
 .city-agent-list button[aria-pressed='true'] {
   border-color: var(--accent);

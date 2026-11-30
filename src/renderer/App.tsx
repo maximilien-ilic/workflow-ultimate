@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
 import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
@@ -14,6 +14,9 @@ import { TerminalArea } from './modules/terminals/TerminalArea'
 import { terminalStore } from './modules/terminals/terminal-store'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
+import { registerCommand } from './modules/palette/commands'
+
+const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
 
 export function App() {
   const workspace = useWorkspace()
@@ -26,6 +29,8 @@ export function App() {
   const showAtelier = useCallback(() => showPage('atelier'), [showPage])
   const showReview = useCallback(() => showPage('diff'), [showPage])
   const showTasks = useCallback(() => setPage('tasks'), [])
+  const showCity = useCallback(() => showPage('city'), [showPage])
+  useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
   const showThemes = useCallback(() => showPage('themes'), [showPage])
   useEffect(() => {
     let previousRequest = terminalStore.get().focusRequest
@@ -81,7 +86,7 @@ export function App() {
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
       leftPanel={<><ProjectSidebar workspace={workspace} /><AgentSidebar /></>}
-      rightPanel={selection && (
+      rightPanel={page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}
           projectId={selection.project.id}
@@ -99,6 +104,11 @@ export function App() {
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} onClose={showAtelier} />
+      {page === 'city' && (
+        <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
+          <CityWorkspace targets={workspace.targets} />
+        </Suspense>
+      )}
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} />
       <AgentOverview />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
