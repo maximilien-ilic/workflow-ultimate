@@ -261,6 +261,38 @@ test('retrouve une tâche au clavier et distingue deux projets avec le même tit
     const board = page.getByRole('region', { name: 'Tableau de tâches' })
     await expect(board).toContainText('Détail pour second-projet')
     await expect(board.getByRole('button', { name: 'Éditer « Dossier Zéphyr »' })).toBeFocused()
+
+    await page.keyboard.press('Control+Shift+O')
+    const picker = page.getByRole('dialog', { name: 'Projets et worktrees' })
+    await picker.getByRole('option', { name: 'proj', exact: true }).click()
+    await expect(board).toContainText('Détail pour proj')
+    await expect(board).not.toContainText('Détail pour second-projet')
+    const title = board.getByRole('textbox', { name: 'Nouvelle tâche' })
+    await title.fill('Carte du projet sélectionné')
+    await title.press('Enter')
+    await expect(board.getByText('Carte du projet sélectionné', { exact: true })).toBeVisible()
+    const titlesByProject = await page.evaluate(async () => {
+      const projects = await window.wu.invoke('projects:list', {})
+      return Object.fromEntries(await Promise.all(projects.map(async ({ id, name }) => [
+        name, (await window.wu.invoke('tasks:list', { projectId: id })).map(({ title }) => title),
+      ])))
+    })
+    expect(titlesByProject.proj).toContain('Carte du projet sélectionné')
+    expect(titlesByProject['second-projet']).not.toContain('Carte du projet sélectionné')
+
+    const importedFrom = await app.evaluateHandle(({ BrowserWindow }) => {
+      const { ipc } = BrowserWindow.getAllWindows()[0]!.webContents
+      const importedFrom: string[] = []
+      ipc.handle('tasks:importIssues', (_event, { projectId }: { projectId: string }) => {
+        importedFrom.push(projectId)
+        return []
+      })
+      return importedFrom
+    })
+    const project = await page.evaluate(async () => (await window.wu.invoke('projects:list', {}))
+      .find(({ name }) => name === 'proj'))
+    await board.getByRole('button', { name: 'Importer les issues GitHub' }).click()
+    await expect.poll(() => importedFrom.jsonValue()).toEqual([project!.id])
   } finally {
     await app.close()
     rmSync(dir, { recursive: true, force: true })

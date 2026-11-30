@@ -19,8 +19,13 @@ import { registerCommand } from './modules/palette/commands'
 const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
 
 export function App() {
-  const workspace = useWorkspace()
+  const { select: selectWorktree, ...workspaceState } = useWorkspace()
   const [taskFocus, setTaskFocus] = useState<{ projectId: string; id: number } | null>(null)
+  const selectAndClearTaskFocus = useCallback((path: string, key?: string) => {
+    selectWorktree(path, key)
+    setTaskFocus(null)
+  }, [selectWorktree])
+  const workspace = { ...workspaceState, select: selectAndClearTaskFocus }
   const [page, setPage] = useState<WorkspacePage>('atelier')
   const showPage = useCallback((next: WorkspacePage) => {
     if (next !== 'tasks') setTaskFocus(null)
