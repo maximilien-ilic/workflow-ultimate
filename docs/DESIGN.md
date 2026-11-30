@@ -9,7 +9,7 @@
 2. **L'attention va à ce qui attend.** Un agent bloqué sur une question est l'info la plus importante de l'écran : badge, son discret (désactivable), entrée en tête de liste.
 3. **Pas de modale bloquante** pour les actions courantes : on utilise des panneaux latéraux et des toasts avec « Annuler ».
 4. **État toujours visible** : branche, fichiers modifiés, agent en cours, CI. Pas besoin d'ouvrir quoi que ce soit pour savoir où on en est.
-5. **Densité réglable** : `compacte` (par défaut) ou `confortable`.
+5. **Densité réglable (après la v1)** : `compacte` (par défaut) ou `confortable`.
 6. **Réversible** : supprimer un worktree avec des changements non commités demande confirmation ; tout le reste peut s'annuler.
 
 ## 2. Disposition
@@ -35,7 +35,7 @@
 - Barre latérale gauche (Ctrl+Shift+B pour la masquer) : projets → worktrees, puis la liste des agents actifs.
 - Zone centrale en onglets, avec des splits (Ctrl+Shift+D vertical, Ctrl+Shift+E horizontal).
 - Panneau droit de contexte (Ctrl+Alt+Shift+B) : la tâche liée, les fichiers modifiés, la PR et la CI.
-- Mode focus (F11 / Ctrl+Shift+F) : seule la zone centrale reste affichée.
+- Mode focus (après la v1, F11 / Ctrl+Shift+F) : seule la zone centrale reste affichée.
 - **Vue d'ensemble** (Ctrl+Shift+A) : une grille de tous les agents, de tous les projets, avec l'aperçu des 5 dernières lignes de chacun.
 
 ## 3. États des agents (langage visuel unique)
@@ -46,7 +46,7 @@
 | travaille | ● (pulsation lente) | `--accent` | — |
 | attend une réponse | ◐ | `--warn` | badge dans le tray + notification + tête de liste |
 | terminé | ✓ | `--ok` | notification si la fenêtre n'a pas le focus |
-| erreur | ✕ | `--danger` | notification et lien vers la sortie |
+| erreur | ✕ | `--danger` | notification native avec lien vers la sortie (après la v1) |
 
 La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libellé (accessibilité).
 
@@ -86,9 +86,9 @@ En thème clair, les valeurs suivantes remplacent les couleurs du thème sombre.
 | `--warn` | `#855200` |
 | `--danger` | `#b52624` |
 
-- **Typo interface** : Inter (ou police système KDE : Noto Sans), 13 px en compact, 14 px en confortable.
-- **Typo code/terminal** : JetBrains Mono, ligatures désactivables, taille réglable par terminal (Ctrl+= / Ctrl+-).
-- **Icônes** : Lucide, trait de 1,5 px, 16 px.
+- **Typo interface** : Inter (ou police système KDE : Noto Sans), 13 px en compact, 14 px en confortable (densité réglable après la v1).
+- **Typo code/terminal** : JetBrains Mono, ligatures désactivables après la v1, taille réglable par terminal (Ctrl+= / Ctrl+-).
+- **Icônes** : adoption de Lucide après la v1 (trait de 1,5 px, 16 px).
 - **Mouvement** : 120 à 180 ms, en ease-out, uniquement pour les changements d'état. Coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut
@@ -133,7 +133,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 ## 7. Intégration KDE Plasma
 
-- Fichier `.desktop` + icône ; actions rapides dans le menu du lanceur (« Nouvel agent », « Vue d'ensemble »).
+- Fichier `.desktop` + icône. Les actions rapides « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur sont prévues après la v1.
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
-- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »).
+- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). La notification d'erreur qui ouvre le terminal est prévue après la v1.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.

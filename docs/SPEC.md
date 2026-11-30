@@ -10,7 +10,7 @@ Il doit permettre de :
 - passer d'un projet à l'autre en moins de 2 secondes, au clavier ;
 - lancer plusieurs agents (Claude Code, Codex) en parallèle, chacun dans son propre worktree git ;
 - savoir d'un coup d'œil quel agent travaille, lequel attend une réponse et lequel a fini ;
-- relire, commenter et fusionner le travail d'un agent sans quitter l'appli ;
+- relire et commenter le travail d'un agent sans quitter l'appli (fusion dans l'appli après la v1) ;
 - découper un objectif en tâches et les distribuer aux agents.
 
 **Utilisateur** : une seule personne (toi), développeur sous Arch Linux + KDE, qui pilote plusieurs projets à la fois.
@@ -92,7 +92,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 | Build | electron-vite | Un seul outil pour les processus main, preload et renderer. |
 | UI | React + TypeScript strict | Langage que les agents écrivent le mieux. |
 | Style | Tailwind CSS + primitives Radix | Composants accessibles, styles via des tokens (voir `DESIGN.md`). |
-| État UI | Zustand | Plus simple que Redux pour une appli mono-utilisateur. |
+| État UI | Zustand (après la v1) | Plus simple que Redux pour une appli mono-utilisateur. |
 | Terminal | `@xterm/xterm` + addons, `node-pty` | Le standard (VS Code, Orca). |
 | Diff/éditeur | Monaco | Mode diff intégré. |
 | Données | SQLite via `node:sqlite` (intégré à Node/Electron) | Local, synchrone, sans module natif. Voir [ADR-0002](adr/0002-node-sqlite.md). |

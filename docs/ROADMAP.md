@@ -57,7 +57,7 @@ Taille : S ≈ moins d'une demi-journée d'agent, M ≈ une session, L ≈ à re
 
 **Critère de sortie** : 3 agents en parallèle sur 2 projets, dont l'état s'affiche correctement en moins de 1 s.
 
-## M3 : Review et git (on fusionne sans quitter l'appli)
+## M3 : Review et git (création et suivi des PR)
 
 | # | Tâche | Module | Taille | agent-ready |
 |---|---|---|---|---|
@@ -96,3 +96,14 @@ Taille : S ≈ moins d'une demi-journée d'agent, M ≈ une session, L ≈ à re
 `browser` (navigateur intégré pour les agents) · `knowledge` (graphify par projet, questions au code) ·
 `automations` (tâches planifiées) · `learning` (parcours, notes, révision) · `plugins` (API d'extension) ·
 runner KRunner · support d'autres CLI (aider, gemini, opencode) · usage et coûts des tokens par agent.
+
+Le [ticket #288](https://github.com/maximilien-ilic/workflow-ultimate/issues/288) suit huit cibles prévues après la v1 :
+
+- Fusion des PR dans l'application.
+- Adoption de Zustand pour l'état de l'interface.
+- Mode focus.
+- Densité d'interface réglable (compacte ou confortable).
+- Réglage des ligatures du terminal.
+- Adoption des icônes Lucide.
+- Actions « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur `.desktop`.
+- Notification native d'erreur qui ouvre le terminal.
