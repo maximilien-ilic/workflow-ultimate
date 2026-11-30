@@ -48,7 +48,7 @@ async function commitSelection(repo: string, message: string, paths: string[], e
   )
 }
 
-async function commitWithLockedIndex(repo: string, message: string, paths: string[]) {
+async function commitWithLockedIndex(repo: string, message: string, paths?: string[]) {
   const index = await runGit(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
   const lockPath = index + '.lock'
   const lock = await open(lockPath, 'wx')
@@ -61,7 +61,12 @@ async function commitWithLockedIndex(repo: string, message: string, paths: strin
     })
     // Git travaille sur sa copie dans index.lock. Les autres commandes voient le verrou
     // ordinaire de Git et l'index réel n'est remplacé qu'après le commit.
-    await commitSelection(repo, message, paths, env)
+    if (paths) {
+      await commitSelection(repo, message, paths, env)
+    } else {
+      await git(repo, ['add', '--all'], env, LOCAL_TIMEOUT_MS)
+      await git(repo, ['commit', '--message', message], env, LOCAL_TIMEOUT_MS)
+    }
     await rename(lockPath, index)
   } catch (error) {
     await rm(lockPath, { force: true })
@@ -71,14 +76,8 @@ async function commitWithLockedIndex(repo: string, message: string, paths: strin
 
 // Indexe les fichiers choisis (tous si aucune liste) puis commite ; renvoie le sha du commit.
 export async function commitChanges(repo: string, message: string, paths?: string[]): Promise<string> {
-  const env = gitEnv()
-  if (paths) {
-    await commitWithLockedIndex(repo, message, paths)
-  } else {
-    await git(repo, ['add', '--all'], env, LOCAL_TIMEOUT_MS)
-    await git(repo, ['commit', '--message', message], env, LOCAL_TIMEOUT_MS)
-  }
-  return (await git(repo, ['rev-parse', 'HEAD'], env, LOCAL_TIMEOUT_MS)).trim()
+  await commitWithLockedIndex(repo, message, paths)
+  return (await git(repo, ['rev-parse', 'HEAD'], gitEnv(), LOCAL_TIMEOUT_MS)).trim()
 }
 
 // Pousse la branche courante ; au premier push, crée l'upstream sur origin.
@@ -89,6 +88,9 @@ export async function pushBranch(repo: string): Promise<string> {
   ])
   const [, upstreamRemote, upstreamRef] = upstream.split('\n').find((line) => line.startsWith(branch + '\0'))
     ?.split('\0') ?? []
+  if (upstreamRemote === '.') {
+    throw new Error('La branche suivie est une branche locale. Configurez une branche distante avant de pousser.')
+  }
   const args = ['-c', 'credential.interactive=false', 'push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no']
   if (!upstreamRemote || !upstreamRef) args.push('--set-upstream')
   args.push('--', upstreamRemote || 'origin', `${branch}:${upstreamRef || branch}`)

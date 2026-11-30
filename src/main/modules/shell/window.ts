@@ -20,6 +20,25 @@ export function rendererUrl(): string {
   )
 }
 
+function restrictRendererPermissions(session: Electron.Session, renderer: string): void {
+  const rendererDocument = renderer.split('#', 1)[0]
+  // Seuls le terminal et le diagnostic utilisent une permission Chromium : le presse-papiers.
+  const allowsClipboard = (
+    permission: string,
+    { isMainFrame, requestingUrl }: { isMainFrame: boolean; requestingUrl?: string },
+  ) =>
+    (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write') &&
+    isMainFrame &&
+    requestingUrl?.split('#', 1)[0] === rendererDocument
+
+  session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    contents !== null && allowsClipboard(permission, details),
+  )
+  session.setPermissionRequestHandler((_contents, permission, reply, details) =>
+    reply(allowsClipboard(permission, details)),
+  )
+}
+
 export function createRendererWindow(options: Electron.BrowserWindowConstructorOptions, fragment = ''): BrowserWindow {
   const url = new URL(rendererUrl())
   url.hash = fragment
@@ -34,12 +53,16 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
     },
   })
 
+  restrictRendererPermissions(win.webContents.session, url.href)
+
   // Toute nouvelle fenêtre est refusée ; les liens des terminaux passent par shell:openUrl (http/https)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const withoutHash = (u: string) => u.split('#')[0]
-  const stayOnRenderer = (event: Electron.Event, target: string) => {
-    if (withoutHash(target) !== withoutHash(url.href)) event.preventDefault()
+  const stayOnRenderer = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
+    // La fenêtre charge une seule page, sans sous-frame.
+    if (!event.isMainFrame || withoutHash(event.url) !== withoutHash(url.href)) event.preventDefault()
   }
+  win.webContents.on('will-frame-navigate', stayOnRenderer)
   win.webContents.on('will-navigate', stayOnRenderer)
   win.webContents.on('will-redirect', stayOnRenderer)
 
@@ -49,7 +72,6 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
 
 export function createMainWindow(): BrowserWindow {
   const window = createRendererWindow({ width: 1280, height: 800, title: 'Workflow Ultimate' })
-  window.once('ready-to-show', () => window.show())
   const contents = window.webContents
   let lastRecovery = -Infinity
   contents.on('render-process-gone', (_event, { reason }) => {

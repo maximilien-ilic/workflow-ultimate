@@ -10,7 +10,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 | Décisions d'architecture | `docs/adr/NNNN-titre.md` |
 | Plan et ordre | `docs/ROADMAP.md` → milestones GitHub |
 | Travail à faire | Issues GitHub (une par ligne de la roadmap) |
-| Avancement | GitHub Project « Workflow Ultimate » (Kanban) |
+| Avancement | États des issues et des PR GitHub |
 | Règles pour les agents | `AGENTS.md` (lu par Codex) et `CLAUDE.md` (renvoie vers AGENTS.md) |
 
 ## 2. Labels
@@ -22,7 +22,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 - `needs-decision` : bloquée sur une décision humaine
 - `priority:high` (le reste a la priorité normale)
 
-## 3. Colonnes du Project
+## 3. Colonnes prévues pour le Project GitHub « Workflow Ultimate »
 
 `Backlog` → `Ready` (agent-ready et dépendances terminées) → `In progress` → `In review` (PR ouverte) → `Done`
 
@@ -37,7 +37,7 @@ Comment on construit ce projet avec des agents, de façon traçable.
 ## 5. Cycle d'une tâche déléguée
 
 ```
-issue Ready ──► worktree feat/<n>-slug ──► agent (Claude Code ou Codex)
+issue Ready ──► worktree par issue ──► agent (Claude Code ou Codex)
                                                │  TDD : test rouge → vert → refactor
                                                ▼
                     PR « Closes #n » ◄── typecheck + lint + test en local
@@ -47,15 +47,17 @@ issue Ready ──► worktree feat/<n>-slug ──► agent (Claude Code ou Cod
 ```
 
 1. **Choisir** : la plus ancienne issue `Ready` du milestone en cours, dont les dépendances sont terminées.
-2. **Isoler** : un worktree par issue (avec Orca pour l'instant, puis avec l'appli elle-même dès que M2 sera fini).
+2. **Isoler** chaque issue dans son worktree, sur une branche dédiée issue de `origin/main` à jour. Le §8 décrit le lancement dans Orca.
 3. **Briefer l'agent** avec un prompt court : « Implémente #n. Lis AGENTS.md et la section de SPEC.md liée. Suis TDD. Ouvre une PR qui ferme #n. »
 4. **Parallélisme** : 3 agents au maximum en même temps, sur des modules différents, pour éviter les conflits.
 5. **Review et fusion** : l'autre agent relit la PR (Claude relit Codex, Codex relit Claude) et conclut par « OK pour fusion » ou par des points bloquants. Claude fusionne seulement quand la CI est verte **et** que cette relecture ne laisse aucun point bloquant (décision du 2026-11-23). La relecture est notée en commentaire sur la PR. L'humain garde un droit de veto et peut annuler une fusion.
 6. **Fin de milestone** : `/ponytail-audit` sur le repo, et la spec est mise à jour si quelque chose a changé.
 
+Avant chaque commit, lancez `npm run typecheck && npm run lint && npm test`. La CI répète ces contrôles, construit l’application puis lance les tests e2e sous Xvfb. Pour les exécuter localement, suivez le [README](../README.md#vérifier-et-empaqueter).
+
 ## 6. Branches et commits
 
-- Branches : `feat/<n>-slug`, `fix/<n>-slug`, `chore/<n>-slug`. `main` est protégée : on y entre uniquement par PR avec la CI verte.
+- Branches : `feat/<n>-slug`, `fix/<n>-slug`, `chore/<n>-slug`. Pour intégrer dans `main`, suivez la règle de revue et de CI du §5.
 - Commits au format Conventional Commits (`feat(agents): …`), squash au merge.
 - Versions en SemVer ; on tague `v0.<milestone>.0` à la fin de chaque milestone.
 

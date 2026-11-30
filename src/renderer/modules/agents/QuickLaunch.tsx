@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import { maxAgentPromptLength, maxWorktreeBranchLength, type AgentSession } from '../../../shared/ipc'
-import { useWorkspace, worktreeLabel } from '../projects/workspace'
+import { useWorkspace, worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import { requestAgentStart } from './agent-store'
 import './quick-launch.css'
 
 export function QuickLaunch() {
-  const { selected } = useWorkspace({ followSelection: true })
+  const { selected, targets } = useWorkspace({ followSelection: true })
+  const [agent, setAgent] = useState<AgentSession['agent']>('claude-code')
+  const [destination, setDestination] = useState('active')
+  const explicitTarget = selected ? undefined : targets.find(({ worktree }) => worktree.path === destination)
+  const target = selected ?? explicitTarget
+  const newWorktree = !!selected && destination === 'new'
+  const destinationValue = newWorktree ? 'new' : explicitTarget?.worktree.path ?? 'active'
+  const unavailableLabel = targets.length === 0 ? 'Aucun worktree disponible' : 'Choisir un worktree'
   const activeLabel = selected
     ? `Actif · ${selected.project.name} · ${worktreeLabel(selected.worktree)}`
-    : 'Aucun worktree actif'
-  const [agent, setAgent] = useState<AgentSession['agent']>('claude-code')
-  const [newWorktree, setNewWorktree] = useState(false)
+    : unavailableLabel
   const submitting = useRef(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -28,7 +34,7 @@ export function QuickLaunch() {
     return () => window.removeEventListener('beforeunload', keepWindowOpen)
   }, [])
 
-  async function targetWorktree(selection: NonNullable<typeof selected>, branch: string): Promise<string> {
+  async function targetWorktree(selection: WorktreeSelection, branch: string): Promise<string> {
     if (!newWorktree) return selection.worktree.path
     const projectId = selection.project.id
     const previous = created.current
@@ -41,7 +47,7 @@ export function QuickLaunch() {
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selected || submitting.current) return
+    if (!target || submitting.current) return
     const fields = new FormData(event.currentTarget)
     const text = String(fields.get('prompt'))
     const branch = String(fields.get('branch') ?? '').trim()
@@ -50,7 +56,7 @@ export function QuickLaunch() {
     setPending(true)
     setError('')
     try {
-      const cwd = await targetWorktree(selected, branch)
+      const cwd = await targetWorktree(target, branch)
       await requestAgentStart(crypto.randomUUID(), cwd, agent, text)
     } catch (cause) {
       setError((cause as Error).message)
@@ -80,18 +86,29 @@ export function QuickLaunch() {
             value={agent}
             onChange={(event) => setAgent(event.target.value === 'codex' ? 'codex' : 'claude-code')}
           >
-            <option value="claude-code">Claude Code</option>
-            <option value="codex">Codex</option>
+            <option value="claude-code">{agentLabel['claude-code']}</option>
+            <option value="codex">{agentLabel.codex}</option>
           </select>
         </label>
         <label>
           Worktree
           <select
-            value={newWorktree ? 'new' : 'active'}
-            onChange={(event) => setNewWorktree(event.target.value === 'new')}
+            value={destinationValue}
+            onChange={(event) => setDestination(event.target.value)}
+            disabled={targets.length === 0}
           >
-            <option value="active">{activeLabel}</option>
-            <option value="new">Nouveau worktree</option>
+            <option value="active" disabled={!selected}>
+              {activeLabel}
+            </option>
+            {selected ? (
+              <option value="new">Nouveau worktree</option>
+            ) : (
+              targets.map(({ project, worktree }) => (
+                <option key={worktree.path} value={worktree.path}>
+                  {project.name} · {worktreeLabel(worktree)}
+                </option>
+              ))
+            )}
           </select>
         </label>
       </div>
@@ -102,7 +119,7 @@ export function QuickLaunch() {
         </label>
       )}
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={!selected || pending}>
+      <button type="submit" disabled={!target || pending}>
         {pending ? 'Lancement…' : 'Lancer'}
       </button>
     </form>

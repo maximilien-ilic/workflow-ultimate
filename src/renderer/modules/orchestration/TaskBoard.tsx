@@ -8,7 +8,7 @@ import './task-board.css'
 type Draft = Pick<Task, 'title' | 'body'>
 type SaveDraft = (draft: Draft) => Promise<boolean>
 type Direction = -1 | 1
-type Move = { id: number; direction: Direction }
+type MoveFocus = { id: number; status: TaskStatus; direction: Direction; from: HTMLButtonElement }
 
 const columnTitles: Record<TaskStatus, string> = {
   todo: 'À faire',
@@ -59,9 +59,9 @@ function TaskForm({ task, onSave, onClose }: { task?: Task; onSave: SaveDraft; o
   )
 }
 
-type CardProps = { task: Task; lastMove: Move | null; onMove: (direction: Direction) => void; onSave: SaveDraft; onSend: SendTask; queued: boolean }
+type CardProps = { task: Task; onMove: (direction: Direction, button: HTMLButtonElement) => void; onSave: SaveDraft; onSend: SendTask; queued: boolean }
 
-function TaskCard({ task, lastMove, onMove, onSave, onSend, queued }: CardProps) {
+function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
   const [editing, setEditing] = useState(false)
   const [editorCloseFocus, setEditorCloseFocus] = useState<boolean | null>(null)
   const closeEditor = (restoreFocus: boolean) => {
@@ -70,16 +70,11 @@ function TaskCard({ task, lastMove, onMove, onSave, onSend, queued }: CardProps)
   }
   if (editing)
     return <TaskForm task={task} onClose={closeEditor} onSave={onSave} />
-  // Une carte déplacée privilégie le même sens, puis « Éditer » au bord du tableau.
-  // À la fermeture de l'éditeur, « Éditer » récupère le focus s'il était encore dans le formulaire.
-  const lastDirection = lastMove?.id === task.id ? lastMove.direction : null
-  const moved = editorCloseFocus === null && lastDirection && neighbour(task.status, lastDirection) ? lastDirection : null
-  const focusEdit = editorCloseFocus ?? (lastDirection !== null && moved === null)
   const moveButton = (direction: Direction) => {
     const target = neighbour(task.status, direction)
     if (!target) return null
     return (
-      <button type="button" autoFocus={moved === direction} onClick={() => onMove(direction)}
+      <button type="button" data-task-move={direction} onClick={(event) => onMove(direction, event.currentTarget)}
         aria-label={`Déplacer « ${task.title} » vers ${columnTitles[target]}`}>
         {direction < 0 ? '←' : '→'}
       </button>
@@ -91,7 +86,7 @@ function TaskCard({ task, lastMove, onMove, onSave, onSend, queued }: CardProps)
       <strong>{task.title}</strong>
       {task.body && <p>{task.body}</p>}
       {moveButton(-1)}
-      <button type="button" data-task-focus={task.id} autoFocus={focusEdit} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
+      <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
       {moveButton(1)}
       {task.status === 'todo' && !queued && <TaskDispatchForm send={onSend} />}
     </li>
@@ -112,7 +107,7 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
   const [queue, setQueue] = useState<TaskQueue | null>(null)
   const [error, setError] = useState('')
   const [dispatchFailures, setDispatchFailures] = useState<IpcResponse<'tasks:dispatchFailures'>>([])
-  const [lastMove, setLastMove] = useState<Move | null>(null)
+  const moveFocus = useRef<MoveFocus>(null)
 
   const importPending = useRef(false)
   const [importing, setImporting] = useState(false)
@@ -195,15 +190,34 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
     }
   }, [importIssues, loadBoard, showBoard])
 
-  const move = (task: Task, direction: Direction) => {
+  useLayoutEffect(() => {
+    const move = moveFocus.current
+    if (!move || !tasks.some(({ id, status }) => id === move.id && status === move.status)) return
+    moveFocus.current = null
+    const board = dialog.current
+    // Le bouton d’origine vient de disparaître. Un autre contrôle focalisé garde la main.
+    if (!board?.open || move.from.isConnected || document.activeElement !== document.body) return
+    const edit = board.querySelector<HTMLButtonElement>(`button[data-task-focus="${move.id}"]`)
+    const next = edit?.closest('li')?.querySelector<HTMLButtonElement>(`[data-task-move="${move.direction}"]`)
+    const target = next ?? edit
+    target?.focus()
+  }, [tasks])
+
+  const move = (task: Task, direction: Direction, from: HTMLButtonElement) => {
     const status = neighbour(task.status, direction)
     if (!projectId || !status) return
-    setLastMove({ id: task.id, direction })
-    void apply(window.wu.invoke('tasks:move', { projectId, id: task.id, status }))
+    const focus = document.activeElement === from ? { id: task.id, status, direction, from } : null
+    moveFocus.current = focus
+    void apply(window.wu.invoke('tasks:move', { projectId, id: task.id, status })).then((saved) => {
+      if (!saved && moveFocus.current === focus) moveFocus.current = null
+    })
   }
 
   return (
-    <dialog ref={dialog} aria-label="Tableau de tâches" onClose={onClose}>
+    <dialog ref={dialog} aria-label="Tableau de tâches" onClose={() => {
+      moveFocus.current = null
+      onClose?.()
+    }}>
       <h2>Tâches</h2>
       {!projectId && <p>Aucun projet sélectionné.</p>}
       {projectId && <TaskForm onSave={(draft) => apply(window.wu.invoke('tasks:create', { projectId, ...draft }))} />}
@@ -224,8 +238,8 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
           <h3>{columnTitles[status]}</h3>
           <ul>
             {tasks.filter((task) => task.status === status).map((task) => (
-              <TaskCard key={task.id} task={task} lastMove={lastMove}
-                queued={queue?.pending.some(({ id }) => id === task.id) ?? false} onMove={(direction) => move(task, direction)}
+              <TaskCard key={task.id} task={task}
+                queued={queue?.pending.some(({ id }) => id === task.id) ?? false} onMove={(direction, button) => move(task, direction, button)}
                 onSend={(agent) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent }))}
                 onSave={(draft) => apply(window.wu.invoke('tasks:update', { projectId, id: task.id, ...draft }))} />
             ))}

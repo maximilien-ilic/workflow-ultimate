@@ -1,4 +1,6 @@
 import type { AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
+import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
+import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
 import notificationSoundUrl from '../shell/notification.wav'
 
@@ -16,15 +18,16 @@ export type AgentInfo = {
   exited: boolean // le processus de l'agent est terminé : seul « Reprendre » a encore un sens
 }
 
-// Agents par terminal. sessionStorage : survit à un rechargement du renderer, comme les onglets.
 const KEY = 'wu.agents'
+const mainWindow = window.location.hash !== QUICK_LAUNCH_HASH
 const agents = new Map<string, AgentInfo>(load())
 const listeners = new Set<() => void>()
 let version = 0
 
 function load(): [string, AgentInfo][] {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as [string, AgentInfo][]
+    const saved = sessionStorage.getItem(KEY) ?? (mainWindow ? localStorage.getItem(KEY) : null)
+    return JSON.parse(saved ?? '[]') as [string, AgentInfo][]
   } catch {
     return []
   }
@@ -38,6 +41,22 @@ function changed() {
     // sans stockage, l'en-tête d'agent disparaît seulement après un rechargement
   }
   listeners.forEach((l) => l())
+}
+
+// Le profil garde le lien entre le volet et la session après un arrêt complet.
+if (mainWindow) {
+  let savedTabs = terminalStore.get().tabs
+  terminalStore.subscribe(() => {
+    const { tabs } = terminalStore.get()
+    if (tabs === savedTabs) return
+    savedTabs = tabs
+    const attached = [...agents].filter(([terminalId]) => terminalStore.hasPane(terminalId))
+    try {
+      localStorage.setItem(KEY, JSON.stringify(attached))
+    } catch {
+      // L'en-tête reste disponible après un rechargement via sessionStorage.
+    }
+  })
 }
 
 // Le PTY peut émettre des événements pendant la restauration, avant la création de l’onglet.
@@ -89,7 +108,11 @@ async function reconcile() {
   for (const [terminalId, info] of agents) {
     const session = sessions.find((s) => s.id === info.sessionId)
     if (!session || before.get(terminalId) !== info) continue
-    agents.set(terminalId, { ...info, state: session.state, exited: session.terminalId !== terminalId })
+    // Une reprise partage l'identifiant de session avec le volet d'origine.
+    const stillAttached = session.terminalId === terminalId
+    const exitedDuringReload = !info.exited && session.terminalId === null
+    const state = stillAttached || exitedDuringReload ? session.state : info.state
+    agents.set(terminalId, { ...info, state, exited: !stillAttached })
   }
   changed()
 }
@@ -102,7 +125,7 @@ export const agentStore = {
   },
   version: () => version,
   get: (terminalId: string) => agents.get(terminalId),
-  all: () => [...agents],
+  openPanes: () => [...agents].filter(([terminalId]) => terminalStore.hasPane(terminalId)),
   stateOf: (terminalId: string) => agents.get(terminalId)?.state,
   started(terminalId: string, info: Omit<AgentInfo, 'startedAt' | 'state' | 'exited'>, state: AgentState) {
     // Un événement a pu arriver avant la réponse de agents:start : il est plus récent, on le garde.
@@ -119,15 +142,13 @@ export const agentStore = {
 }
 
 window.wu.onTaskAgentStarted(({ session, terminalId, branch }) => {
-  const name = session.agent === 'claude-code' ? 'Claude' : 'Codex'
-  const title = `${name} · ${branch}`
+  const title = `${agentLabel[session.agent]} · ${branch}`
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   terminalStore.openAttachedTab(session.cwd, title, terminalId)
 })
 
 export function attachQuickAgent(session: QuickAgentStarted) {
-  const agentName = session.agent === 'claude-code' ? 'Claude' : 'Codex'
-  const title = `${agentName} · ${session.cwd.split('/').at(-1)}`
+  const title = `${agentLabel[session.agent]} · ${session.cwd.split('/').at(-1)}`
   agentStore.started(session.terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   terminalStore.openAttachedTab(session.cwd, title, session.terminalId)
 }
@@ -165,4 +186,10 @@ export async function startAgent(
     : await requestAgentStart(terminalId, cwd, agent, opts.prompt)
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   return terminalId
+}
+
+export async function startAgentTab(cwd: string, label: string, agent: AgentSession['agent']): Promise<void> {
+  const title = `${agentLabel[agent]} · ${label}`
+  const terminalId = await startAgent(cwd, title, { agent })
+  terminalStore.openAttachedTab(cwd, title, terminalId)
 }

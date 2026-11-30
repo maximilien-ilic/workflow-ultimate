@@ -53,7 +53,11 @@ export function registerAgentHandlers(
     updatedAt: r.updated_at,
   })
 
-  function apply(sessionId: string, event: StateEvent): void {
+  function apply(
+    sessionId: string,
+    event: StateEvent,
+    { announce = true }: { announce?: boolean } = {},
+  ): void {
     const current = row(sessionId)
     const session = live.get(sessionId)
     if (!current || !session) return
@@ -74,6 +78,7 @@ export function registerAgentHandlers(
         state,
       } satisfies AgentEvent)
     if (state === 'done' || state === 'error') notifyAvailable()
+    if (!announce) return
     try {
       opts.onStateChange?.(toSession({ ...current, state, updated_at: updatedAt }))
     } catch (error) {
@@ -199,8 +204,10 @@ export function registerAgentHandlers(
       try {
         await terminals.writeConfirmed(session.terminalId, owner, message)
       } catch (error) {
-        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working')
-          apply(sessionId, { type: 'turn-finished' })
+        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+          apply(sessionId, { type: 'turn-finished' }, { announce: false })
+        }
         throw error
       }
     },

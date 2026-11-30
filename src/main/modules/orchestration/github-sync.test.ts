@@ -193,3 +193,31 @@ it('refuse une sortie de gh inattendue', async () => {
   await expect(syncIssues(db, PROJECT)).rejects.toThrow()
   expect(createTasks(db).list(PROJECT)).toEqual([])
 })
+
+it('refuse une nouvelle source si la base migrée contient déjà les issues d’un autre dépôt', async () => {
+  using previous = new DatabaseSync(':memory:')
+  migrate(previous, migrations.slice(0, 6))
+  previous.prepare('INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, ?, ?, ?, ?)').run(
+    PROJECT, repo, `${repo}/.git`, 'projet', 0,
+  )
+  previous.prepare(`
+    INSERT INTO tasks (project_id, title, body, status, issue_number, issue_url) VALUES (?, ?, '', 'todo', ?, ?)
+  `).run(PROJECT, 'Tâche héritée', 12, issue(12, 'open').url)
+  migrate(previous, migrations)
+  const tasks = createTasks(previous)
+  const before = tasks.list(PROJECT)
+
+  setSource('example/other')
+  setPage(1, {
+    count: 1,
+    issues: [{ ...issue(12, 'closed'), url: 'https://github.com/example/other/issues/12' }],
+  })
+  await expect(syncIssues(previous, PROJECT)).rejects.toThrow(/example\/projet.*example\/other/)
+  expect(tasks.list(PROJECT)).toEqual(before)
+  expect(previous.prepare('SELECT github_repo FROM projects WHERE id = ?').get(PROJECT)?.github_repo).toBeNull()
+
+  setSource(SOURCE)
+  setPage(1, { count: 1, issues: [issue(12, 'closed')] })
+  await syncIssues(previous, PROJECT)
+  expect(tasks.list(PROJECT)).toEqual([{ ...before[0], status: 'done' }])
+})

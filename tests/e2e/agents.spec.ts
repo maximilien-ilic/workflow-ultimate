@@ -30,8 +30,8 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()
 
-  await page.getByRole('button', { name: 'Claude dans proj' }).click()
-  const tab = page.getByRole('tab', { name: /Claude · proj/ })
+  await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+  const tab = page.getByRole('tab', { name: /Claude Code · proj/ })
   await expect(tab).toContainText('attend une réponse')
 
   await page.locator('.terminal-host').first().click()
@@ -44,7 +44,11 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
 
   // En-tête de l'agent : état lisible, puis « Reprendre » une fois le processus terminé.
   const header = page.getByRole('region', { name: 'Agent Claude Code' })
-  await expect(header.getByRole('status')).toHaveText(/terminé/)
+  const status = header.getByRole('status')
+  await expect(status).toHaveText(/terminé/)
+  await expect(status.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(63, 185, 80)')
+  await page.getByRole('button', { name: 'Thème clair', exact: true }).click()
+  await expect(status.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(33, 108, 53)')
   // Après un rechargement, l'en-tête restauré est réconcilié avec le main : l'agent est fini, donc « Reprendre ».
   await page.reload()
   await expect(header.getByRole('button', { name: 'Reprendre' })).toBeVisible()
@@ -55,6 +59,10 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   await expect(page.getByRole('region', { name: 'Agent Claude Code' }).getByRole('status')).toHaveText(
     /attend une réponse/,
   )
+
+  await page.reload()
+  await expect(resumed).toContainText('attend une réponse')
+  await expect(tab.filter({ hasNotText: '(reprise)' })).toContainText('terminé')
 
   // Fermer l'onglet repris : il disparaît, et son agent est arrêté.
   await page
@@ -83,7 +91,15 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
     await page.reload()
-    await page.getByRole('button', { name: 'Codex dans proj' }).click()
+    await expect(page.getByRole('button', { name: 'Codex dans proj' })).toBeVisible()
+    await page.keyboard.press('Control+Shift+B')
+    await expect(page.getByRole('complementary', { name: 'Barre latérale' })).toBeHidden()
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    const search = palette.getByRole('combobox')
+    await search.fill('Lancer Codex')
+    await expect(palette.getByRole('option', { selected: true })).toHaveText('Lancer Codex')
+    await search.press('Enter')
     const tab = page.getByRole('tab', { name: /Codex · proj/ })
     await expect(tab).toBeVisible()
     const sessions = () => page.evaluate(() => window.wu.invoke('agents:list', {}))
@@ -109,5 +125,48 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
     await expect.poll(output).toContain('Reprise du thread 019a0000-0000-7000-8000-000000000001')
   } finally {
     await app.close()
+  }
+})
+
+test('le volet Codex restauré après un redémarrage reprend le même thread', async () => {
+  const repo = join(dir, 'proj')
+  execFileSync('git', ['init', '-q', repo])
+  const launch = () => _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'success',
+    },
+  })
+  const app = await launch()
+  let sessionId: string
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Codex dans proj' }).click()
+    const header = page.getByRole('region', { name: 'Agent Codex' })
+    await expect(header.getByRole('button', { name: 'Reprendre' })).toBeVisible()
+    const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+    sessionId = session!.id
+  } finally {
+    await app.close()
+  }
+
+  const restarted = await launch()
+  try {
+    const page = await restarted.firstWindow()
+    const header = page.getByRole('region', { name: 'Agent Codex' })
+    await expect(header.getByRole('status')).toHaveText(/terminé/)
+    await header.getByRole('button', { name: 'Reprendre' }).click()
+    await expect(page.getByRole('tab', { name: /Codex.*\(reprise\)/ })).toBeVisible()
+    expect(await page.evaluate(() => window.wu.invoke('agents:list', {}))).toEqual([
+      expect.objectContaining({ id: sessionId }),
+    ])
+  } finally {
+    await restarted.close()
   }
 })

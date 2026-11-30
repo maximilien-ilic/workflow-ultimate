@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QUICK_LAUNCH_HASH } from '../shared/quick-launch-route'
 import { App } from './App'
 import { QuickLaunch } from './modules/agents/QuickLaunch'
 import { initializeTheme } from './modules/shell/app-theme'
@@ -14,7 +15,7 @@ initializeTheme()
 const root = document.getElementById('root')
 if (!root) throw new Error('#root introuvable dans index.html')
 const renderer = createRoot(root)
-if (window.location.hash === '#quick-launch') {
+if (window.location.hash === QUICK_LAUNCH_HASH) {
   renderer.render(
     <StrictMode>
       <KdeTheme />

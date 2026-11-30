@@ -119,6 +119,20 @@ describe('commitChanges', () => {
     expect(git(repo, 'status', '--porcelain')).toBe('')
   })
 
+  it('préserve les fichiers indexés si le commit sans sélection échoue', async () => {
+    writeFileSync(join(repo, 'a.txt'), 'version indexée\n')
+    git(repo, 'add', 'a.txt')
+    writeFileSync(join(repo, 'a.txt'), 'version sur disque\n')
+    writeFileSync(join(repo, 'b.txt'), 'non suivi\n')
+    git(repo, 'config', 'user.name', '')
+    git(repo, 'config', 'user.email', '')
+
+    await expect(commitChanges(repo, 'refusé')).rejects.toThrow(/ident|name/i)
+
+    expect(git(repo, 'show', ':a.txt')).toBe('version indexée')
+    expect(git(repo, 'status', '--short')).toBe('MM a.txt\n?? b.txt')
+  })
+
   it("affiche l'erreur de git telle quelle quand il n'y a rien à commiter", async () => {
     await expect(commitChanges(repo, 'vide')).rejects.toThrow(/nothing to commit|rien à valider/)
   })
@@ -157,6 +171,16 @@ describe('pushBranch', () => {
     git(repo, 'commit', '-qm', 'nouvelle version', '--allow-empty')
     await pushBranch(repo)
     expect(git(join(dir, 'remote.git'), 'log', '-1', '--format=%s', 'revue')).toBe('nouvelle version')
+  })
+
+  it('refuse de mettre à jour une branche suivie locale lors du push', async () => {
+    git(repo, 'branch', '--set-upstream-to=main')
+    const main = git(repo, 'rev-parse', 'main')
+    git(repo, 'commit', '-qm', 'commit sur la branche de travail', '--allow-empty')
+
+    await expect(pushBranch(repo)).rejects.toThrow(/branche locale/)
+
+    expect(git(repo, 'rev-parse', 'main')).toBe(main)
   })
 
   it('garde la commande SSH configurée et impose le mode non interactif pour OpenSSH', async () => {

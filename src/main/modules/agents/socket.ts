@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs'
+import { chmodSync, lstatSync, unlinkSync, type Stats } from 'node:fs'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
@@ -8,6 +8,8 @@ import { z } from 'zod'
 import type { AgentEvent } from './state'
 
 const maxLineBytes = 64 * 1024
+const maxSocketPathBytes = 107
+const unavailableRuntimeErrors = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'])
 const agentKind = z.enum(['claude-code', 'codex'])
 const event = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
@@ -34,21 +36,31 @@ type SocketOptions = {
 
 const errno = (error: unknown) => (error as NodeJS.ErrnoException).code
 
-export async function agentSocketPath(
-  env: NodeJS.ProcessEnv = process.env,
+function isPrivateDirectory(info: Stats): boolean {
+  return info.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0
+}
+
+export async function agentSocketPath({
+  env = process.env,
   home = homedir(),
-): Promise<string> {
+  profile,
+}: { env?: NodeJS.ProcessEnv; home?: string; profile?: string } = {}): Promise<string> {
+  const suffix = profile ? `-${profile}.sock` : '.sock'
   const runtime = env['XDG_RUNTIME_DIR']
   if (runtime && isAbsolute(runtime)) {
     try {
-      if ((await stat(runtime)).isDirectory()) return join(runtime, 'workflow-ultimate.sock')
+      const directory = await realpath(runtime)
+      const path = join(directory, 'workflow-ultimate' + suffix)
+      if (Buffer.byteLength(path) <= maxSocketPathBytes && isPrivateDirectory(await stat(directory)))
+        return path
     } catch (error) {
-      if (errno(error) !== 'ENOENT') throw error
+      const code = errno(error)
+      if (!code || !unavailableRuntimeErrors.has(code)) throw error
     }
   }
 
   const state = env['XDG_STATE_HOME']
-  return join(state && isAbsolute(state) ? state : join(home, '.local/state'), 'workflow-ultimate/agent.sock')
+  return join(state && isAbsolute(state) ? state : join(home, '.local/state'), 'workflow-ultimate', 'agent' + suffix)
 }
 
 function listen(server: Server, path: string): Promise<void> {
@@ -137,19 +149,18 @@ function acceptLines(client: Socket, onLine: (line: string) => void, warn: (mess
 export async function startAgentSocket(options: SocketOptions): Promise<AgentSocket> {
   const path = options.path ?? (await agentSocketPath())
   const warn = options.warn ?? console.warn
-  if (!isAbsolute(path) || Buffer.byteLength(path) > 107) {
+  if (!isAbsolute(path) || Buffer.byteLength(path) > maxSocketPathBytes) {
     throw new Error('Chemin du socket agents invalide (absolu, 107 octets au plus)')
   }
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const directory = await realpath(dirname(path))
-  const directoryInfo = await stat(directory)
-  if (directoryInfo.uid !== process.getuid?.() || (directoryInfo.mode & 0o077) !== 0) {
+  if (!isPrivateDirectory(await stat(directory))) {
     throw new Error(
       `Le dossier du socket agents doit être privé et appartenir à l’utilisateur (${directory})`,
     )
   }
   const endpoint = join(directory, basename(path))
-  if (Buffer.byteLength(endpoint) > 107) throw new Error('Chemin réel du socket agents trop long')
+  if (Buffer.byteLength(endpoint) > maxSocketPathBytes) throw new Error('Chemin réel du socket agents trop long')
 
   const clients = new Set<Socket>()
   const server = createServer((client) => {

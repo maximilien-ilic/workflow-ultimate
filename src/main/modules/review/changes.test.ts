@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { changedFiles, fileVersions, parseNameStatus } from './changes'
 
 let dir: string
@@ -27,7 +27,10 @@ beforeEach(() => {
   commit(repo, 'base')
   git(repo, 'switch', '-q', '-c', 'feat/x')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('parseNameStatus', () => {
   it('lit ajouts, modifications, suppressions et renommages (-z)', () => {
@@ -133,6 +136,35 @@ describe('fileVersions', () => {
 
     git(repo, 'rm', '-qf', 'component')
     expect(await versions()).toEqual({ binary: false, before: `Subproject commit ${initial}\n`, after: '' })
+  })
+
+  it('écarte le blob trop gros sans l’extraire et lit un blob à la limite', async () => {
+    const limit = 2 * 1024 * 1024
+    const oversized = 'dépassé.txt'
+    const accepted = 'limite.txt'
+    writeFileSync(join(repo, oversized), Buffer.alloc(limit + 1, 'a'))
+    writeFileSync(join(repo, accepted), Buffer.alloc(limit, 'b'))
+    git(repo, 'add', '.')
+    commit(repo, 'fichiers volumineux')
+    const base = git(repo, 'rev-parse', 'HEAD').trim()
+    unlinkSync(join(repo, oversized))
+    unlinkSync(join(repo, accepted))
+
+    const executable = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const trace = join(dir, 'git-trace')
+    writeFileSync(join(dir, 'git'), '#!/bin/sh\nGIT_TRACE="$WU_TEST_GIT_TRACE" exec "$WU_TEST_GIT" "$@"\n', { mode: 0o700 })
+    vi.stubEnv('WU_TEST_GIT', executable)
+    vi.stubEnv('WU_TEST_GIT_TRACE', trace)
+    vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+
+    await expect(fileVersions(repo, base, { status: 'deleted', path: oversized })).resolves.toEqual({
+      binary: true, before: '', after: '',
+    })
+    expect(readFileSync(trace, 'utf8')).not.toContain('built-in: git show')
+
+    const versions = await fileVersions(repo, base, { status: 'deleted', path: accepted })
+    expect(versions.binary).toBe(false)
+    expect(versions.before).toHaveLength(limit)
   })
 
   it('refuse un chemin dont un dossier parent est un lien symbolique vers l’extérieur', async () => {

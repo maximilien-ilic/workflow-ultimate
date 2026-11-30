@@ -9,6 +9,7 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
   const failures = new Map<number, { projectId: string; message: string }>()
   let starting: Entry | undefined
   let draining: Promise<void> | undefined
+  let drainRequested = false
 
   function has(id: number): boolean {
     return starting?.task.id === id || pending.some(({ task }) => task.id === id)
@@ -57,6 +58,22 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
     while (pending.length && hasSlot()) if (!(await launchNext())) break
   }
 
+  function drain(): Promise<void> {
+    if (draining) {
+      drainRequested = true
+      return draining
+    }
+    draining = Promise.resolve().then(drainUntilFull).finally(() => {
+      draining = undefined
+      // Une place peut s'être libérée pendant la remise en file d'une tâche.
+      if (drainRequested) {
+        drainRequested = false
+        return drain()
+      }
+    })
+    return draining
+  }
+
   return {
     has,
     enqueue,
@@ -65,9 +82,6 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
     failures: (projectId: string) => [...failures].flatMap(([id, failure]) =>
       failure.projectId === projectId ? [{ id, message: failure.message }] : [],
     ),
-    drain: () =>
-      (draining ??= drainUntilFull().finally(() => {
-        draining = undefined
-      })),
+    drain,
   }
 }

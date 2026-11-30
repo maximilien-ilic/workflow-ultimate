@@ -67,3 +67,37 @@ test('restores resized and hidden panels after restarting Electron', async () =>
     await second.close()
   }
 })
+
+test('masquer un panneau au clavier transfère le focus à son bouton', async () => {
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: test.info().outputPath('config'),
+      XDG_DATA_HOME: test.info().outputPath('data'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    for (const { name, shortcut } of [
+      { name: 'Barre latérale', shortcut: 'Control+Shift+b' },
+      { name: 'Contexte', shortcut: 'Control+Alt+Shift+b' },
+    ]) {
+      const button = page.getByRole('button', { name, exact: true })
+      const separator = page.getByRole('separator', { name })
+      await expect(button).toBeEnabled()
+      await separator.press(shortcut)
+      await expect(separator).toBeHidden()
+      await expect(button).toBeFocused()
+      await button.press('Enter')
+      await expect(separator).toBeVisible()
+    }
+
+    const commands = page.getByRole('button', { name: /^Commandes/ })
+    await commands.press('Control+Shift+b')
+    await expect(page.getByRole('separator', { name: 'Barre latérale' })).toBeHidden()
+    await expect(commands).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})

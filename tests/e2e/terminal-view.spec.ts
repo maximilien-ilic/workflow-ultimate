@@ -251,3 +251,134 @@ test('un split pendant un collage ne laisse pas la frappe suivante doubler le co
     await app.close()
   }
 })
+
+test('redimensionne le PTY du volet existant après un split', async () => {
+  const repo = join(dir, 'taille-pty')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: {
+      ...process.env,
+      HOME: dir,
+      SHELL: '/bin/bash',
+      INPUTRC: '/dev/null',
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans taille-pty' }).click()
+    const hosts = page.locator('.terminal-host')
+    await expect(hosts).toHaveCount(1)
+    const first = (await hosts.first().getAttribute('data-terminal-id'))!
+    const reportSize = (phase: string) =>
+      page.evaluate(
+        ({ id, phase }) => window.wu.invoke('terminal:write', {
+          id,
+          data: `printf '%s %s\\n' "${phase}" "$(stty size)"\n`,
+        }),
+        { id: first, phase },
+      )
+    await reportSize('avant')
+    await expect.poll(() => screenOf(page, first)).toMatch(/^avant \d+ \d+$/m)
+    const beforeCols = Number((await screenOf(page, first)).match(/^avant \d+ (\d+)$/m)![1])
+
+    await page.keyboard.press('Control+Shift+D')
+    await expect(hosts).toHaveCount(2)
+    await expect.poll(() => screenOf(page, first)).toMatch(/^avant \d+ \d+$/m)
+    await reportSize('apres')
+    await expect.poll(() => screenOf(page, first)).toMatch(/^apres \d+ \d+$/m)
+    const afterCols = Number((await screenOf(page, first)).match(/^apres \d+ (\d+)$/m)![1])
+    expect(afterCols).toBeLessThan(beforeCols)
+  } finally {
+    await app.close()
+  }
+})
+
+test('retente le redimensionnement du PTY après un rejet sans changement de taille', async () => {
+  const repo = join(dir, 'avec-pty')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans avec-pty' }).click()
+    const host = page.locator('.terminal-host')
+    const id = (await host.getAttribute('data-terminal-id'))!
+    await host.click()
+    await page.keyboard.type('echo pret-$((6*7))\n')
+    await expect.poll(() => screenOf(page, id)).toMatch(/^pret-42$/m)
+
+    const resizeLog = join(dir, 'resize.log')
+    await app.evaluate(({ ipcMain }, log) => {
+      const { appendFileSync } = process.getBuiltinModule('node:fs')!
+      let first = true
+      ipcMain.removeHandler('terminal:resize')
+      ipcMain.handle('terminal:resize', (_event, size: { id: string; cols: number; rows: number }) => {
+        appendFileSync(log, JSON.stringify(size) + '\n')
+        if (first) {
+          first = false
+          throw new Error('échec transitoire')
+        }
+        return null
+      })
+    }, resizeLog)
+
+    await page.reload()
+    await expect(host).toHaveCount(1)
+    const requests = () => existsSync(resizeLog)
+      ? readFileSync(resizeLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+      : []
+    await expect.poll(requests).toHaveLength(2)
+    const [first, retry] = requests()
+    expect(first).toEqual({ id, cols: expect.any(Number), rows: expect.any(Number) })
+    expect(retry).toEqual(first)
+  } finally {
+    await app.close()
+  }
+})
+
+test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne dans xterm', async () => {
+  const repo = join(dir, 'raccourci-terminal')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans raccourci-terminal' }).click()
+    const tabs = page.getByRole('tablist', { name: 'Onglets de terminaux' }).getByRole('tab')
+    const terminal = page.getByRole('textbox', { name: 'Terminal input' })
+    await expect(terminal).toBeFocused()
+    await page.keyboard.press('Control+Shift+p')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await palette.getByRole('combobox').fill('Nouveau terminal')
+    await expect(palette.getByRole('option', { selected: true })).toContainText('Ctrl+Shift+T')
+    await palette.getByRole('button', { name: 'Modifier le raccourci' }).click()
+    await palette.getByRole('textbox', { name: 'Nouveau raccourci' }).fill('Ctrl+Shift+U')
+    await palette.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(palette.getByRole('option', { selected: true })).toContainText('Ctrl+Shift+U')
+    await page.keyboard.press('Escape')
+    await expect(terminal).toBeFocused()
+
+    await page.keyboard.press('Control+Shift+t')
+    await expect(tabs).toHaveCount(1)
+    await page.keyboard.press('Control+Shift+u')
+    await expect(tabs).toHaveCount(2)
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Alt+1')
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  } finally {
+    await app.close()
+  }
+})

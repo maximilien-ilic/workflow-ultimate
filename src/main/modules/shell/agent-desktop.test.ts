@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   sound: vi.fn(() => true),
   notifications: vi.fn(),
   shown: vi.fn(),
+  closed: vi.fn(),
   setSound: vi.fn(),
   menu: vi.fn<(items: MenuItemConstructorOptions[]) => void>(),
 }))
@@ -30,6 +31,10 @@ vi.mock('electron', () => ({
     show() {
       mocks.shown()
       this.emit('show')
+    }
+    close() {
+      mocks.closed(this)
+      this.emit('close')
     }
   },
   nativeImage: { createFromPath: (path: string) => ({ path, resize: () => path }) },
@@ -59,7 +64,11 @@ beforeEach(() => {
   mocks.sound.mockReset().mockReturnValue(true)
   mocks.setSound.mockReset()
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  for (const [, notification] of mocks.notifications.mock.calls)
+    (notification as EventEmitter).emit('close')
+  vi.restoreAllMocks()
+})
 
 it('garde le badge tant qu’au moins une session attend, même si la fenêtre a le focus', () => {
   const change = registerAgentDesktop(window(true))
@@ -75,6 +84,8 @@ it('garde le badge tant qu’au moins une session attend, même si la fenêtre a
 })
 
 it('notifie les attentes et les fins en arrière-plan et sélectionne le terminal au clic', () => {
+  const retain = vi.spyOn(Set.prototype, 'add')
+  const release = vi.spyOn(Set.prototype, 'delete')
   const mainWindow = window(false)
   const change = registerAgentDesktop(mainWindow)
   change({ ...session, state: 'working' })
@@ -85,10 +96,32 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
     ['agents:desktop', { type: 'play-sound' }],
     ['agents:desktop', { type: 'play-sound' }],
   ])
+  const dismissed = mocks.notifications.mock.calls[0]?.[1] as EventEmitter
   const notification = mocks.notifications.mock.calls[1]?.[1] as EventEmitter
+  expect(retain).toHaveBeenCalledWith(dismissed)
+  expect(retain).toHaveBeenCalledWith(notification)
+  expect(release).not.toHaveBeenCalledWith(dismissed)
+  expect(release).not.toHaveBeenCalledWith(notification)
+  dismissed.emit('close')
+  expect(release).toHaveBeenCalledWith(dismissed)
+  expect(mocks.showWindow).not.toHaveBeenCalled()
   notification.emit('click')
+  expect(release).toHaveBeenCalledWith(notification)
   expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
+})
+
+it('ferme les plus anciennes notifications si le bureau ne signale aucune fermeture', () => {
+  const mainWindow = window(false)
+  const change = registerAgentDesktop(mainWindow)
+  for (let i = 0; i < 65; i++) change({ ...session, terminalId: `terminal-${i}` })
+
+  expect(mocks.shown).toHaveBeenCalledTimes(65)
+  expect(mocks.closed.mock.calls).toEqual([[mocks.notifications.mock.calls[0]?.[1]]])
+  const latest = mocks.notifications.mock.lastCall?.[1] as EventEmitter
+  latest.emit('click')
+  expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal-64' })
 })
 
 it('conserve la notification visuelle quand le son est coupé', () => {

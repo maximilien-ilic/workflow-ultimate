@@ -211,12 +211,16 @@ describe('envoi de commentaires à Codex', () => {
 
     finishTurn()
     expect(await call('agents:list', {})).toMatchObject([{ id, state: 'done' }])
+    expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ id, state: 'done' }))
     await expect(agents.writeReview(id, dir, owner, 'Deuxième lot')).resolves.toBeUndefined()
   })
 
   it('rétablit la disponibilité après une écriture refusée', async () => {
     const { id, terminalId } = await startReadyCodex()
     const owner = event.sender as never
+    const slotAvailable = vi.fn()
+    agents.onSlotAvailable(slotAvailable)
+    onStateChange.mockClear()
     let rejectWrite!: (error: Error) => void
     writeConfirmed.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { rejectWrite = reject }))
     const transmission = agents.writeReview(id, dir, owner, 'Premier lot')
@@ -228,6 +232,8 @@ describe('envoi de commentaires à Codex', () => {
     expect(duringWrite).toMatchObject([{ id, state: 'working' }])
     expect(await call('agents:list', {})).toMatchObject([{ id, state: 'done' }])
     expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', { sessionId: id, terminalId, state: 'done' })
+    expect(slotAvailable).toHaveBeenCalledOnce()
+    expect(onStateChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: 'working' }))
     await expect(agents.writeReview(id, dir, owner, 'Premier lot')).resolves.toBeUndefined()
   })
 })

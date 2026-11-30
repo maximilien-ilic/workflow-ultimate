@@ -33,6 +33,7 @@ const statusText: Record<ChangedFile['status'], string> = {
 }
 
 const MESSAGE_BINARY = 'Fichier binaire ou trop gros : pas de diff affiché.'
+const MESSAGE_LOADING_CHANGES = 'Chargement des fichiers modifiés…'
 const MESSAGE_NO_WORKTREE = 'Sélectionnez un worktree dans la barre latérale.'
 
 function labelDiffEditors(diff: import('monaco-editor').editor.IStandaloneDiffEditor) {
@@ -95,6 +96,7 @@ async function activeWorktree(): Promise<{ projectId: string; worktreePath: stri
 export function ReviewView({ projectId, worktreePath }: { projectId?: string; worktreePath?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
+  const filesList = useRef<HTMLUListElement>(null)
   const editor = useRef<import('monaco-editor').editor.IStandaloneDiffEditor | null>(null)
   const opening = useRef(0)
   const [target, setTarget] = useState<Target | null>(null)
@@ -102,7 +104,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const [inline, setInline] = useState(false)
   const inlineRef = useRef(inline)
   const [message, setMessage] = useState('')
-  const [fileMessage, setFileMessage] = useState('')
+  const [fileMessage, setFileMessage] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<CommentAnchor & { file: ChangedFile }>()
   const commentEditor = useRef<ReviewCommentEditor>(null)
 
@@ -111,10 +113,11 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const loadChanges = useCallback(async (wt: { projectId: string; worktreePath: string }, request: number) => {
     const modal = dialog.current
     if (request !== opening.current || !modal?.open) return
-    setFileMessage('')
+    setMessage(MESSAGE_LOADING_CHANGES)
     try {
       const changes = await window.wu.invoke('review:comparison', wt)
       if (request !== opening.current || !modal.open) return
+      setFileMessage(null)
       setTarget({ ...wt, ...changes, request })
       setSelected(0)
       setExcluded(new Set())
@@ -131,8 +134,8 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     if (!modal) return
     if (!modal.open) modal.showModal()
     setTarget(null)
-    setMessage('')
-    setFileMessage('')
+    setMessage(MESSAGE_LOADING_CHANGES)
+    setFileMessage(null)
     try {
       const selection = projectId && worktreePath ? { projectId, worktreePath } : null
       const wt = fromTerminal ? (await activeWorktree()) ?? selection : selection
@@ -252,8 +255,19 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   }, [])
 
   const count = target?.files.length ?? 0
-  const fileStatus = file && fileMessage
+  const status = message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
   const activeAnchor = anchor?.file === file ? anchor : undefined
+
+  function navigateFile(direction: -1 | 1, source: EventTarget) {
+    const next = (selected + direction + count) % count
+    const list = filesList.current
+    if (next !== selected && source instanceof Node && (host.current?.contains(source) || list?.contains(source))) {
+      // Retirer le modèle de Monaco efface son focus. Le bouton du nouveau fichier le garde.
+      list?.children[next]?.querySelector('button')?.focus()
+    }
+    setSelected(next)
+  }
+
   return (
     <dialog
       ref={dialog}
@@ -262,17 +276,17 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       onKeyDown={(e) => {
         if (!e.altKey || count === 0) return
         if (e.target instanceof Element && e.target.closest('.review-comments')) return
-        if (e.key === 'ArrowDown') setSelected((i) => (i + 1) % count)
-        else if (e.key === 'ArrowUp') setSelected((i) => (i - 1 + count) % count)
+        if (e.key === 'ArrowDown') navigateFile(1, e.target)
+        else if (e.key === 'ArrowUp') navigateFile(-1, e.target)
         else return
-        if (count > 1) setFileMessage('')
+        if (count > 1) setFileMessage(null)
         e.preventDefault()
       }}
       onClose={(event) => {
         if (event.currentTarget.open) return
         opening.current++
         setTarget(null)
-        setFileMessage('')
+        setFileMessage(null)
         if (editor.current) {
           clearVersions(editor.current)
           editor.current.dispose()
@@ -285,9 +299,9 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
         <button onClick={() => dialog.current?.close()}>Fermer</button>
       </header>
-      {(message || fileStatus) && <p role="status">{message || fileStatus}</p>}
+      <div role="status">{status && <p>{status}</p>}</div>
       <div className="review-body">
-        <ul aria-label="Fichiers modifiés">
+        <ul ref={filesList} aria-label="Fichiers modifiés">
           {target?.files.map((f, i) => (
             <li key={f.path}>
               <input
@@ -299,7 +313,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
               <button
                 aria-current={i === selected}
                 onClick={() => {
-                  if (i !== selected) setFileMessage('')
+                  if (i !== selected) setFileMessage(null)
                   setSelected(i)
                 }}
                 title={statusText[f.status]}

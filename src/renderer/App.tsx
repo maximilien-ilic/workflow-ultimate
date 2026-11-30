@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AppInfo } from '../shared/ipc'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
-import { useWorkspace } from './modules/projects/workspace'
+import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
 import { ShellLayout } from './modules/shell/ShellLayout'
+import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
+import { agentStore } from './modules/agents/agent-store'
 import { PullRequestPanel } from './modules/review/PullRequestPanel'
 import { ReviewView } from './modules/review/ReviewView'
 import { TerminalArea } from './modules/terminals/TerminalArea'
+import { terminalStore } from './modules/terminals/terminal-store'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 
@@ -21,9 +24,22 @@ export function App() {
   const { refresh } = workspace
   useEffect(() => window.wu.onTaskAgentStarted(() => void refresh()), [refresh])
   const selection = workspace.selected
-  const { groups, select } = workspace
+  const { expand, groups, select } = workspace
   const [taskFocus, setTaskFocus] = useState<{ projectId: string; id: number } | null>(null)
-  const discoverTasks = useCallback(async () => {
+  const discoverCommands = useCallback(async () => {
+    const targets = workspaceChoices(groups).map(({ key, path, projectId, title }) => ({
+      id: encodeURIComponent(key),
+      title,
+      run() {
+        expand(projectId, true)
+        select(path, key)
+      },
+    }))
+    const sessions = agentStore.openPanes().map(([terminalId, info]) => ({
+      id: `session:${terminalId}`,
+      title: info.title,
+      run: () => terminalStore.showPane(terminalId),
+    }))
     const projects = await window.wu.invoke('projects:list', {})
     const results = await Promise.all(projects.map(async (project) => {
       const tasks = await window.wu.invoke('tasks:list', { projectId: project.id }).catch(() => [])
@@ -40,12 +56,12 @@ export function App() {
         },
       }))
     }))
-    return results.flat()
-  }, [groups, select, selection])
+    return [...targets, ...sessions, ...results.flat()]
+  }, [expand, groups, select, selection])
   const boardProject = taskFocus?.projectId ?? selection?.project.id
   return (
     <ShellLayout
-      discoverCommands={discoverTasks}
+      discoverCommands={discoverCommands}
       leftPanel={<ProjectSidebar workspace={workspace} />}
       rightPanel={selection && (
         <PullRequestPanel
@@ -65,6 +81,7 @@ export function App() {
           <p>{info ? `v${info.version} · Electron ${info.electron} · Node ${info.node}` : 'Chargement…'}</p>
         )}
         <TerminalArea />
+        <AgentLaunchCommands selection={selection} refresh={refresh} />
         <AgentOverview />
         <TaskBoard key={boardProject} projectId={boardProject} focusRequest={taskFocus} onClose={() => setTaskFocus(null)} />
         <ReviewView projectId={selection?.project.id} worktreePath={selection?.worktree.path} />

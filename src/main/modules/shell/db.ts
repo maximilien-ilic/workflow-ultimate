@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -80,8 +80,31 @@ function whileBusy(operation: () => void, ms: number): void {
   }
 }
 
+const PRIVATE_DIRECTORY_MODE = 0o700
+const PRIVATE_DATABASE_MODE = 0o600
+
+function restrictDatabaseFile(file: string, create: boolean): void {
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  let descriptor: number
+  try {
+    descriptor = openSync(file, flags | (create ? constants.O_CREAT : 0), PRIVATE_DATABASE_MODE)
+  } catch (error) {
+    if (!create && (error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`Fichier SQLite invalide : ${file}`)
+    fchmodSync(descriptor, PRIVATE_DATABASE_MODE)
+  } finally {
+    closeSync(descriptor)
+  }
+}
+
 export function openDatabase(file: string, migrations: Migration[]): DatabaseSync {
-  mkdirSync(dirname(file), { recursive: true })
+  mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIRECTORY_MODE })
+  // SQLite reprend le mode de la base pour les nouveaux journaux. Les anciens peuvent encore exister.
+  restrictDatabaseFile(file, true)
+  for (const suffix of ['-wal', '-shm', '-journal']) restrictDatabaseFile(file + suffix, false)
   const db = new DatabaseSync(file)
   try {
     // Politique d'attente dès l'ouverture : un verrou brièvement tenu ailleurs ne fait pas échouer le démarrage.

@@ -2,7 +2,7 @@
 // sans jamais modifier ~/.claude. Les hooks appellent wu-notify, qui écrit sur le socket des agents.
 
 export type NotifyTarget = { node: string; script: string }
-type Hook = { hooks: { type: 'command'; command: string; timeout: number }[] }
+type Hook = { matcher?: string; hooks: { type: 'command'; command: string; timeout: number }[] }
 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
@@ -11,13 +11,14 @@ const notifyCommand = ({ node, script }: NotifyTarget, event: string) =>
   `ELECTRON_RUN_AS_NODE=1 ${shellQuote(node)} ${shellQuote(script)} claude-code ${event}`
 
 export function claudeHookSettings(notify: NotifyTarget): { hooks: Record<string, Hook[]> } {
-  const hook = (event: string): Hook[] => [
-    { hooks: [{ type: 'command', command: notifyCommand(notify, event), timeout: 5 }] },
+  const hook = (event: string, matcher?: string): Hook[] => [
+    { matcher, hooks: [{ type: 'command', command: notifyCommand(notify, event), timeout: 5 }] },
   ]
   return {
     hooks: {
       UserPromptSubmit: hook('prompt-submitted'),
-      Notification: hook('needs-input'), // demande de permission ou attente d'une réponse
+      // Le rappel après un tour terminé et les notifications d’authentification ne bloquent pas Claude.
+      Notification: hook('needs-input', 'permission_prompt|elicitation_dialog|elicitation_url_dialog'),
       Stop: hook('turn-finished'),
     },
   }

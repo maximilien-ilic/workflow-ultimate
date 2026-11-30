@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { ipcRequestSchemas } from '../shared/ipc'
 import type {
   AgentDesktopEvent,
   AgentEvent,
@@ -6,14 +7,28 @@ import type {
   IpcChannel,
   IpcRequest,
   IpcResponse,
+  ShellAgentAction,
   TaskAgentStarted,
   TasksChanged,
   TerminalEvent,
 } from '../shared/ipc'
 
+const pendingShellActions: ShellAgentAction[] = []
+let shellActionListener: ((action: ShellAgentAction) => void) | undefined
+// Le main peut envoyer la première action avant que React ait enregistré les commandes.
+ipcRenderer.on('shell:agent-action', (_event, action: ShellAgentAction) => {
+  if (shellActionListener) shellActionListener(action)
+  else pendingShellActions.push(action)
+})
+
 const api = {
-  invoke: <C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<IpcResponse<C>> =>
-    ipcRenderer.invoke(channel, req),
+  invoke: async <C extends IpcChannel>(channel: C, req: IpcRequest<C>): Promise<IpcResponse<C>> => {
+    // Le type TypeScript disparaît dans le renderer. Seuls les canaux du contrat traversent le pont.
+    if (typeof channel !== 'string' || !Object.hasOwn(ipcRequestSchemas, channel)) {
+      throw new Error('Canal IPC non autorisé')
+    }
+    return ipcRenderer.invoke(channel, req)
+  },
   // Chemin local d'un fichier ou dossier déposé (glisser-déposer) ; chaîne vide s'il n'en a pas.
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   // Sortie et fin des terminaux, poussées par le main. Renvoie la fonction de désabonnement.
@@ -25,8 +40,15 @@ const api = {
   onTerminalHistoryFlush: (listener: () => void): void => {
     ipcRenderer.on('terminal:flush-history', () => listener())
   },
-  onAgentDesktopEvent: (listener: (event: AgentDesktopEvent) => void): void => {
-    ipcRenderer.on('agents:desktop', (_event, event: AgentDesktopEvent) => listener(event))
+  onAgentDesktopEvent: (listener: (event: AgentDesktopEvent) => void): (() => void) => {
+    const wrapped = (_: unknown, event: AgentDesktopEvent) => listener(event)
+    ipcRenderer.on('agents:desktop', wrapped)
+    return () => ipcRenderer.removeListener('agents:desktop', wrapped)
+  },
+  onShellAgentAction: (listener: (action: ShellAgentAction) => void): (() => void) => {
+    shellActionListener = listener
+    for (const action of pendingShellActions.splice(0)) listener(action)
+    return () => { shellActionListener = undefined }
   },
   onTasksChanged: (listener: (event: TasksChanged) => void): (() => void) => {
     const wrapped = (_: unknown, event: TasksChanged) => listener(event)

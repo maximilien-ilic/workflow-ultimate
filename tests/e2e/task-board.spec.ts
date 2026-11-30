@@ -264,3 +264,27 @@ test('retrouve une tâche au clavier et distingue deux projets avec le même tit
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('un déplacement terminé en arrière-plan ne reprend pas le focus du Kanban', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-tasks-move-focus-')))
+  const { app, page } = await launchWithProject(dir)
+  try {
+    await page.keyboard.press('Control+Shift+k')
+    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const title = board.getByRole('textbox', { name: 'Nouvelle tâche' })
+    await title.fill('Carte')
+    await title.press('Enter')
+    const move = board.getByRole('button', { name: 'Déplacer « Carte » vers En cours' })
+    await move.focus()
+    await move.evaluate((button: HTMLButtonElement) => {
+      button.click()
+      // L’utilisateur change de champ avant que la réponse IPC ne puisse revenir.
+      document.querySelector<HTMLInputElement>('input[aria-label="Nouvelle tâche"]')!.focus()
+    })
+    await expect(board.getByRole('region', { name: 'En cours' })).toContainText('Carte')
+    await expect(title).toBeFocused()
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

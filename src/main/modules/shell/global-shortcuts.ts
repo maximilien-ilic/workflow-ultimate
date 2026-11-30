@@ -1,14 +1,20 @@
 import { execFile } from 'node:child_process'
 import { app, globalShortcut } from 'electron'
+import type { ShellAgentAction } from '../../../shared/ipc'
 import { quickLaunchActionId, runMainAction } from './single-instance'
 
 const accelerator = 'Super+Shift+W'
 const quickLaunchAccelerator = 'Super+Shift+N'
+const agentShortcuts: Record<ShellAgentAction, string> = {
+  'agents.next-waiting': 'Super+Shift+J',
+  'agents.overview': 'Super+Alt+A',
+}
 const quickLaunchFallback = `Repli : workflow-ultimate --action ${quickLaunchActionId}`
 const shortcutLabel = 'Meta+Shift+W'
 const plasmaKey = 0x10000000 | 0x02000000 | 0x57 // Qt::META | Qt::SHIFT | Qt::Key_W
 const portalAppId = 'io.github.maximilien-ilic.workflow-ultimate' // desktopName dans package.json
 const fallback = 'Repli : workflow-ultimate --action window.show'
+const agentFallback = 'Pour la navigation des agents, utilisez --action agents.next-waiting ou --action agents.overview.'
 type Status = { state: 'pending' | 'available' | 'unavailable' | 'not-wayland'; message: string }
 let status: Status = { state: 'pending', message: 'Vérification du portail en cours.' }
 
@@ -47,7 +53,7 @@ function dbusCall(
 }
 
 function unavailable(reason: string): void {
-  status = { state: 'unavailable', message: `${reason} ${fallback}` }
+  status = { state: 'unavailable', message: `${reason} ${fallback}. ${agentFallback}` }
   console.warn(status.message)
 }
 
@@ -65,7 +71,7 @@ export async function registerGlobalShortcuts(): Promise<void> {
     ((!ozone || ozone === 'auto') &&
       (session === 'wayland' || (!session && !!process.env['WAYLAND_DISPLAY'])))
   if (process.platform !== 'linux' || !wayland) {
-    status = { state: 'not-wayland', message: `Portail réservé aux sessions Wayland. ${fallback}` }
+    status = { state: 'not-wayland', message: `Portail réservé aux sessions Wayland. ${fallback}. ${agentFallback}` }
     return
   }
 
@@ -85,6 +91,10 @@ export async function registerGlobalShortcuts(): Promise<void> {
   const toggleRegistered = registerPortalShortcut(accelerator, 'window.toggle')
   if (!registerPortalShortcut(quickLaunchAccelerator, quickLaunchActionId))
     console.warn(`Demande d’enregistrement de Meta+Shift+N refusée par Electron. ${quickLaunchFallback}`)
+  for (const [action, shortcut] of Object.entries(agentShortcuts)) {
+    if (!registerPortalShortcut(shortcut, action))
+      console.warn(`Demande d’enregistrement de ${shortcut} refusée par Electron. Repli : workflow-ultimate --action ${action}`)
+  }
   if (!toggleRegistered) {
     unavailable(`Demande d’enregistrement de ${shortcutLabel} refusée par Electron.`)
     return

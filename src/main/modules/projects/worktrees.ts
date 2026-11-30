@@ -4,21 +4,18 @@ import { homedir } from 'node:os'
 import { mkdir, mkdtemp, realpath, rmdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Worktree } from '../../../shared/ipc'
-import { remoteGitEnv, runGit } from './git-env'
+import { githubCliEnv, runGit } from './git-env'
 
 const exec = promisify(execFile)
 const ISSUE_LOOKUP_TIMEOUT_MS = 15_000
 
 export async function issueBranch(repo: string, issue: number, source?: string): Promise<string> {
   const args = ['issue', 'view', String(issue), '--json', 'title', '-q', '.title']
-  const env = source ? remoteGitEnv() : undefined
-  if (env && source) {
-    delete env.GH_HOST
-    delete env.GH_REPO
-    args.push(`--repo=github.com/${source}`)
-  }
+  if (source) args.push(`--repo=github.com/${source}`)
   try {
-    const { stdout } = await exec('gh', args, { cwd: repo, env, timeout: ISSUE_LOOKUP_TIMEOUT_MS })
+    const command = exec('gh', args, { cwd: repo, env: githubCliEnv(), timeout: ISSUE_LOOKUP_TIMEOUT_MS })
+    command.child.stdin?.end()
+    const { stdout } = await command
     return branchForIssue(issue, stdout.trim())
   } catch (error) {
     throw new Error(`Ticket #${issue} introuvable avec gh : ${(error as Error).message}`, { cause: error })
@@ -147,7 +144,8 @@ export async function removeWorktree(repo: string, path: string, opts: { force: 
   if (!target) throw new Error(`${path} n'est pas un worktree de ce projet`)
   if (target.main) throw new Error(`${path} est le worktree principal : il ne se supprime pas`)
   if (!opts.force) {
-    const status = await runGit(path, ['status', '--porcelain', '-z', '--untracked-files=normal'])
+    // Git supprime aussi les fichiers ignorés, y compris ceux que le dépôt ne peut pas restaurer.
+    const status = await runGit(path, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching'])
     const files = status.split('\0').filter(Boolean).length
     if (files > 0) throw new DirtyWorktreeError(path, files)
   }

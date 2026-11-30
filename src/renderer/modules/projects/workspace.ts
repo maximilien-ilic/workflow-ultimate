@@ -13,10 +13,32 @@ export function worktreeLabel(worktree: WorktreeSummary): string {
   )
 }
 
+export function selectionLabel({ project, worktree }: WorktreeSelection): string {
+  return worktree.main ? project.name : worktreeLabel(worktree)
+}
+
 const recentKey = 'wu.workspace-recents'
 const worktreePrefix = 'worktree:'
 const projectPrefix = 'project:'
 const statusIntervalMs = 2_000
+
+export type WorkspaceChoice = { key: string; title: string; projectId: string; path: string }
+
+export function workspaceChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
+  return groups.flatMap(({ project, worktrees }) => {
+    const main = worktrees.find((worktree) => worktree.main) ?? worktrees[0]
+    if (!main) return []
+    return [
+      { key: `${projectPrefix}${project.id}`, title: project.name, projectId: project.id, path: main.path },
+      ...worktrees.map((worktree) => ({
+        key: `${worktreePrefix}${worktree.path}`,
+        title: `${project.name} · ${worktreeLabel(worktree)}`,
+        projectId: project.id,
+        path: worktree.path,
+      })),
+    ]
+  })
+}
 
 function recentWorktree(groups: ProjectGroup[], key = ''): string | undefined {
   if (key.startsWith(worktreePrefix)) return key.slice(worktreePrefix.length)
@@ -70,14 +92,14 @@ export function useWorkspace({ followSelection = false } = {}) {
     }
   }, [followSelection])
 
-  function expand(id: string, expanded: boolean) {
+  const expand = useCallback((id: string, expanded: boolean) => {
     setCollapsed((previous) => {
       const next = new Set(previous)
       if (expanded) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
   const revision = useRef(0)
   const refreshing = useRef(0)
@@ -132,7 +154,9 @@ export function useWorkspace({ followSelection = false } = {}) {
     worktrees.map((worktree) => ({ project, worktree })),
   )
   const activePath = path ?? recentWorktree(groups, recent[0])
-  const selected = targets.find(({ worktree }) => worktree.path === activePath) ?? targets[0]
+  // Le lanceur ne doit pas envoyer un prompt ailleurs si sa cible récente a disparu.
+  const defaultTarget = followSelection && recent.length > 0 ? undefined : targets[0]
+  const selected = targets.find(({ worktree }) => worktree.path === activePath) ?? defaultTarget
   const projectId = selected?.project.id
   const polling = useRef(false)
   useEffect(() => {
@@ -146,19 +170,7 @@ export function useWorkspace({ followSelection = false } = {}) {
       try {
         const worktrees = await window.wu.invoke('worktrees:snapshot', { projectId })
         if (cancelled || request !== revision.current) return
-        setGroups((previous) =>
-          previous.map((group) =>
-            group.project.id === projectId
-              ? {
-                  ...group,
-                  worktrees: worktrees.map((worktree) => ({
-                    ...worktree,
-                    branch: worktree.status ? worktree.status.branch : worktree.branch,
-                  })),
-                }
-              : group,
-          ),
-        )
+        setGroups((previous) => replaceWorktreeSnapshot(previous, projectId, worktrees))
       } catch {
         // Un échec transitoire laisse le dernier état affiché jusqu'au prochain passage.
       } finally {
@@ -173,7 +185,47 @@ export function useWorkspace({ followSelection = false } = {}) {
     }
   }, [projectId])
 
-  return { groups, selected, select, refresh, error, recent, collapsed, expand }
+  return { groups, targets, selected, select, refresh, error, recent, collapsed, expand }
+}
+
+function sameGitStatus(left: GitStatus | null, right: GitStatus | null): boolean {
+  if (left === right) return true
+  return left !== null && right !== null &&
+    left.branch === right.branch &&
+    left.shortSha === right.shortSha &&
+    left.modified === right.modified &&
+    left.staged === right.staged &&
+    left.untracked === right.untracked &&
+    left.ahead === right.ahead &&
+    left.behind === right.behind
+}
+
+function snapshotBranch(worktree: WorktreeSummary): string | null {
+  return worktree.status ? worktree.status.branch : worktree.branch
+}
+
+export function replaceWorktreeSnapshot(
+  groups: ProjectGroup[], projectId: string, worktrees: WorktreeSummary[],
+): ProjectGroup[] {
+  const index = groups.findIndex(({ project }) => project.id === projectId)
+  const group = groups[index]
+  if (!group) return groups
+
+  // L’IPC crée de nouveaux objets à chaque relevé, même quand Git n’a rien de neuf.
+  const unchanged = group.worktrees.length === worktrees.length &&
+    group.worktrees.every((previous, index) => {
+      const next = worktrees[index]!
+      return previous.path === next.path &&
+        previous.main === next.main &&
+        previous.branch === snapshotBranch(next) &&
+        sameGitStatus(previous.status, next.status)
+    })
+  if (unchanged) return groups
+
+  return groups.with(index, {
+    ...group,
+    worktrees: worktrees.map((worktree) => ({ ...worktree, branch: snapshotBranch(worktree) })),
+  })
 }
 
 export type Workspace = ReturnType<typeof useWorkspace>

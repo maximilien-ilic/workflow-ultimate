@@ -12,6 +12,7 @@ export default defineConfig({
       },
     },
   },
-  preload: {},
+  // Le preload sandboxé ne peut charger que des modules Electron et Node intégrés.
+  preload: { build: { externalizeDeps: { exclude: ['zod'] } } },
   renderer: { plugins: [react(), tailwind()] },
 })

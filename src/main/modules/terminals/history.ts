@@ -8,6 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import type { z } from 'zod'
@@ -24,16 +25,20 @@ import type { registerTerminalHandlers } from './ipc'
 const PRIVATE_FILE_MODE = 0o600
 const PRIVATE_DIRECTORY_MODE = 0o700
 const CLOSE_TIMEOUT_MS = 3_000
+const MAX_HISTORY_READ_ATTEMPTS = 3
 const LAYOUT_FILE = 'layout.json'
 
 function readSaved<T>(path: string, schema: z.ZodType<T>): T | undefined {
   try {
     return schema.parse(JSON.parse(readFileSync(path, 'utf8')))
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-      console.error(`Fichier de terminaux illisible : ${path}`)
-    return undefined
+    reportUnreadable(path, error)
   }
+}
+
+function reportUnreadable(path: string, error: unknown): void {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+    console.error(`Fichier de terminaux illisible : ${path}`)
 }
 
 function writeSaved(path: string, value: TerminalLayout | TerminalHistory) {
@@ -80,6 +85,16 @@ function readHistories(file: (id: string) => string, panes: Map<string, string>)
   return restored
 }
 
+async function readLatestHistory(path: string, fallbackDirectory: string): Promise<TerminalHistory | undefined> {
+  try {
+    const saved = terminalHistorySchema.parse(JSON.parse(await readFile(path, 'utf8')))
+    const directory = await stat(saved.cwd).catch(() => undefined)
+    return { ...saved, cwd: directory?.isDirectory() ? saved.cwd : fallbackDirectory }
+  } catch (error) {
+    reportUnreadable(path, error)
+  }
+}
+
 function removeOrphanedHistories(directory: string, panes: ReadonlyMap<string, string>): void {
   try {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -106,11 +121,32 @@ export function registerTerminalHistory(
   // Le rejeu du renderer ajoute le flux du PTY courant à cette base fixe, y compris après un split.
   const restored = readHistories(historyFile, panes)
 
-  handle('terminal:workspace', (_, { sender }) => ({
-    layout,
-    livePanes: [...panes.keys()].filter((id) => terminals.isOpen(id, sender)),
-    historyPanes: [...restored.keys()],
-  }))
+  let revision = 0
+
+  handle('terminal:workspace', async (_, { sender }) => {
+    const listLivePanes = () => [...panes.keys()].filter((id) => terminals.isOpen(id, sender))
+    for (let attempt = 0; attempt < MAX_HISTORY_READ_ATTEMPTS; attempt++) {
+      const readingRevision = revision
+      const livePanes = listLivePanes()
+      const live = new Set(livePanes)
+      const pending = [...panes].filter(([id]) => !live.has(id) && lastDirectories.has(id))
+      if (pending.length === 0) return { layout, livePanes, historyPanes: [...restored.keys()] }
+
+      const histories = await Promise.all(
+        pending.map(async ([id, cwd]) => ({ id, history: await readLatestHistory(historyFile(id), cwd) })),
+      )
+      // Un volet peut être fermé, sauvegardé ou perdre son PTY pendant la lecture.
+      if (readingRevision !== revision) continue
+      const currentLive = listLivePanes()
+      if (currentLive.length !== live.size || currentLive.some((id) => !live.has(id))) continue
+
+      // Sans PTY à rejouer, le dernier instantané durable devient la base du prochain shell.
+      for (const { id, history } of histories) if (history) restored.set(id, history)
+      return { layout, livePanes, historyPanes: [...restored.keys()] }
+    }
+    // Des changements répétés ne doivent pas bloquer la restauration du renderer.
+    return { layout, livePanes: listLivePanes(), historyPanes: [...restored.keys()] }
+  })
   handle('terminal:loadHistory', ({ id }) => restored.get(id) ?? null)
   handle('terminal:saveLayout', (next) => {
     const nextPanes = paneDirectories(next)
@@ -119,6 +155,7 @@ export function registerTerminalHistory(
     writeSaved(layoutFile, next)
     layout = next
     panes = nextPanes
+    revision++
     for (const id of removed) {
       restored.delete(id)
       lastDirectories.delete(id)
@@ -138,6 +175,7 @@ export function registerTerminalHistory(
       originalDirectory
     writeSaved(historyFile(id), { ...screen, cwd })
     lastDirectories.set(id, cwd)
+    revision++
     return null
   })
 

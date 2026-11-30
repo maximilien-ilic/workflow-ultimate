@@ -52,5 +52,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 - Banc de démarrage et chargement du terminal à la demande.
 - Journaux locaux, page Diagnostic et recette Arch pour installer l’AppImage.
 
+### Corrigé
+
+- **M1** — Création de worktrees depuis les tickets du dépôt, signalement des projets inaccessibles et rafraîchissement Git avec moins de blocages.
+- **M1** — Restauration plus fiable des terminaux, caractères Unicode préservés dans l’historique et raccourcis d’onglets et de volets personnalisables.
+- **M2** — Sessions retrouvées après redémarrage, recherche et lancement d’agents depuis la palette, notifications filtrées.
+- **M3** — Navigation au clavier pendant le chargement du diff, traitement des fichiers volumineux et suivi des PR par branche exacte.
+- **M4** — Provenance des issues préservée, file d’attente relancée quand une place se libère et focus conservé lors du déplacement des cartes.
+- **M5** — Focus rendu à la fermeture des panneaux et du sélecteur, descriptions des worktrees et états d’agents plus lisibles.
+
+### Sécurité
+
+- **M0** — Fichiers SQLite réservés à l’utilisateur. Contrôles renforcés sur les permissions du renderer, les frames et les canaux IPC.
+
 [Non publié]: https://github.com/maximilien-ilic/workflow-ultimate/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/maximilien-ilic/workflow-ultimate/releases/tag/v1.0.0

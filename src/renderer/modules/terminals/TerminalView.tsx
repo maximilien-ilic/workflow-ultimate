@@ -21,6 +21,8 @@ type Props = {
   onFocus: () => void
 }
 
+const RESIZE_RETRY_DELAY_MS = 100
+
 const ack = (id: string, chars: number) => void window.wu.invoke('terminal:ack', { id, chars })
 
 // Un split remonte xterm alors qu'un collage peut encore attendre une réponse IPC.
@@ -113,9 +115,6 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
         fit.fit()
         return false
       }
-      // Raccourcis de la zone de terminaux (onglets, splits) : laissés à la fenêtre.
-      if (ctrlShift && ['KeyD', 'KeyE', 'KeyT', 'KeyW', 'KeyA', 'KeyJ', 'KeyG'].includes(e.code)) return false
-      if (e.altKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code)) return false
       return true
     })
 
@@ -163,11 +162,34 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
     })
 
     const input = term.onData((data) => enqueueInput(id, data))
-    const resized = term.onResize(({ cols, rows }) => {
-      if (!restoring) void window.wu.invoke('terminal:resize', { id, cols, rows })
-    })
+    let requestedSize: { cols: number; rows: number } | undefined
+    let resizeRetry: ReturnType<typeof setTimeout> | undefined
+    const syncSize = (canRetry = true) => {
+      if (disposed || !ready || restoring || !el.clientWidth || !el.clientHeight) return
+      const { cols, rows } = term
+      if (requestedSize?.cols === cols && requestedSize.rows === rows) return
+      clearTimeout(resizeRetry)
+      const request = { cols, rows }
+      requestedSize = request
+      void window.wu.invoke('terminal:resize', { id, ...request }).catch((error: unknown) => {
+        if (disposed || requestedSize !== request) return
+        if (!canRetry) {
+          requestedSize = undefined
+          console.error(error)
+          return
+        }
+        // Une demande plus récente ou le démontage annule ce nouvel envoi.
+        resizeRetry = setTimeout(() => {
+          requestedSize = undefined
+          syncSize(false)
+        }, RESIZE_RETRY_DELAY_MS)
+      })
+    }
+    const resized = term.onResize(() => syncSize())
     const observer = new ResizeObserver(() => {
-      if (!restoring) fit.fit()
+      if (restoring) return
+      fit.fit()
+      syncSize() // Un volet qui redevient visible peut avoir déjà cette taille côté xterm.
     })
     observer.observe(el)
     const stopSaving = trackTerminalHistory(id, term, () => ready)
@@ -177,6 +199,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
       if (terminalStore.isNew(id)) {
         // Marqué dès l'envoi pour qu'un remontage pendant le lancement se rattache.
         terminalStore.markStarted(id)
+        requestedSize = { cols: term.cols, rows: term.rows }
         flush()
         void window.wu
           .invoke('terminal:create', {
@@ -193,6 +216,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
           if (disposed) return
           show(replay.data, replay.offset, 0) // le rejeu n'a jamais été compté comme non acquitté
           flush()
+          syncSize() // Le premier fit a eu lieu avant que le PTY soit rattaché.
         },
         (e: unknown) => {
           if (disposed) return
@@ -214,6 +238,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
 
     return () => {
       disposed = true
+      clearTimeout(resizeRetry)
       stopSaving()
       observer.disconnect()
       input.dispose()

@@ -28,7 +28,7 @@ export function CommandPalette({
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
-  const previousFocus = useRef<HTMLElement | null>(null)
+  const previousFocus = useRef<HTMLElement | null>(undefined)
   const titleId = useId()
   const listId = useId()
   const commands = useSyncExternalStore(commandRegistry.subscribe, commandRegistry.getCommands)
@@ -64,7 +64,7 @@ export function CommandPalette({
       if (!enabled || event.defaultPrevented || event.repeat || event.isComposing) return
       const binding = eventKeybinding(event)
       if (!binding || dialog.current?.open) return
-      if (!event.shiftKey && event.target instanceof Element && event.target.closest('.terminal-host')) return
+      if (event.ctrlKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.terminal-host')) return
       if (binding === paletteKeybinding) {
         event.preventDefault()
         event.stopPropagation()
@@ -72,7 +72,9 @@ export function CommandPalette({
         return
       }
 
-      const command = commands.find((entry) => commandKeybinding(entry, keybindings) === binding)
+      // Les personnalisations enregistrées restent prioritaires si une nouvelle commande reprend leur touche.
+      const command = commands.find(({ id }) => keybindings[id] === binding) ??
+        commands.find((entry) => commandKeybinding(entry, keybindings) === binding)
       if (command) {
         event.preventDefault()
         event.stopPropagation()
@@ -91,8 +93,18 @@ export function CommandPalette({
     }
   }, [selectedId])
 
+  function restoreFocus() {
+    const previous = previousFocus.current
+    if (previous === undefined) return
+    previousFocus.current = undefined
+    if (previous && previous !== document.body && previous.isConnected) previous.focus()
+    else opener.current?.focus()
+  }
+
   function run(command: Command) {
     dialog.current?.close()
+    // Un autre dialogue doit enregistrer le bon point de retour avant son ouverture.
+    restoreFocus()
     command.run()
   }
 
@@ -106,9 +118,7 @@ export function CommandPalette({
         className="command-palette"
         aria-labelledby={titleId}
         onClose={() => {
-          const previous = previousFocus.current
-          if (previous && previous !== document.body && previous.isConnected) previous.focus()
-          else opener.current?.focus()
+          if (!dialog.current?.open) restoreFocus()
         }}
       >
         <h2 id={titleId}>Palette de commandes</h2>

@@ -57,12 +57,17 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await expect(review.locator('.editor.original')).toContainText('1 + 1')
   await expect(review.locator('.editor.modified')).toContainText('40 + 2')
 
+  const modifiedEditor = review.getByRole('textbox', { name: 'Après les modifications' })
+  await modifiedEditor.focus()
   await page.keyboard.press('Alt+ArrowDown')
   await expect(files.nth(1).getByRole('button')).toHaveAttribute('aria-current', 'true')
   await expect(review.locator('.editor.modified')).toContainText('neuf')
 
   unlinkSync(join(repo, 'calc.ts'))
+  await expect(files.nth(1).getByRole('button')).toBeFocused()
   await page.keyboard.press('Alt+ArrowUp')
+  await expect(files.first().getByRole('button')).toHaveAttribute('aria-current', 'true')
+  await expect(files.first().getByRole('button')).toBeFocused()
   await expect(review.getByRole('status')).toContainText('ENOENT')
   await expect(review.locator('.editor.modified')).not.toContainText('neuf')
   writeFileSync(join(repo, 'calc.ts'), 'export const total = 40 + 2\n')
@@ -139,6 +144,53 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
     await page.locator('.terminal-host').first().click()
     await page.keyboard.press('Control+Shift+G')
     await expect(files).toHaveText('A principal.txt')
+  } finally {
+    await app.close()
+  }
+})
+
+test('annonce le chargement du diff puis du fichier sélectionné', async () => {
+  const repo = join(dir, 'chargement-diff')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    const requests = await app.evaluateHandle(({ BrowserWindow }) => {
+      const { ipc } = BrowserWindow.getAllWindows()[0]!.webContents
+      const comparison = Promise.withResolvers<void>()
+      const file = Promise.withResolvers<void>()
+      ipc.handle('review:comparison', async () => {
+        await comparison.promise
+        return {
+          base: 'main',
+          head: 'head',
+          mergeBase: 'base',
+          headFiles: [],
+          files: [{ path: 'fichier.txt', status: 'modified' }],
+        }
+      })
+      ipc.handle('review:file', async () => {
+        await file.promise
+        return { binary: false, before: 'avant', after: 'après' }
+      })
+      return { comparison: comparison.resolve, file: file.resolve }
+    })
+
+    await page.keyboard.press('Control+Shift+g')
+    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const status = review.getByRole('status')
+    await expect(status).toHaveText('Chargement des fichiers modifiés…')
+    await requests.evaluate(({ comparison }) => comparison())
+    await expect(status).toHaveText('Chargement du diff de fichier.txt…')
+    await requests.evaluate(({ file }) => file())
+    await expect(review.locator('.editor.modified')).toContainText('après')
+    await expect(status).toHaveText('')
   } finally {
     await app.close()
   }

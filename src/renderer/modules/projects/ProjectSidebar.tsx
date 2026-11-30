@@ -1,11 +1,17 @@
 import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
-import { startAgent } from '../agents/agent-store'
+import { startAgentTab } from '../agents/agent-store'
 import { terminalStore } from '../terminals/terminal-store'
-import { worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
+import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import './project-sidebar.css'
 
-type Row = { key: string; project: Project; worktree?: WorktreeSelection['worktree'] }
+type Row = {
+  key: string
+  project: Project
+  worktree?: WorktreeSelection['worktree']
+  descriptionId?: string
+}
 
 function statusText(status: WorktreeSelection['worktree']['status']): string {
   if (!status) return 'État Git indisponible'
@@ -34,11 +40,15 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     { key: project.id, project },
     ...(collapsed.has(project.id)
       ? []
-      : worktrees.map((worktree) => ({ key: worktree.path, project, worktree }))),
+      : worktrees.map((worktree) => ({
+          key: worktree.path,
+          project,
+          worktree,
+          descriptionId: `${statusId}-${encodeURIComponent(worktree.path)}`,
+        }))),
   ])
   const tabStop = rows.some(({ key }) => key === focusKey) ? focusKey : rows[0]?.key
-  const label =
-    selected && (selected.worktree.main ? selected.project.name : worktreeLabel(selected.worktree))
+  const label = selected && selectionLabel(selected)
 
   async function run(action: () => Promise<unknown>) {
     setMessages([])
@@ -117,11 +127,10 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     const projectId = selected.project.id
     void run(async () => {
       const branch = String(form.get('branch') ?? '').trim()
-      const path = await window.wu.invoke('worktrees:create', {
-        projectId,
-        branch,
-        create: form.has('create'),
-      })
+      const issueNumber = /^#([0-9]+)$/.exec(branch)?.[1]
+      const path = issueNumber
+        ? await window.wu.invoke('worktrees:createFromIssue', { projectId, issue: Number(issueNumber) })
+        : await window.wu.invoke('worktrees:create', { projectId, branch, create: form.has('create') })
       expand(projectId, true)
       select(path)
       setCreating(false)
@@ -161,13 +170,11 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     })
   }
 
-  function launch(agent: AgentSession['agent'], name: string) {
+  function launch(agent: AgentSession['agent']) {
     if (!selected || !label) return
     const cwd = selected.worktree.path
-    const title = `${name} · ${label}`
     void run(async () => {
-      const id = await startAgent(cwd, title, { agent })
-      terminalStore.openAttachedTab(cwd, title, id)
+      await startAgentTab(cwd, label, agent)
       await refresh()
     })
   }
@@ -203,7 +210,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
         </div>
       )}
       <div role="tree" aria-label="Projets et worktrees" className="project-tree" onKeyDown={navigate}>
-        {rows.map(({ key, project, worktree }, index) => (
+        {rows.map(({ key, project, worktree, descriptionId }) => (
           <button
             key={key}
             type="button"
@@ -211,7 +218,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
             data-tree-key={key}
             tabIndex={key === tabStop ? 0 : -1}
             aria-level={worktree ? 2 : 1}
-            aria-describedby={worktree ? `${statusId}-${index}` : undefined}
+            aria-describedby={descriptionId}
             aria-expanded={worktree ? undefined : !collapsed.has(project.id)}
             aria-selected={worktree ? worktree.path === selected?.worktree.path : undefined}
             title={worktree?.path ?? project.path}
@@ -221,7 +228,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
             {worktree ? (
               <>
                 <span>{worktreeLabel(worktree)}</span>{' '}
-                <small id={`${statusId}-${index}`} aria-hidden="true">{statusText(worktree.status)}</small>
+                <small id={descriptionId} aria-hidden="true">{statusText(worktree.status)}</small>
               </>
             ) : (
               <strong>
@@ -265,18 +272,18 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           <button
             type="button"
             disabled={busy}
-            aria-label={`Claude dans ${label}`}
-            onClick={() => launch('claude-code', 'Claude')}
+            aria-label={`${agentLabel['claude-code']} dans ${label}`}
+            onClick={() => launch('claude-code')}
           >
-            Claude
+            {agentLabel['claude-code']}
           </button>
           <button
             type="button"
             disabled={busy}
-            aria-label={`Codex dans ${label}`}
-            onClick={() => launch('codex', 'Codex')}
+            aria-label={`${agentLabel.codex} dans ${label}`}
+            onClick={() => launch('codex')}
           >
-            Codex
+            {agentLabel.codex}
           </button>
           <button
             type="button"
@@ -304,10 +311,10 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           {creating && (
             <form onSubmit={create}>
               <label>
-                Branche <input name="branch" required maxLength={200} />
+                Branche ou ticket GitHub <input name="branch" required maxLength={200} placeholder="feature/… ou #12" />
               </label>
               <label>
-                <input type="checkbox" name="create" defaultChecked /> Créer la branche
+                <input type="checkbox" name="create" defaultChecked /> Créer la branche (nom saisi)
               </label>
               <button type="submit" disabled={busy}>
                 Créer

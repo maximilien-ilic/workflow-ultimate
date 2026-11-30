@@ -1,0 +1,19 @@
+.agent-state-icon {
+  display: inline-block;
+}
+
+.agent-state-icon[data-state='starting'] { color: var(--fg-muted); }
+.agent-state-icon[data-state='working'] { color: var(--accent); }
+.agent-state-icon[data-state='waiting'] { color: var(--warn); }
+.agent-state-icon[data-state='done'] { color: var(--ok); }
+.agent-state-icon[data-state='error'] { color: var(--danger); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-state-icon[data-state='working'] {
+    animation: agent-state-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes agent-state-pulse {
+  50% { transform: scale(0.8); }
+}
