@@ -71,6 +71,7 @@ export function createWalkers(mascots: ReturnType<typeof createMascots>, scene: 
   return {
     update(agents: readonly CityAgent[], layout: CityLayout, still: boolean) {
       const ids = new Set(agents.map(({ session }) => session.id))
+      const buildings = [...layout.sites.values(), ...Object.values(layout.landmarks)]
       for (const [id, walker] of walkers) {
         if (ids.has(id)) continue
         walker.mascot.root.removeFromParent()
@@ -97,7 +98,7 @@ export function createWalkers(mascots: ReturnType<typeof createMascots>, scene: 
         walker.mascot.root.scale.setScalar(goal.scale)
         if (changed && still) snap(walker)
         if (changed && !still) {
-          walker.route = planRoute(walker.mascot.root.position, goal)
+          walker.route = planRoute(walker.mascot.root.position, goal, buildings)
           walker.next = 0
         }
         if (still) poseMascot(walker.mascot, walker.phase, walker.state, false, true)
