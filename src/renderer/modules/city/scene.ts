@@ -1,0 +1,228 @@
+import type { ThemeColors } from '../../../shared/theme-settings'
+import * as THREE from 'three'
+import type { CityData } from './city-data'
+import { createWalkers } from './agent-movement'
+import { buildTown } from './buildings/town'
+import { createTownKit } from './buildings/town-kit'
+import { createMascots } from './mascots/mascot'
+import { createMaterials, lacquerColor } from './materials'
+import { layoutCity } from './placement'
+import { createPortraits } from './portrait'
+import { createCityCamera } from './scene-camera'
+import { bindCityInput } from './scene-input'
+import { recolorCity } from './scene-theme'
+
+type CityPins = { agents: Map<string, HTMLElement>; places: Map<string, HTMLElement> }
+const initialLayout = layoutCity([])
+const maxFrameStep = 0.05
+
+export function createCityScene(
+  host: HTMLElement,
+  pins: CityPins,
+  onPick: (id: string) => void,
+  onContextLost: () => void,
+) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true })
+  const canvas = renderer.domElement
+  canvas.setAttribute('aria-hidden', 'true')
+  canvas.className = 'city-canvas'
+  host.prepend(canvas)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+
+  const scene = new THREE.Scene()
+  const fog = new THREE.Fog(0xffffff, 38, 90)
+  scene.fog = fog
+  // Les intensités historiques de r128 étaient multipliées par π avant l’éclairage toon.
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 0.57 * Math.PI)
+  const sun = new THREE.DirectionalLight(lacquerColor('#fff1e6'), 0.48 * Math.PI)
+  sun.position.set(14, 22, 10)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  scene.add(hemi, sun)
+
+  const materials = createMaterials()
+  const kit = createTownKit(materials)
+  const mascots = createMascots(materials)
+  const walkers = createWalkers(mascots, scene)
+  const portraits = createPortraits(mascots)
+  const view = createCityCamera()
+  const { camera } = view
+  const projection = new THREE.Vector3()
+  const ray = new THREE.Raycaster()
+  const pointer = new THREE.Vector2()
+  const media = matchMedia('(prefers-reduced-motion: reduce)')
+  let town: ReturnType<typeof buildTown> | undefined
+  let layout = initialLayout
+  let scale = 1
+  let paused = false
+  let raf = 0
+  let last: number | undefined
+  let time = 0
+  let contextLost = false
+
+  function pin(
+    element: HTMLElement | undefined,
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+  ) {
+    if (!element) return
+    projection.set(x, y, z).project(camera)
+    const visible =
+      projection.z < 1 && projection.z > -1 && Math.abs(projection.x) < 1 && Math.abs(projection.y) < 1
+    element.style.visibility = visible ? 'visible' : 'hidden'
+    if (visible) {
+      const left = ((projection.x + 1) / 2) * width
+      const top = ((1 - projection.y) / 2) * height
+      element.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`
+    }
+  }
+
+  function frame(timestamp: number) {
+    raf = 0
+    if (document.hidden || contextLost || !view.frame(host, renderer, scale)) return
+    const animate = !paused && !media.matches && (walkers.size > 0 || town?.moves())
+    if (animate) {
+      const dt = Math.min(maxFrameStep, (timestamp - (last ?? timestamp)) / 1000)
+      last = timestamp
+      time += dt
+      walkers.pose(dt, false)
+    } else last = undefined
+    town?.pose(media.matches ? 0 : time)
+    renderer.render(scene, camera)
+    const { clientWidth: width, clientHeight: height } = host
+    walkers.forEach((id, { root }) => {
+      pin(pins.agents.get(id), root.position.x, 2.5 * root.scale.y, root.position.z, width, height)
+    })
+    for (const [id, place] of Object.entries(layout.landmarks)) {
+      pin(pins.places.get(id), place.x, 0.2, place.z, width, height)
+    }
+    for (const [id, place] of layout.sites) {
+      pin(pins.places.get(id), place.x, 0.2, place.z, width, height)
+    }
+    if (animate) invalidate()
+  }
+
+  function invalidate() {
+    if (!raf && !document.hidden && !contextLost) raf = requestAnimationFrame(frame)
+  }
+
+  function stop() {
+    cancelAnimationFrame(raf)
+    raf = 0
+    last = undefined
+  }
+
+  function onVisibility() {
+    if (document.hidden) stop()
+    else invalidate()
+  }
+
+  function onMotion() {
+    if (media.matches) walkers.settle()
+    invalidate()
+  }
+
+  function onLoss(event: Event) {
+    event.preventDefault()
+    contextLost = true
+    stop()
+    onContextLost()
+  }
+
+  function pick(x: number, y: number) {
+    const bounds = canvas.getBoundingClientRect()
+    pointer.set(((x - bounds.left) / bounds.width) * 2 - 1, 1 - ((y - bounds.top) / bounds.height) * 2)
+    ray.setFromCamera(pointer, camera)
+    let closest = Infinity
+    let id: string | undefined
+    walkers.forEach((candidate, { root }) => {
+      const hit = ray.intersectObject(root)[0]
+      if (!hit || hit.distance >= closest) return
+      closest = hit.distance
+      id = candidate
+    })
+    if (id) onPick(id)
+  }
+
+  const unbind = bindCityInput(
+    canvas,
+    (dx, dy) => {
+      view.orbit(dx, dy)
+      invalidate()
+    },
+    (delta) => {
+      view.zoom(delta)
+      invalidate()
+    },
+    pick,
+  )
+  const resize = new ResizeObserver(invalidate)
+  resize.observe(host)
+  document.addEventListener('visibilitychange', onVisibility)
+  media.addEventListener('change', onMotion)
+  canvas.addEventListener('webglcontextlost', onLoss)
+
+  return {
+    update(data: CityData, mascots: CityData['agents']) {
+      if (
+        !town ||
+        layout.sites.size !== data.worktrees.length ||
+        data.worktrees.some(({ path }) => !layout.sites.has(path))
+      ) {
+        town?.dispose()
+        layout = layoutCity(data.worktrees.map(({ path }) => path))
+        town = buildTown(scene, layout, kit)
+        scale = (layout.radius + 7) / (initialLayout.radius + 7)
+        fog.near = 38 * scale
+        fog.far = 90 * scale
+        const extent = 24 * scale
+        Object.assign(sun.shadow.camera, {
+          left: -extent,
+          right: extent,
+          top: extent,
+          bottom: -extent,
+          far: 75 * scale,
+        })
+        sun.shadow.camera.updateProjectionMatrix()
+      }
+      town.update(data)
+      walkers.update(mascots, layout, paused || media.matches)
+      invalidate()
+    },
+    recolor(colors: ThemeColors) {
+      recolorCity(colors, materials, scene, fog, hemi)
+      invalidate()
+    },
+    pause(value: boolean) {
+      paused = value
+      invalidate()
+    },
+    recenter() {
+      view.reset()
+      invalidate()
+    },
+    portrait: portraits.draw,
+    dispose() {
+      stop()
+      unbind()
+      resize.disconnect()
+      canvas.removeEventListener('webglcontextlost', onLoss)
+      media.removeEventListener('change', onMotion)
+      document.removeEventListener('visibilitychange', onVisibility)
+      portraits.dispose()
+      town?.dispose()
+      mascots.dispose()
+      materials.dispose()
+      sun.shadow.dispose()
+      renderer.dispose()
+      renderer.forceContextLoss()
+      canvas.remove()
+    },
+  }
+}

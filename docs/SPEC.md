@@ -28,6 +28,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `agents` | Adaptateurs Claude Code / Codex : lancement dans un worktree, détection d'état, reprise de session | `projects`, `terminals` |
 | `review` | Diff d'un worktree, commentaires, commit, push, PR via `gh` | `projects` |
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
+| `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
@@ -83,6 +84,13 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - « Envoyer à un agent » : crée le worktree, lance Claude Code ou Codex avec le titre, la description, le lien vers la spec et le rappel d’AGENTS.md. Après un lancement réussi, la tâche est liée à la session et passe en « En cours ».
 - Une tâche liée passe « En revue » quand l’agent a terminé et qu’une PR est ouverte pour sa branche. Elle passe « Fini » à la fusion. L’application vérifie l’état de la PR toutes les 30 secondes.
 - Le tableau affiche la file d’attente et permet de la réordonner au clavier. Le réglage du nombre d’agents simultanés (3 par défaut) reporte les nouveaux envois jusqu’à ce qu’une place se libère.
+
+### city
+- La ville représente les sessions dont le terminal vit ou dont le volet est ouvert. La liste les conserve toutes et la scène affiche au plus 30 mascottes, en priorité celles qui attendent, sont en erreur ou travaillent. Chaque session garde son espèce, avec une tenue rouge pour Claude Code et bleue pour Codex.
+- Un chantier par worktree. Les agents qui travaillent ou sont en erreur se tiennent devant leur chantier, ceux en attente rejoignent la place et ceux qui ont terminé vont à l’auberge.
+- Le phare et le port représentent les PR ouvertes et fusionnées. Les autres bâtiments restent décoratifs.
+- La fiche de la mascotte et la liste accessible affichent l’état, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.
+- Le rendu 3D suit le thème à chaud, respecte le mouvement réduit et peut être mis en pause. Il est chargé à l’ouverture de la ville et libéré à sa fermeture. La liste fonctionne aussi sans WebGL.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.

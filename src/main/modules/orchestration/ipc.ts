@@ -22,6 +22,12 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
     getProject(db, projectId)
     return tasks.list(projectId)
   }
+  handle('tasks:sessionTitles', ({ sessionIds }) => {
+    const rows = db.prepare(
+      'SELECT agent_session_id AS sessionId, title FROM tasks WHERE agent_session_id IN (SELECT value FROM json_each(?)) ORDER BY id',
+    ).all(JSON.stringify(sessionIds)) as { sessionId: string; title: string }[]
+    return Object.fromEntries(rows.map(({ sessionId, title }) => [sessionId, title]))
+  })
   handle('tasks:list', ({ projectId }) => listOf(projectId))
   handle('tasks:create', ({ projectId, title, body }) => {
     getProject(db, projectId)

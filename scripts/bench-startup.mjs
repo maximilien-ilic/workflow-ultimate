@@ -25,8 +25,9 @@ try {
     })
     try {
       const page = await app.firstWindow()
-      await page.getByRole('heading', { name: 'Workflow Ultimate', exact: true }).waitFor({ state: 'visible' })
-      await page.getByText(/^v.+ · Electron .+ · Node /).waitFor({ state: 'visible' })
+      await page.getByRole('navigation', { name: 'Espaces de travail' })
+        .getByRole('button', { name: 'Thèmes', exact: true })
+        .and(page.locator(':enabled')).waitFor({ state: 'visible' })
       durations.push(Math.round(performance.now() - start))
     } finally {
       await app.close()

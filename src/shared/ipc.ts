@@ -123,6 +123,7 @@ export const ipcRequestSchemas = {
     })
     .strict(),
   'review:push': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:worktreePrState': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:pr': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comments': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:addComment': z.object({
@@ -159,6 +160,7 @@ export const ipcRequestSchemas = {
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
   'settings:setAgentConcurrency': z.strictObject({ max: agentConcurrency }),
   'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind }),
+  'tasks:sessionTitles': z.object({ sessionIds: z.array(z.uuid()).max(200) }).strict(),
   'tasks:list': z.object({ projectId: z.uuid() }).strict(),
   'tasks:create': z.object({ projectId: z.uuid(), ...taskDraft }).strict(),
   'tasks:update': z.object({ projectId: z.uuid(), id: taskId, ...taskDraft }).strict(),
@@ -181,6 +183,7 @@ export type ReviewCommentSide = z.infer<typeof reviewCommentSide>
 export type ReviewComment = {
   id: number; path: string; line: number; side: ReviewCommentSide | null; body: string; sentAt: number | null
 }
+export type WorktreePrState = 'none' | 'open' | 'merged' | 'closed' | 'unknown'
 export type PullRequestCheck = { name: string; bucket: 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel' }
 export type PullRequestContext =
   | { kind: 'unavailable'; message: string }
@@ -283,6 +286,7 @@ interface IpcResponses {
   'review:file': { binary: boolean; before: string; after: string }
   'review:commit': { sha: string }
   'review:push': { output: string }
+  'review:worktreePrState': WorktreePrState
   'review:pr': PullRequestContext
   'review:comments': ReviewComment[]
   'review:addComment': ReviewComment[]
@@ -293,6 +297,7 @@ interface IpcResponses {
   'tasks:reorderQueue': TaskQueue
   'settings:setAgentConcurrency': TaskQueue
   'tasks:dispatch': Task[]
+  'tasks:sessionTitles': Record<string, string>
   'tasks:list': Task[]
   'tasks:create': Task[]
   'tasks:update': Task[]

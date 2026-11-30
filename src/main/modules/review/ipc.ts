@@ -6,14 +6,20 @@ import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
 import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
-import { createPullRequest, readPullRequest } from './pull-request'
+import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
+import { createWorktreePrCache } from './worktree-pr-cache'
 
 // Le renderer désigne un worktree ; on vérifie qu'il appartient bien à ce projet avant toute lecture.
-async function checkedWorktree(db: DatabaseSync, projectId: string, worktreePath: string): Promise<string> {
+async function checkedWorktreeRecord(db: DatabaseSync, projectId: string, worktreePath: string) {
   const worktrees = await listWorktrees(getProject(db, projectId).path)
-  if (!worktrees.some((w) => w.path === worktreePath))
+  const worktree = worktrees.find(({ path }) => path === worktreePath)
+  if (!worktree)
     throw new Error(`${worktreePath} n'est pas un worktree de ce projet`)
-  return worktreePath
+  return worktree
+}
+
+async function checkedWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
+  return (await checkedWorktreeRecord(db, projectId, worktreePath)).path
 }
 
 export function registerReviewHandlers(
@@ -48,6 +54,11 @@ export function registerReviewHandlers(
   handle('review:push', async ({ projectId, worktreePath }) => ({
     output: await pushBranch(await checkedWorktree(db, projectId, worktreePath)),
   }))
+  const worktreePr = createWorktreePrCache(readWorktreePrState)
+  handle('review:worktreePrState', async ({ projectId, worktreePath }) => {
+    const { path, branch } = await checkedWorktreeRecord(db, projectId, worktreePath)
+    return branch ? worktreePr(path, branch) : 'none'
+  })
   handle('review:pr', async ({ projectId, worktreePath }) =>
     readPullRequest(await checkedWorktree(db, projectId, worktreePath), (branch) => !ownsLocalBranch(projectId, branch)),
   )

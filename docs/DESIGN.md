@@ -14,13 +14,14 @@
 
 ## 2. Disposition
 
-La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est redessiné lors d’un changement de dimensions ou de palette. Ses arbres se reflètent dans le lac. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
+La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches, Ville et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est redessiné lors d’un changement de dimensions ou de palette. Ses arbres se reflètent dans le lac. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
 
 - **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Chaque worktree affiche son état à droite du nom. Les actions destructives sont dans le menu « Plus d’actions ». Les terminaux remplissent la zone centrale. Les agents affichent leur état, leur nom et leur branche dans l’en-tête de leur volet. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
 - **Diff** : la liste de fichiers réserve 250 px lorsque la largeur le permet. Monaco occupe le reste. Les commentaires et le commit restent accessibles dans la même vue.
 - **Tâches** : les colonnes du tableau et la file d’attente occupent leur propre espace.
+- **Ville** : l’île, les mascottes et leur liste occupent un espace dédié (voir §8).
 - **Thèmes** : les palettes et l’éditeur sont accessibles depuis la barre du haut.
-- Échap depuis Diff, Tâches ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.
+- Échap depuis Diff, Tâches, Ville ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.
 - La tuile active reçoit un contour dégradé de l’accent au bleu. Le flou s’applique au fond des tuiles sur un calque séparé du rendu des terminaux.
 - **Vue d’ensemble** (Ctrl+Shift+A) : tous les agents ouverts avec un aperçu des cinq dernières lignes de leur terminal.
 - Le titre reste dans la fenêtre système. Les versions figurent dans le rapport du diagnostic.
@@ -105,3 +106,10 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
 - Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). La notification d'erreur qui ouvre le terminal est prévue après la v1.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.
+
+## 8. Ville des agents
+
+- Un espace « Ville » présente l’île de Lac Rouge, ses chantiers et ses mascottes. La fiche et la liste à droite donnent l’état, la tâche liée et le worktree, avec un accès au terminal de la session.
+- Les noms au-dessus des mascottes sont des boutons. Ils ouvrent la même fiche que la liste, au clic et au clavier. La liste reste disponible si WebGL est indisponible.
+- Les bâtiments, le ciel et le lac suivent le thème actif à chaud. Les vêtements identifient Claude Code en rouge et Codex en bleu. L’état combine le libellé et le symbole, avec un ✕ à la couleur d’erreur du thème.
+- Glisser fait pivoter la vue et la molette règle le zoom. Le bouton Recentrer rétablit la vue initiale. Le bouton Pause suspend l’animation et le mouvement réduit place les mascottes directement à leur destination.

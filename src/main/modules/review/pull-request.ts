@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { PullRequestContext } from '../../../shared/ipc'
+import type { PullRequestContext, WorktreePrState } from '../../../shared/ipc'
 import { githubCliEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
@@ -69,11 +69,10 @@ export async function resolveBranchPullRequestRepository(repo: string): Promise<
   if (await runGit(repo, ['remote'])) return resolveGithubRepository(repo)
 }
 
-async function pullRequestTarget(repo: string, branch: string, resolvedRepository?: string) {
+async function pushBranchTarget(repo: string, branch: string) {
   const localRef = HEAD_REF_PREFIX + branch
-  const [upstream, repository] = await Promise.all([
-    runGit(repo, ['for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', localRef]),
-    resolvedRepository ?? resolveGithubRepository(repo),
+  const upstream = await runGit(repo, [
+    'for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', localRef,
   ])
   // Git inclut aussi les références descendantes quand la branche exacte a été supprimée.
   const [, remote, configuredRef] = upstream.split('\n').find((line) => line.startsWith(localRef + '\0'))
@@ -81,9 +80,17 @@ async function pullRequestTarget(repo: string, branch: string, resolvedRepositor
   const ref = configuredRef || localRef
   if (remote === '.' || !ref.startsWith(HEAD_REF_PREFIX)) throw new Error(PUSH_REQUIRED)
   const pushUrls = await runGit(repo, ['remote', 'get-url', '--push', '--all', '--', remote || 'origin'])
-  if (pushUrls.split('\n').some((url) => githubRepository(url)?.toLowerCase() !== repository.toLowerCase()))
+  return { head: ref.slice(HEAD_REF_PREFIX.length), pushUrls: pushUrls.split('\n') }
+}
+
+async function pullRequestTarget(repo: string, branch: string, resolvedRepository?: string) {
+  const [{ head, pushUrls }, repository] = await Promise.all([
+    pushBranchTarget(repo, branch),
+    resolvedRepository ?? resolveGithubRepository(repo),
+  ])
+  if (pushUrls.some((url) => githubRepository(url)?.toLowerCase() !== repository.toLowerCase()))
     throw new Error('Le distant de push doit viser le même dépôt GitHub. La création depuis un fork est hors périmètre.')
-  return { repository, head: ref.slice(HEAD_REF_PREFIX.length) }
+  return { repository, head }
 }
 
 type PullRequestTarget = Awaited<ReturnType<typeof pullRequestTarget>>
@@ -94,7 +101,7 @@ async function listBranchPullRequests(repo: string, { repository, head }: PullRe
   return JSON.parse(result.stdout) as unknown
 }
 
-function sameRepository(pr: z.infer<typeof pullRequest>, repository: string): boolean {
+function sameRepository(pr: Pick<z.infer<typeof pullRequest>, 'headRepository'>, repository: string): boolean {
   return pr.headRepository?.nameWithOwner.toLowerCase() === repository.toLowerCase()
 }
 
@@ -113,6 +120,27 @@ export async function readBranchPullRequest(
   // Une fusion antérieure au démarrage peut concerner une ancienne utilisation de la branche.
   if (matching.some(({ state, mergedAt }) => state === 'MERGED' && mergedAt && Date.parse(mergedAt) >= startedAt))
     return 'MERGED'
+}
+
+const worktreeRequest = pullRequest.pick({ state: true, headRepository: true }).extend({
+  closedAt: z.iso.datetime().nullish(),
+})
+
+export async function readWorktreePrState(repo: string, branch: string): Promise<WorktreePrState> {
+  if (!await runGit(repo, ['remote'])) return 'none'
+  const { head, pushUrls } = await pushBranchTarget(repo, branch)
+  const repository = githubRepository(pushUrls[0] ?? '')
+  if (!repository || pushUrls.some((url) => githubRepository(url)?.toLowerCase() !== repository.toLowerCase()))
+    return 'unknown'
+  const tip = Number(await runGit(repo, ['log', '-1', '--format=%ct'])) * 1000
+  const result = await listBranchPullRequests(repo, { repository, head }, [
+    '--state=all', `--limit=${PR_HISTORY_LIMIT}`, '--json', 'state,headRepository,closedAt',
+  ])
+  const matching = worktreeRequest.array().parse(result).filter((pr) => sameRepository(pr, repository))
+  if (matching.some(({ state }) => state === 'OPEN')) return 'open'
+  // Une PR fermée avant le dernier commit peut appartenir à une utilisation précédente de la branche.
+  const ended = matching.find(({ closedAt }) => closedAt && Date.parse(closedAt) >= tip)
+  return ended?.state === 'MERGED' ? 'merged' : ended ? 'closed' : 'none'
 }
 
 async function draftFor(repo: string, branch: string, inferIssue: boolean): Promise<PullRequestContext> {
