@@ -85,6 +85,8 @@ function terminalTheme(): ITheme {
 }
 
 export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }: Props) {
+  const pane = useRef<HTMLDivElement>(null)
+  const lastFocusRequest = useRef(focusRequest)
   const container = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
@@ -284,11 +286,15 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
   }, [id])
 
   useEffect(() => {
-    if (active) termRef.current?.focus()
+    const requested = lastFocusRequest.current !== focusRequest
+    lastFocusRequest.current = focusRequest
+    if (active && (requested || !pane.current?.contains(document.activeElement))) {
+      termRef.current?.focus()
+    }
   }, [active, focusRequest])
 
   return (
-    <div className="terminal-pane" data-active={active}>
+    <div ref={pane} className="terminal-pane" data-active={active} onFocus={onFocus}>
       {header}
       {searching && (
         <input
@@ -307,7 +313,7 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
           }}
         />
       )}
-      <div ref={container} className="terminal-host" data-terminal-id={id} onFocus={onFocus} onMouseDown={onFocus} />
+      <div ref={container} className="terminal-host" data-terminal-id={id} onMouseDown={onFocus} />
     </div>
   )
 }

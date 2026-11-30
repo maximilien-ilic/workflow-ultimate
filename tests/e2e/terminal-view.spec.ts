@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { _electron, expect, test, type Page } from '@playwright/test'
 
 let dir: string
@@ -16,6 +16,59 @@ const screenOf = (page: Page, id: string) =>
     (id) => (window as unknown as { __wuTerminalText?: (id: string) => string }).__wuTerminalText?.(id) ?? '',
     id,
   )
+
+test('le raccourci ferme le volet dont un contrôle a le focus', async () => {
+  const repo = join(dir, 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: {
+      ...process.env,
+      HOME: dir,
+      SHELL: '/bin/bash',
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'question',
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('attend une réponse')
+
+    await page.keyboard.press('Control+Shift+D')
+    const panes = page.locator('.terminal-pane')
+    const shell = panes.nth(1)
+    const input = shell.getByRole('textbox', { name: 'Terminal input' })
+    await expect(input).toBeFocused()
+    const shellId = (await shell.locator('.terminal-host').getAttribute('data-terminal-id'))!
+    await page.keyboard.press('Control+Shift+F')
+    const search = shell.getByRole('textbox', { name: 'Rechercher dans le terminal' })
+    await expect(search).toBeFocused()
+
+    const agent = panes.first()
+    const close = agent.getByRole('button', { name: 'Fermer' })
+    await close.focus()
+    await expect(agent).toHaveAttribute('data-active', 'true')
+    await expect(close).toBeFocused()
+    await search.focus()
+    await expect(shell).toHaveAttribute('data-active', 'true')
+    await expect(search).toBeFocused()
+
+    await close.focus()
+    await page.keyboard.press('Control+Shift+W')
+    await expect(page.getByRole('region', { name: 'Agent Claude Code' })).toHaveCount(0)
+    await expect(panes).toHaveCount(1)
+    await expect(page.getByRole('textbox', { name: 'Terminal input' })).toBeFocused()
+    await page.keyboard.type('echo volet-$((6*7))\n')
+    await expect.poll(() => screenOf(page, shellId)).toMatch(/^volet-42$/m)
+  } finally {
+    await app.close()
+  }
+})
 
 test('restaure les volets, leur historique borné et le dossier courant après arrêt complet', async () => {
   const repo = join(dir, 'projet')
