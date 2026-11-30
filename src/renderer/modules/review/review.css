@@ -53,10 +53,13 @@
 }
 .review-tools {
   max-height: 42%;
-  overflow: auto;
   margin-block-start: var(--gap);
   margin-inline-start: calc(var(--review-files) + var(--gap));
   border-top: 1px solid var(--line);
+}
+.review-tools:not([hidden]) {
+  display: flex;
+  flex-direction: column;
 }
 
 .commit-form,
@@ -67,13 +70,17 @@
   align-items: center;
 }
 
-.commit-form { padding-block-start: 10px; }
+.commit-form {
+  flex: none;
+  padding-block-start: 10px;
+}
 .commit-form .primary-action:disabled {
   border-color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 12%, var(--panel));
   font-weight: 600;
 }
 .commit-form textarea { flex: 1 1 160px; min-height: 3em; }
+.review-comments { overflow: auto; }
 .review-comments h3 { margin: 8px 0; }
 .review-comments label { display: inline-flex; gap: 6px; align-items: center; }
 .review-comments input[type='number'] { width: 6ch; }
