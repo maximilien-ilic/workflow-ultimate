@@ -16,9 +16,14 @@ import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
 
+import { useProjectPicker } from './modules/projects/use-project-picker'
+import { AtelierEmpty } from './modules/shell/AtelierEmpty'
+import { useSettings } from './modules/shell/use-settings'
+
 const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
 
 export function App() {
+  const shellSettings = useSettings()
   const { select: selectWorktree, ...workspaceState } = useWorkspace()
   const [taskFocus, setTaskFocus] = useState<{ projectId: string; id: number } | null>(null)
   const selectAndClearTaskFocus = useCallback((path: string, key?: string) => {
@@ -47,6 +52,7 @@ export function App() {
     return () => { unsubscribe() }
   }, [showAtelier])
   const { refresh } = workspace
+  const picker = useProjectPicker(refresh)
   useEffect(() => window.wu.onTaskAgentStarted(() => void refresh()), [refresh])
   const selection = workspace.selected
   const { expand, groups, select } = workspace
@@ -89,13 +95,18 @@ export function App() {
     return [...targets, ...sessions, ...results.flat()]
   }, [expand, groups, select, selection])
   const boardProject = taskFocus?.projectId ?? selection?.project.id
+  // Le premier ajustement du PTY doit connaître la largeur du panneau restauré.
+  const terminalLayoutReady = workspace.ready && (shellSettings.ready || Boolean(shellSettings.error))
   return (
     <ShellLayout
+      settingsState={shellSettings}
       page={page}
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
-      leftPanel={<><ProjectSidebar workspace={workspace} /><AgentSidebar /></>}
+      notice={picker.source === 'atelier' && picker.messages.length > 0 &&
+        <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
+      leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
       rightPanel={page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}
@@ -107,7 +118,9 @@ export function App() {
     >
       <ProjectPicker workspace={workspace} />
       <div className="atelier-workspace" hidden={page !== 'atelier'}>
-        <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} />
+        {terminalLayoutReady && <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} emptyState={
+          <AtelierEmpty picker={picker} hasSelection={Boolean(selection)} keybindings={shellSettings.settings.keybindings} />
+        } />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}

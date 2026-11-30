@@ -8,7 +8,7 @@ import { commandRegistry, registerCommand, type Command } from '../palette/comma
 import { Diagnostics } from './Diagnostics'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
-import { useSettings } from './use-settings'
+import type { useSettings } from './use-settings'
 import { LacRougeLandscape } from './LacRougeLandscape'
 import './layout.css'
 
@@ -137,23 +137,27 @@ function Panel({
 }
 
 export function ShellLayout({
+  settingsState,
   children,
   leftPanel,
   rightPanel,
   page,
+  notice,
   selection,
   showAtelier,
   discoverCommands,
 }: {
+  settingsState: ReturnType<typeof useSettings>
   children: ReactNode
   leftPanel?: ReactNode
   rightPanel?: ReactNode
   page: WorkspacePage
+  notice?: ReactNode
   selection?: WorktreeSelection
   showAtelier: () => void
   discoverCommands?: () => Promise<readonly Command[]>
 }) {
-  const { settings, ready, error, update } = useSettings()
+  const { settings, ready, error, update } = settingsState
   const atelierButton = useRef<HTMLButtonElement>(null)
   const previousPage = useRef(page)
   const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })
@@ -218,6 +222,7 @@ export function ShellLayout({
   }, [page, showAtelier])
 
   const { layout } = settings
+  const rightAvailable = Boolean(rightPanel) && page === 'atelier'
   const panel = (side: Side, contents: ReactNode) => (
     <Panel
       side={side}
@@ -279,7 +284,9 @@ export function ShellLayout({
           return (
             <button key={side} type="button" ref={(button) => { panelButtons.current[side] = button }}
               aria-label={panelNames[side]} title={panelNames[side]}
-              disabled={!ready} aria-pressed={layout[side].visible} onClick={() => toggle(side)}>
+              disabled={!ready || (side === 'right' && !rightAvailable)}
+              aria-pressed={layout[side].visible && (side === 'left' || rightAvailable)}
+              onClick={() => toggle(side)}>
               <Icon aria-hidden="true" size={18} />
             </button>
           )
@@ -289,9 +296,10 @@ export function ShellLayout({
         {layout.left.visible && panel('left', leftPanel)}
         <div className="shell-center">
           {error && <p role="alert" className="shell-error">{error}</p>}
+          {notice}
           {children}
         </div>
-        {layout.right.visible && panel('right', rightPanel)}
+        {layout.right.visible && rightPanel && panel('right', rightPanel)}
       </main>
       <Diagnostics />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}

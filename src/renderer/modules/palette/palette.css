@@ -1,29 +1,38 @@
-.command-palette {
-  width: min(32rem, calc(100vw - 4rem));
-  border: 1px solid var(--line);
+.palette-search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  color: var(--muted);
 }
 
-.command-palette::backdrop {
-  background: var(--backdrop);
+.palette-search svg {
+  position: absolute;
+  inset-inline-start: 10px;
+  pointer-events: none;
 }
 
-.command-palette input[role='combobox'] {
+.palette-search input {
   box-sizing: border-box;
   width: 100%;
+  padding: 8px 10px 8px 34px;
+  color: var(--fg);
 }
 
 .command-palette ul {
   list-style: none;
   padding: 0;
-  max-height: 15rem;
+  margin-block: 8px;
+  max-height: min(22rem, 46dvh);
   overflow: auto;
 }
 
 .command-palette li {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.35rem;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
   cursor: pointer;
 }
 

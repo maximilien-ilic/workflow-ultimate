@@ -65,8 +65,11 @@
 .project-actions input[name='branch'] { min-width: 0; }
 
 .project-menu {
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block, flip-inline;
+  position-area: inline-end span-block-end;
+  position-try-fallbacks: flip-block;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  overflow: auto;
   margin: 4px;
   padding: 4px;
   border: 1px solid var(--line);
@@ -85,3 +88,8 @@
   text-align: left;
 }
 .project-menu button:hover { background: var(--raised); }
+
+.project-menu .project-menu-danger {
+  color: var(--error);
+  border-block-end-color: var(--line);
+}

@@ -2,6 +2,7 @@ import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
 import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, type Command } from './commands'
+import { Shortcut } from './Shortcut'
 import './palette.css'
 
 function eventKeybinding(event: KeyboardEvent): string | null {
@@ -40,7 +41,8 @@ export function CommandPalette({
   const [editing, setEditing] = useState<Command | null>(null)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
-  const matches = findCommands(query.trim() ? [...commands, ...discovered] : commands, query)
+  const candidates = query.trim() ? [...commands, ...discovered] : commands.filter(({ searchOnly }) => !searchOnly)
+  const matches = findCommands(candidates, query)
   const selected = matches[Math.min(active, matches.length - 1)]
   const selectedId = selected && `${listId}-${selected.id}`
 
@@ -124,34 +126,38 @@ export function CommandPalette({
         }}
       >
         <h2 id={titleId}>Palette de commandes</h2>
-        <input
-          ref={search}
-          type="text"
-          role="combobox"
-          aria-label="Rechercher une commande"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-controls={listId}
-          aria-activedescendant={selectedId}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setActive(0)
-          }}
-          onKeyDown={(event) => {
-            if (!selected || event.nativeEvent.isComposing) return
-            const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-            if (delta) {
-              event.preventDefault()
-              setActive(
-                (index) => (Math.min(index, matches.length - 1) + delta + matches.length) % matches.length,
-              )
-            } else if (event.key === 'Enter') {
-              event.preventDefault()
-              run(selected)
-            }
-          }}
-        />
+        <div className="palette-search">
+          <Search aria-hidden="true" size={16} />
+          <input
+            ref={search}
+            type="text"
+            role="combobox"
+            aria-label="Rechercher une commande"
+            placeholder="Rechercher une commande…"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={selectedId}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActive(0)
+            }}
+            onKeyDown={(event) => {
+              if (!selected || event.nativeEvent.isComposing) return
+              const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+              if (delta) {
+                event.preventDefault()
+                setActive(
+                  (index) => (Math.min(index, matches.length - 1) + delta + matches.length) % matches.length,
+                )
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                run(selected)
+              }
+            }}
+          />
+        </div>
         <ul id={listId} role="listbox" aria-label="Commandes">
           {matches.map((command) => (
             <li
@@ -163,7 +169,7 @@ export function CommandPalette({
               onClick={() => run(command)}
             >
               {command.title}
-              <kbd>{commandKeybinding(command, keybindings)}</kbd>
+              <Shortcut binding={commandKeybinding(command, keybindings)} />
             </li>
           ))}
         </ul>

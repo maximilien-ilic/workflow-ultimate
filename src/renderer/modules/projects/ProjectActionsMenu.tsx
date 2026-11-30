@@ -28,7 +28,7 @@ export function ProjectActionsMenu({ name, busy, onRemove, onDeleteWorktree }: {
         <Ellipsis size={16} aria-hidden="true" />
       </button>
       <div className="project-menu" popover="auto" ref={menu} id={id}>
-        {onDeleteWorktree && <button type="button" onClick={() => choose(onDeleteWorktree)}>
+        {onDeleteWorktree && <button type="button" className="project-menu-danger" onClick={() => choose(onDeleteWorktree)}>
           <Trash2 size={14} aria-hidden="true" /> Supprimer le worktree
         </button>}
         <button type="button" onClick={() => choose(onRemove)}>

@@ -4,6 +4,7 @@ export type Command = {
   id: string
   title: string
   keybinding?: string
+  searchOnly?: boolean
   run: () => void
 }
 

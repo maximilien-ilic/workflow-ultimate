@@ -55,7 +55,7 @@ export function Diagnostics() {
   }
 
   return (
-    <dialog ref={dialog} aria-labelledby={title} style={{ maxWidth: 'min(42rem, 90vw)' }}>
+    <dialog ref={dialog} aria-labelledby={title}>
       <h2 id={title}>Diagnostic</h2>
       {report && (
         <pre aria-label="Rapport de diagnostic" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>

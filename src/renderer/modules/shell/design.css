@@ -29,7 +29,6 @@
   --space: 4px;
   --gap: 10px;
   --tile-outline: linear-gradient(120deg, var(--accent), var(--blue));
-  --backdrop: color-mix(in srgb, var(--lake-deep) 38%, transparent);
   background-color: var(--bg);
   color: var(--fg);
   accent-color: var(--accent);
@@ -44,11 +43,21 @@ body {
 }
 
 dialog {
+  box-sizing: border-box;
+  inset-block: clamp(12px, 9dvh, 72px) auto;
+  width: min(38rem, calc(100% - 24px));
+  max-height: calc(100dvh - clamp(12px, 9dvh, 72px) - 12px);
+  margin: 0 auto;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background-color: var(--bg-raised);
+  background-color: var(--panel);
   color: var(--fg);
+  box-shadow: 0 12px 40px rgb(12 16 22 / 20%);
+  overflow-wrap: anywhere;
 }
+
+dialog > h2:first-child { margin-block: 0 12px; }
 
 :where(button, input, select, textarea) {
   font: inherit;
@@ -79,7 +88,23 @@ dialog {
 
 :where(a) { color: var(--blue); }
 ::placeholder { color: var(--muted); opacity: 1; }
-:where(dialog)::backdrop { background: var(--backdrop); }
+dialog::backdrop {
+  background: rgb(24 29 37 / 24%);
+  backdrop-filter: blur(3px);
+}
+
+.shortcut {
+  font: inherit;
+  white-space: nowrap;
+}
+
+.shortcut span {
+  display: inline-block;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+}
 
 [role='alert'] { color: var(--danger); }
 [role='alert']::before { content: '✕ ' / ''; }

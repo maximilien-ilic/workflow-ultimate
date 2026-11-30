@@ -6,6 +6,7 @@ import { startAgentTab } from '../agents/agent-store'
 import { terminalStore } from '../terminals/terminal-store'
 import { ProjectActionsMenu } from './ProjectActionsMenu'
 import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
+import type { useProjectPicker } from './use-project-picker'
 import './project-sidebar.css'
 
 type Row = {
@@ -26,7 +27,10 @@ function statusText(status: WorktreeSelection['worktree']['status']): string {
   return `${counts.join(', ') || 'Propre'}${upstream}`
 }
 
-export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
+export function ProjectSidebar({ workspace, picker }: {
+  workspace: Workspace
+  picker: ReturnType<typeof useProjectPicker>
+}) {
   const statusId = useId()
   const { groups, selected, select, refresh, error, collapsed, expand } = workspace
   const [focusKey, setFocusKey] = useState<string>()
@@ -51,6 +55,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
   ])
   const tabStop = rows.some(({ key }) => key === focusKey) ? focusKey : rows[0]?.key
   const label = selected && selectionLabel(selected)
+  const pickerMessages = picker.source === 'sidebar' ? picker.messages : []
 
   async function run(action: () => Promise<unknown>) {
     setMessages([])
@@ -201,16 +206,12 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
     <section aria-label="Projets" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
       <header className="project-toolbar">
         <h2>Projets</h2>
-        <button type="button" className="project-icon" disabled={busy} aria-label="Ajouter un dépôt…"
-          title="Ajouter un dépôt…" onClick={() =>
-            void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'repo' })))
-          }>
+        <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Ajouter un dépôt…"
+          title="Ajouter un dépôt…" onClick={() => void picker.pick('repo', 'sidebar')}>
           <FolderPlus size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="project-icon" disabled={busy} aria-label="Scanner un dossier…"
-          title="Scanner un dossier…" onClick={() =>
-            void run(async () => report(await window.wu.invoke('projects:pick', { mode: 'scan' })))
-          }>
+        <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Scanner un dossier…"
+          title="Scanner un dossier…" onClick={() => void picker.pick('scan', 'sidebar')}>
           <FolderOpen size={16} aria-hidden="true" />
         </button>
         {selected && <button type="button" className="project-icon" disabled={busy}
@@ -219,11 +220,11 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           <GitBranchPlus size={16} aria-hidden="true" />
         </button>}
       </header>
-      {(error || messages.length > 0) && (
+      {(error || messages.length > 0 || pickerMessages.length > 0) && (
         <div role="alert">
           {error}
-          {messages.map((message) => (
-            <div key={message}>{message}</div>
+          {[...messages, ...pickerMessages].map((message, index) => (
+            <div key={index}>{message}</div>
           ))}
         </div>
       )}

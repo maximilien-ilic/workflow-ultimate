@@ -1,6 +1,16 @@
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect, test, type Page } from '@playwright/test'
+
+async function selectProject(page: Page) {
+  const path = test.info().outputPath('projet')
+  await mkdir(path, { recursive: true })
+  execFileSync('git', ['init', '-qb', 'main', path])
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
+  await page.reload()
+  await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+}
 
 test('restores resized and hidden panels after restarting Electron', async () => {
   const configHome = test.info().outputPath('config')
@@ -16,6 +26,13 @@ test('restores resized and hidden panels after restarting Electron', async () =>
     const left = page.getByRole('complementary', { name: 'Barre latérale' })
     const right = page.getByRole('complementary', { name: 'Contexte' })
     await expect(left).toBeVisible()
+    await expect(right).toBeHidden()
+    const empty = page.getByRole('region', { name: 'Aucun terminal ouvert.' })
+    await expect(empty.getByRole('button', { name: 'Ajouter un dépôt…' })).toBeEnabled()
+    await expect(empty.getByRole('button', { name: 'Scanner un dossier…' })).toBeEnabled()
+    await expect(empty.getByRole('button', { name: 'Nouveau terminal' })).toBeDisabled()
+    await selectProject(page)
+    await expect(empty.getByRole('button', { name: 'Nouveau terminal' })).toBeEnabled()
     await expect(right).toBeVisible()
 
     const handle = page.getByRole('separator', { name: 'Barre latérale' })
@@ -79,6 +96,7 @@ test('masquer un panneau au clavier transfère le focus à son bouton', async ()
   })
   try {
     const page = await app.firstWindow()
+    await selectProject(page)
     for (const { name, shortcut } of [
       { name: 'Barre latérale', shortcut: 'Control+Shift+b' },
       { name: 'Contexte', shortcut: 'Control+Alt+Shift+b' },
