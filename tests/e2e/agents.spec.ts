@@ -221,3 +221,63 @@ test('le volet Codex restauré après un redémarrage reprend le même thread', 
     await restarted.close()
   }
 })
+
+test('deux onglets agents restent compacts et une liste longue défile à la molette et au clavier', async () => {
+  const repo = join(dir, 'projet')
+  const linked = join(dir, 'chantier')
+  const branch = 'fix/branche-avec-un-nom-volontairement-long'
+  execFileSync('git', ['init', '-qb', 'main', repo])
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'base')
+  git('worktree', 'add', '-qb', branch, linked)
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'question',
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 860))
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('treeitem', { name: branch, exact: true }).click()
+    const launch = page.getByRole('button', { name: `Claude Code dans ${branch}`, exact: true })
+    const tablist = page.getByRole('tablist', { name: 'Onglets de terminaux' })
+    const tabs = tablist.getByRole('tab')
+    const isOverflowing = () => tablist.evaluate((list) => list.scrollWidth > list.clientWidth)
+    for (let count = 1; count <= 2; count++) {
+      await launch.click()
+      await expect(tabs).toHaveCount(count)
+    }
+    await expect(tabs.last()).toContainText('attend une réponse')
+    expect(await isOverflowing()).toBe(false)
+    await expect(tablist).toHaveCSS('scrollbar-width', 'thin')
+
+    for (let count = 3; count <= 5; count++) {
+      await launch.click()
+      await expect(tabs).toHaveCount(count)
+    }
+    expect(await isOverflowing()).toBe(true)
+    const scrollLeft = () => tablist.evaluate((list) => list.scrollLeft)
+    await expect.poll(scrollLeft).toBeGreaterThan(0)
+    const right = await scrollLeft()
+    await tablist.hover()
+    await page.mouse.wheel(0, -400)
+    await expect.poll(scrollLeft).toBeLessThan(right)
+
+    await tabs.first().focus()
+    await tabs.first().press('End')
+    await expect(tabs.last()).toBeFocused()
+    await tabs.last().press('Enter')
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.last()).toBeInViewport()
+    await expect.poll(scrollLeft).toBeGreaterThan(0)
+  } finally {
+    await app.close()
+  }
+})

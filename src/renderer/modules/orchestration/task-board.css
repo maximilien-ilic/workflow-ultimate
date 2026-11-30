@@ -42,6 +42,13 @@
   align-items: center;
 }
 
+[data-task-move] {
+  min-inline-size: 32px;
+  min-block-size: 28px;
+  font-size: 18px;
+  line-height: 1;
+}
+
 .task-edit-form :is(input, textarea) { width: 100%; }
 .task-dispatch-form { flex-basis: 100%; }
 .task-dispatch-form label { display: grid; gap: 4px; }

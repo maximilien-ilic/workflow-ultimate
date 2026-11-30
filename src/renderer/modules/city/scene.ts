@@ -6,7 +6,8 @@ import { buildTown } from './buildings/town'
 import { createTownKit } from './buildings/town-kit'
 import { createMascots } from './mascots/mascot'
 import { createMaterials, lacquerColor } from './materials'
-import { layoutCity } from './placement'
+import { citySceneScale, layoutCity } from './placement'
+import { placeAgentPins } from './pin-layout'
 import { createPortraits } from './portrait'
 import { createCityCamera } from './scene-camera'
 import { bindCityInput } from './scene-input'
@@ -63,24 +64,36 @@ export function createCityScene(
   let time = 0
   let contextLost = false
 
-  function pin(
-    element: HTMLElement | undefined,
-    x: number,
-    y: number,
-    z: number,
-    width: number,
-    height: number,
-  ) {
-    if (!element) return
+  function projectPin(x: number, y: number, z: number, width: number, height: number) {
     projection.set(x, y, z).project(camera)
-    const visible =
-      projection.z < 1 && projection.z > -1 && Math.abs(projection.x) < 1 && Math.abs(projection.y) < 1
-    element.style.visibility = visible ? 'visible' : 'hidden'
-    if (visible) {
-      const left = ((projection.x + 1) / 2) * width
-      const top = ((1 - projection.y) / 2) * height
-      element.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`
+    if (Math.abs(projection.z) >= 1 || Math.abs(projection.x) >= 1 || Math.abs(projection.y) >= 1) return
+    return { x: ((projection.x + 1) / 2) * width, y: ((1 - projection.y) / 2) * height }
+  }
+
+  function pinPlace(element: HTMLElement | undefined, x: number, z: number, width: number, height: number) {
+    if (!element) return
+    const point = projectPin(x, 0.2, z, width, height)
+    element.style.visibility = point ? 'visible' : 'hidden'
+    if (point) element.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`
+  }
+
+  function pinAgents(width: number, height: number) {
+    const candidates: { element: HTMLElement; x: number; y: number; width: number; height: number }[] = []
+    const hidden: HTMLElement[] = []
+    walkers.forEach((id, { root }) => {
+      const element = pins.agents.get(id)
+      if (!element) return
+      const point = projectPin(root.position.x, 2.5 * root.scale.y, root.position.z, width, height)
+      if (point) candidates.push({ element, ...point, width: element.offsetWidth, height: element.offsetHeight })
+      else hidden.push(element)
+    })
+    const layout = placeAgentPins(candidates, width, height)
+    for (const [index, { element }] of candidates.entries()) {
+      const box = layout[index]
+      element.style.visibility = box ? 'visible' : 'hidden'
+      if (box) element.style.transform = `translate(${box.left}px, ${box.top}px)`
     }
+    for (const element of hidden) element.style.visibility = 'hidden'
   }
 
   function frame(timestamp: number) {
@@ -96,14 +109,12 @@ export function createCityScene(
     town?.pose(media.matches ? 0 : time)
     renderer.render(scene, camera)
     const { clientWidth: width, clientHeight: height } = host
-    walkers.forEach((id, { root }) => {
-      pin(pins.agents.get(id), root.position.x, 2.5 * root.scale.y, root.position.z, width, height)
-    })
+    pinAgents(width, height)
     for (const [id, place] of Object.entries(layout.landmarks)) {
-      pin(pins.places.get(id), place.x, 0.2, place.z, width, height)
+      pinPlace(pins.places.get(id), place.x, place.z, width, height)
     }
     for (const [id, place] of layout.sites) {
-      pin(pins.places.get(id), place.x, 0.2, place.z, width, height)
+      pinPlace(pins.places.get(id), place.x, place.z, width, height)
     }
     if (animate) invalidate()
   }
@@ -178,7 +189,7 @@ export function createCityScene(
         town?.dispose()
         layout = layoutCity(data.worktrees.map(({ path }) => path))
         town = buildTown(scene, layout, kit)
-        scale = (layout.radius + 7) / (initialLayout.radius + 7)
+        scale = citySceneScale(layout.radius)
         fog.near = 38 * scale
         fog.far = 90 * scale
         const extent = 24 * scale

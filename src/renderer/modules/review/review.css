@@ -68,6 +68,11 @@
 }
 
 .commit-form { padding-block-start: 10px; }
+.commit-form .primary-action:disabled {
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  font-weight: 600;
+}
 .commit-form textarea { flex: 1 1 160px; min-height: 3em; }
 .review-comments h3 { margin: 8px 0; }
 .review-comments label { display: inline-flex; gap: 6px; align-items: center; }

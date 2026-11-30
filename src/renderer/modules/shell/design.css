@@ -36,6 +36,8 @@
   scrollbar-color: var(--muted) var(--panel);
 }
 
+:where(*) { scrollbar-width: thin; }
+
 body {
   margin: 0;
   font: 13px Outfit, 'Noto Sans', system-ui, sans-serif;
