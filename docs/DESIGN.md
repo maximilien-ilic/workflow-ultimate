@@ -51,7 +51,7 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 | Diff | `add`, `del` | `#d9f1e6`, `#fbdbe2` |
 | Paysage | `sky-top`, `sky-low`, `ridge`, `salt`, `lake`, `lake-deep`, `tree` | `#3f9fc4`, `#d3eef6`, `#8fb9cf`, `#f3eeee`, `#e43255`, `#b3142f`, `#9d1f38` |
 
-Le terminal reprend les couleurs de texte, de fond et d’état pour sa palette ANSI. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par le violet, ✕ et un libellé.
+Le terminal reprend le texte, le fond et la sélection du thème. Il dérive ses 16 couleurs ANSI à partir de teintes distinctes et des tokens du thème, avec un contraste d’au moins 4,5:1 sur le fond par défaut. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par le violet, ✕ et un libellé.
 
 Le thème actif et les thèmes personnels sont enregistrés dans les réglages de l’application. Le choix d’un ancien profil est migré au premier lancement. À la lecture des réglages, les tokens absents prennent les valeurs du mode correspondant et les thèmes irrécupérables sont écartés individuellement. L’éditeur exporte un objet JSON avec `name`, `scheme` (`light` ou `dark`) et `colors`. Les couleurs sont au format `#RRGGBB`. Les thèmes fournis peuvent servir de base à un thème personnel. L’éditeur signale les combinaisons de texte sous 4,5:1. « Suivre le thème KDE » applique les couleurs KDE lisibles et conserve la palette de l’application comme repli.
 

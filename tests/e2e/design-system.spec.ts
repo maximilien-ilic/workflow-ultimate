@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { builtInThemes, defaultThemeId } from '../../src/shared/theme-settings'
+import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
+import { contrast } from '../../src/renderer/modules/shell/theme'
 import { _electron, expect, test } from '@playwright/test'
 
 test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async () => {
@@ -160,6 +162,65 @@ test('un changement de disposition préserve les thèmes récupérés sur disque
     const saved = JSON.parse(await readFile(file, 'utf8'))
     expect(saved.layout.right.visible).toBe(false)
     expect(saved.theme).toEqual({ active: defaultThemeId, custom: [clair, sombre] })
+  } finally {
+    await app.close()
+  }
+})
+
+
+test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', async () => {
+  const info = test.info()
+  const repo = info.outputPath('projet')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
+    env: { ...process.env, XDG_DATA_HOME: info.outputPath('data'), XDG_CONFIG_HOME: info.outputPath('config') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.evaluate(() => {
+      // Le rendu DOM expose les couleurs effectivement appliquées aux cellules SGR.
+      const getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+        return type.startsWith('webgl') ? null : Reflect.apply(getContext, this, [type, ...args])
+      } as typeof getContext
+    })
+    await page.getByRole('button', { name: 'Terminal dans projet' }).click()
+    const terminal = page.locator('.terminal-host')
+    await expect(terminal.locator('.xterm-rows')).toHaveCount(1)
+    const id = (await terminal.getAttribute('data-terminal-id'))!
+    const sgr = Array.from({ length: 16 }, (_, index) => {
+      const code = index < 8 ? 30 + index : 90 + index - 8
+      return String.raw`\033[${code}mX${index}\033[0m ${index === 7 ? '\\n' : ''}`
+    }).join('')
+    await page.evaluate(({ id, sgr }) => window.wu.invoke('terminal:write', {
+      id, data: "printf '\\n" + sgr + "\\n'\n",
+    }), { id, sgr })
+
+    const atelier = page.getByRole('button', { name: 'Atelier', exact: true })
+    let previous: string[] = []
+    for (const theme of builtInThemes) {
+      await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+      await page.getByRole('button', { name: theme.name, exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id)
+      await atelier.click()
+      await expect(terminal).toHaveAttribute('data-terminal-id', id)
+      await expect(terminal.locator('.xterm-screen')).toBeVisible()
+      const cells = terminal.locator('.xterm-rows span').filter({ hasText: /^X\d+$/ })
+      await expect(cells).toHaveCount(16)
+      const palette = await cells.evaluateAll((elements) => elements.map((cell) => {
+        const channels = getComputedStyle(cell).color.match(/\d+/g)!
+        return '#' + channels.map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')
+      }))
+      expect(new Set(palette).size, theme.name).toBe(16)
+      expect(palette).not.toEqual(previous)
+      previous = palette
+      for (const color of palette) {
+        expect(contrast(color, theme.colors.panel)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_CONTRAST)
+      }
+    }
   } finally {
     await app.close()
   }
