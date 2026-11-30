@@ -5,6 +5,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 
 ## [Non publié]
 
+### Modifié
+
+- Le terminal désactive les images Sixel et iTerm, dont les décodeurs WebAssembly sont bloqués par la CSP du renderer.
 ## [1.0.0]
 
 <!-- Ajouter la date au format AAAA-MM-JJ lors de la publication. -->

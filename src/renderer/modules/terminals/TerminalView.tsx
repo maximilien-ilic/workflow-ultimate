@@ -101,7 +101,7 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
       theme: terminalTheme(),
       minimumContrastRatio: WCAG_AA_NORMAL_TEXT_CONTRAST,
       scrollback: HISTORY_LINES,
-      allowProposedApi: true, // requis par l'addon image (sixel)
+      allowProposedApi: true, // requis par l'addon image
       linkHandler: { activate: openOnCtrlClick }, // liens OSC 8 émis par les programmes
     })
     const unsubscribeTheme = subscribeTheme(() => { term.options.theme = terminalTheme() })
@@ -112,7 +112,8 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
     searchRef.current = search
     term.loadAddon(fit)
     term.loadAddon(search)
-    term.loadAddon(new ImageAddon())
+    // Les décodeurs Sixel et iTerm compilent du WebAssembly, bloqué par la CSP du renderer.
+    term.loadAddon(new ImageAddon({ sixelSupport: false, iipSupport: false }))
     term.loadAddon(new WebLinksAddon(openOnCtrlClick)) // URL repérées dans le texte
     term.open(el)
     try {
