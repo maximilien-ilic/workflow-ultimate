@@ -17,6 +17,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 - Stockage local SQLite avec migrations.
 - Vérifications automatiques et tests Electron en CI.
 - Distribution Linux en AppImage et en paquet pacman, avec entrée de bureau.
+- Licence MIT fournie dans l’AppImage et le paquet pacman natif, et installée par le PKGBUILD Arch.
 
 #### M1 — Projets et terminaux
 
@@ -54,16 +55,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 
 ### Corrigé
 
+- **M0** — Le paquet pacman natif déclare sa dépendance à Git.
 - **M1** — Création de worktrees depuis les tickets du dépôt, signalement des projets inaccessibles et rafraîchissement Git avec moins de blocages.
 - **M1** — Restauration plus fiable des terminaux, caractères Unicode préservés dans l’historique et raccourcis d’onglets et de volets personnalisables.
+- **M1** — « Nouveau terminal » et Ctrl+Maj+T ouvrent le premier onglet dans le worktree sélectionné, ou reprennent le dossier de l’onglet actif. Ctrl+Maj+V colle une seule fois.
 - **M2** — Sessions retrouvées après redémarrage, recherche et lancement d’agents depuis la palette, notifications filtrées.
+- **M2** — Libellés d’état visibles dans les onglets et glyphes plus lisibles dans la vue d’ensemble. Le point « travaille » pulse deux fois et respecte le réglage de mouvement réduit.
 - **M3** — Navigation au clavier pendant le chargement du diff, traitement des fichiers volumineux et suivi des PR par branche exacte.
+- **M3** — Les brouillons de PR longs conservent la ligne `Closes #n`. Le diff suit à chaud le thème clair ou sombre et les couleurs KDE.
 - **M4** — Provenance des issues préservée, file d’attente relancée quand une place se libère et focus conservé lors du déplacement des cartes.
 - **M5** — Focus rendu à la fermeture des panneaux et du sélecteur, descriptions des worktrees et états d’agents plus lisibles.
 
 ### Sécurité
 
 - **M0** — Fichiers SQLite réservés à l’utilisateur. Contrôles renforcés sur les permissions du renderer, les frames et les canaux IPC.
+- **M0** — Les paquets Linux refusent de démarrer quand le sandbox Chromium est désactivé et en indiquent la cause.
 
 [Non publié]: https://github.com/maximilien-ilic/workflow-ultimate/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/maximilien-ilic/workflow-ultimate/releases/tag/v1.0.0
