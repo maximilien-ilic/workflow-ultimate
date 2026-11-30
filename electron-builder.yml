@@ -11,6 +11,8 @@ files:
 extraResources:
   - from: resources/wu-notify
     to: wu-notify
+  - from: LICENSE
+    to: LICENSE
 linux:
   target:
     - AppImage
@@ -32,6 +34,7 @@ pacman:
   synopsis: Workflow Ultimate pour KDE Plasma
   depends:
     - alsa-lib
+    - git
     - gtk3
     - mesa
     - nss

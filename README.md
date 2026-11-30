@@ -35,7 +35,7 @@ npm run build
 
 Lancez les tests Electron sans privilèges root. Sous une session graphique, lancez `npm run test:e2e`. En CI, le dépôt utilise Xvfb. Si votre installation d’Xvfb démarre en 640 × 480, lancez `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e` pour que les tests de découpage disposent d’assez de place. Les parcours agents utilisent un faux agent local.
 
-`npm run dist` produit l’AppImage et le paquet pacman dans `dist/`. `npm run bench:startup` mesure cinq démarrages dans des profils isolés.
+`npm run dist` produit l’AppImage et le paquet pacman dans `dist/`. Avec `bsdtar` disponible, `bash scripts/verify-packages.sh` vérifie la licence MIT dans les deux artefacts et la dépendance à Git dans le paquet pacman. `npm run bench:startup` mesure cinq démarrages dans des profils isolés.
 
 ## Documents de référence
 
