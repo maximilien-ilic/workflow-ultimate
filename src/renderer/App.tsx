@@ -80,7 +80,7 @@ export function App() {
         ) : (
           <p>{info ? `v${info.version} · Electron ${info.electron} · Node ${info.node}` : 'Chargement…'}</p>
         )}
-        <TerminalArea />
+        <TerminalArea selection={selection} />
         <AgentLaunchCommands selection={selection} refresh={refresh} />
         <AgentOverview />
         <TaskBoard key={boardProject} projectId={boardProject} focusRequest={taskFocus} onClose={() => setTaskFocus(null)} />
