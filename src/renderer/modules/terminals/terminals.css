@@ -23,7 +23,7 @@
 .agent-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
 .agent-actions button { padding: 2px 6px; }
 .agent-header [role='alert'] { flex-basis: 100%; }
-.agent-header[data-state='waiting'] .agent-state { font-weight: 600; }
+.agent-duration { color: var(--muted); white-space: nowrap; }
 .terminal-area > [role='tablist'] {
   display: flex;
   flex: none;

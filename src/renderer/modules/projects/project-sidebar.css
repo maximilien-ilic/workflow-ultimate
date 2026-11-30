@@ -7,6 +7,7 @@
 }
 
 .project-toolbar { margin-block-end: 6px; }
+.project-drop-hint { color: var(--muted); }
 .project-toolbar h2 { flex: 1; margin: 0; }
 
 .project-icon {

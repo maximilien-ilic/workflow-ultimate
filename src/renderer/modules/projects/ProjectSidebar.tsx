@@ -256,7 +256,12 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
           </button>
         ))}
       </div>
-      {!rows.length && <p>Aucun projet.</p>}
+      {!rows.length && (
+        <>
+          <p>Aucun projet.</p>
+          <p className="project-drop-hint">Ou déposez un dossier ici.</p>
+        </>
+      )}
       {groups.map(
         ({ project, worktrees, error }) =>
           worktrees.length === 0 && (

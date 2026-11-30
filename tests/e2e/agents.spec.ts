@@ -44,6 +44,11 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
 
   // En-tête de l'agent : état lisible, puis « Reprendre » une fois le processus terminé.
   const header = page.getByRole('region', { name: 'Agent Claude Code' })
+  await expect(header.locator('strong + [role="status"]')).toContainText('terminé')
+  const duration = header.getByText(/^\d+ min \d+ s$/)
+  await expect(duration).toBeVisible()
+  const displayedDuration = await duration.innerText()
+  await expect(duration).not.toHaveText(displayedDuration)
   const status = header.getByRole('status')
   await expect(status).toHaveText(/terminé/)
   const viewport = page.locator('.terminal-host .xterm-scrollable-element')

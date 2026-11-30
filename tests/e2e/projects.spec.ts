@@ -37,6 +37,7 @@ test('un projet ajouté survit au redémarrage, puis se retire', async () => {
   await window.getByRole('button', { name: 'Plus d’actions pour mon-repo' }).click()
   await window.getByRole('button', { name: 'Retirer mon-repo' }).click()
   await expect(window.getByText('Aucun projet.')).toBeVisible()
+  await expect(window.getByText('Ou déposez un dossier ici.')).toBeVisible()
   await app.close()
 })
 
