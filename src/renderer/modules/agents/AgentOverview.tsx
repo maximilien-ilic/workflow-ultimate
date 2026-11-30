@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { registerCommand } from '../palette/commands'
+import { Button } from '../shell/design-primitives'
 import { terminalStore } from '../terminals/terminal-store'
 import { lastLines } from '../terminals/terminal-instances'
 import { agentStore, stateLabel } from './agent-store'
@@ -49,7 +50,7 @@ export function AgentOverview() {
           const { text } = stateLabel[info.state]
           return (
             <li key={terminalId}>
-              <button
+              <Button
                 aria-label={`${info.title} : ${text}`}
                 onClick={() => {
                   dialog.current?.close()
@@ -57,7 +58,7 @@ export function AgentOverview() {
                 }}
               >
                 <AgentStateIcon state={info.state} /> {info.title} — {text}
-              </button>
+              </Button>
               <pre aria-hidden="true">{lastLines(terminalId, 5).join('\n')}</pre>
             </li>
           )
