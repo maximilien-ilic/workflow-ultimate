@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { PullRequestContext, WorktreePrState } from '../../../shared/ipc'
+import type { PullRequestContext, TaskPullRequest, WorktreePrState } from '../../../shared/ipc'
 import { githubCliEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
@@ -21,7 +21,27 @@ const pullRequest = z.object({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
   headRepository: z.object({ nameWithOwner: z.string() }).nullish(),
 })
-const trackedPullRequest = pullRequest.extend({ mergedAt: z.iso.datetime().nullish() })
+const rollup = z.array(z.object({
+  state: z.string().nullish(),
+  status: z.string().nullish(),
+  conclusion: z.string().nullish(),
+}))
+const trackedPullRequest = pullRequest.extend({
+  mergedAt: z.iso.datetime().nullish(),
+  statusCheckRollup: rollup.nullish().catch(undefined),
+})
+const ciStates: Record<string, NonNullable<TaskPullRequest['ci']>> = {
+  SUCCESS: 'pass',
+  ERROR: 'fail', FAILURE: 'fail', TIMED_OUT: 'fail', ACTION_REQUIRED: 'fail', STARTUP_FAILURE: 'fail', STALE: 'fail',
+  QUEUED: 'pending', IN_PROGRESS: 'pending', EXPECTED: 'pending', PENDING: 'pending', REQUESTED: 'pending', WAITING: 'pending',
+  CANCELLED: 'cancel',
+}
+
+function summarizeCi(items: z.infer<typeof rollup> | null | undefined): TaskPullRequest['ci'] {
+  const states = new Set(items?.map(({ state, status, conclusion }) =>
+    ciStates[state ?? (status === 'COMPLETED' ? conclusion : status) ?? '']))
+  return (['fail', 'pending', 'cancel', 'pass'] as const).find((state) => states.has(state)) ?? null
+}
 const checks = z.array(z.object({ name: z.string(), bucket: z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']) }))
 
 export async function gh(repo: string, args: string[]) {
@@ -107,19 +127,19 @@ function sameRepository(pr: Pick<z.infer<typeof pullRequest>, 'headRepository'>,
 
 export async function readBranchPullRequest(
   repo: string, branch: string, startedAt: number, resolvedRepository?: string,
-): Promise<'OPEN' | 'MERGED' | undefined> {
+): Promise<TaskPullRequest | undefined> {
   const repository = resolvedRepository ?? (await resolveBranchPullRequestRepository(repo))
   if (!repository) return
   const target = await pullRequestTarget(repo, branch, repository)
   // shortcut: les 100 dernières PR de cette branche suffisent ; paginer si une branche est réutilisée davantage.
   const result = await listBranchPullRequests(repo, target, [
-    '--state=all', `--limit=${PR_HISTORY_LIMIT}`, '--json', 'number,title,url,state,headRepository,mergedAt',
+    '--state=all', `--limit=${PR_HISTORY_LIMIT}`, '--json', 'number,title,url,state,headRepository,mergedAt,statusCheckRollup',
   ])
   const matching = trackedPullRequest.array().parse(result).filter((pr) => sameRepository(pr, target.repository))
-  if (matching.some(({ state }) => state === 'OPEN')) return 'OPEN'
   // Une fusion antérieure au démarrage peut concerner une ancienne utilisation de la branche.
-  if (matching.some(({ state, mergedAt }) => state === 'MERGED' && mergedAt && Date.parse(mergedAt) >= startedAt))
-    return 'MERGED'
+  const pr = matching.find(({ state }) => state === 'OPEN') ??
+    matching.find(({ state, mergedAt }) => state === 'MERGED' && mergedAt && Date.parse(mergedAt) >= startedAt)
+  if (pr && pr.state !== 'CLOSED') return { number: pr.number, state: pr.state, ci: summarizeCi(pr.statusCheckRollup) }
 }
 
 const worktreeRequest = pullRequest.pick({ state: true, headRepository: true }).extend({

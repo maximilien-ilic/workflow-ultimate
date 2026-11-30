@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
 import { stateLabel, startAgent, type AgentInfo } from './agent-store'
+import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
-
 import { elapsed } from './elapsed'
 
 export function AgentHeader({ terminalId, info, cwd, branch, onClose }: {
@@ -23,6 +23,7 @@ export function AgentHeader({ terminalId, info, cwd, branch, onClose }: {
 
   return (
     <section className="agent-header" data-state={info.state} aria-label={`Agent ${agentLabel[info.agent]}`}>
+      <AgentPortrait {...info} size={28} />
       <strong>{agentLabel[info.agent]}</strong>
       <span className="agent-state" role="status">
         <AgentStateIcon state={info.state} /> {text}

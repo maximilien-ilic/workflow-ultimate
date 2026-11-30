@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { AgentSession, AgentState } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { getProject } from '../projects/registry'
 import { handle } from '../shell/ipc'
@@ -27,6 +28,25 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
       'SELECT agent_session_id AS sessionId, title FROM tasks WHERE agent_session_id IN (SELECT value FROM json_each(?)) ORDER BY id',
     ).all(JSON.stringify(sessionIds)) as { sessionId: string; title: string }[]
     return Object.fromEntries(rows.map(({ sessionId, title }) => [sessionId, title]))
+  })
+  handle('tasks:cardDetails', ({ projectId }) => {
+    getProject(db, projectId)
+    const rows = db.prepare(`
+      SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state
+      FROM tasks LEFT JOIN agent_sessions ON agent_sessions.id = tasks.agent_session_id
+      WHERE project_id = ? AND (agent_branch IS NOT NULL OR agent_sessions.id IS NOT NULL)
+    `).all(projectId) as {
+      id: number
+      branch: string | null
+      sessionId: string | null
+      kind: AgentSession['agent'] | null
+      state: AgentState | null
+    }[]
+    return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state }) => [id, {
+      branch,
+      agent: sessionId && kind && state ? { id: sessionId, kind, state } : null,
+      pullRequest: transitions.pullRequest(id, branch, sessionId),
+    }]))
   })
   handle('tasks:list', ({ projectId }) => listOf(projectId))
   handle('tasks:create', ({ projectId, title, body }) => {

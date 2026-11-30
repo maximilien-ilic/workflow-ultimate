@@ -1,4 +1,4 @@
-import { speciesFor } from '../../../shared/agent-species'
+import { agentPortraitFile } from '../../../shared/agent-species'
 import type { AgentSession } from '../../../shared/ipc'
 
 const portraits = import.meta.glob<string>('./portraits/*.png', {
@@ -11,7 +11,6 @@ export function AgentPortrait({ sessionId, agent, size }: {
   agent: AgentSession['agent']
   size: number
 }) {
-  const species = speciesFor(sessionId).replace('é', 'e')
-  const model = agent === 'claude-code' ? 'claude' : agent
-  return <img className="agent-portrait" src={portraits[`./portraits/${species}-${model}.png`]} width={size} height={size} alt="" />
+  const file = agentPortraitFile(sessionId, agent)
+  return <img className="agent-portrait" src={portraits[`./portraits/${file}`]} width={size} height={size} draggable={false} alt="" />
 }

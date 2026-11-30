@@ -1,5 +1,6 @@
 import { app, Menu, Notification, Tray, nativeImage, type BrowserWindow } from 'electron'
 import { basename } from 'node:path'
+import { agentPortraitFile } from '../../../shared/agent-species'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
@@ -7,8 +8,17 @@ import waitingIconPath from './tray-waiting.png?asset'
 import { notificationSound, setNotificationSound } from './settings'
 import { showMainWindow } from './single-instance'
 
+const portraits = import.meta.glob<string>('../../../renderer/modules/agents/portraits/*.png', {
+  eager: true,
+  import: 'default',
+  query: '?asset',
+})
+
 const appTitle = 'Workflow Ultimate'
-const notificationLabels = { waiting: 'attend une réponse', done: 'a terminé' }
+const notificationLabels = {
+  waiting: { symbol: '◐', text: 'attend une réponse' },
+  done: { symbol: '✓', text: 'a terminé' },
+}
 const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
@@ -25,10 +35,11 @@ function openAgent(window: BrowserWindow, terminalId: string): void {
 function notify(window: BrowserWindow, session: AgentSession, title: string, soundEnabled: () => boolean): void {
   const { terminalId } = session
   if (!terminalId || !Notification.isSupported()) return
+  const portrait = agentPortraitFile(session.id, session.agent)
   const notification = new Notification({
     title,
     body: basename(session.cwd).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-    icon: appIconPath,
+    icon: portraits[`../../../renderer/modules/agents/portraits/${portrait}`] ?? appIconPath,
     silent: true,
   })
   // Garder l'objet Electron accessible tant que le bureau peut encore signaler un clic.
@@ -104,6 +115,7 @@ export function registerAgentDesktop(window: BrowserWindow): (session: AgentSess
     const hasWaiting = waitingSessions.size > 0
     if (wasWaiting !== hasWaiting) tray.setImage(hasWaiting ? waitingIcon : appIcon)
     if (window.isDestroyed() || window.isFocused() || (state !== 'waiting' && state !== 'done')) return
-    notify(window, session, `${agentLabel[agent]} ${notificationLabels[state]}`, soundEnabled)
+    const { symbol, text } = notificationLabels[state]
+    notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, soundEnabled)
   }
 }

@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { TaskPullRequest } from '../../../shared/ipc'
 import { checkedProjectPath } from '../projects/registry'
 import { readBranchPullRequest, resolveBranchPullRequestRepository } from '../review/pull-request'
 
 export const TASK_PR_POLL_INTERVAL_MS = 30_000
 const MAX_CONCURRENT_PROJECTS = 4
+const MAX_CACHED_PULL_REQUESTS = 200
 
 type Candidate = {
   id: number
@@ -45,6 +47,27 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
   let closed = false
   let requested = false
   let running: Promise<void> | undefined
+  const cache = new Map<number, { branch: string; sessionId: string; pr: TaskPullRequest }>()
+  const stillCandidate = db.prepare(`
+    SELECT 1 FROM tasks JOIN agent_sessions ON agent_sessions.id = tasks.agent_session_id
+    WHERE tasks.id = ? AND tasks.status = ? AND agent_session_id = ? AND agent_branch = ?
+    AND agent_sessions.state = 'done'
+  `)
+
+  function pullRequest(id: number, branch: string | null, sessionId: string | null): TaskPullRequest | null {
+    const entry = cache.get(id)
+    return entry && entry.branch === branch && entry.sessionId === sessionId ? entry.pr : null
+  }
+
+  function updatePullRequest(task: Candidate, pr: TaskPullRequest | undefined): boolean {
+    const previous = pullRequest(task.id, task.branch, task.sessionId)
+    cache.delete(task.id)
+    if (pr) {
+      cache.set(task.id, { branch: task.branch, sessionId: task.sessionId, pr })
+      if (cache.size > MAX_CACHED_PULL_REQUESTS) cache.delete(cache.keys().next().value!)
+    }
+    return previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
+  }
 
   async function verifyProject([projectId, tasks]: [string, Candidate[]]): Promise<void> {
     let repo: string
@@ -63,10 +86,13 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
       if (closed) return
       try {
         const pr = await readBranchPullRequest(repo, task.branch, task.startedAt, repository)
-        if (closed || !pr) continue
-        const next = pr === 'MERGED' ? 'done' : 'review'
+        if (closed) return
+        if (!stillCandidate.get(task.id, task.status, task.sessionId, task.branch)) continue
+        const refreshed = updatePullRequest(task, pr)
+        const next = pr?.state === 'MERGED' ? 'done' : 'review'
         // La tâche peut avoir été déplacée ou la session reprise pendant la lecture réseau.
-        if (task.status !== next && moveTask(db, task, next)) notify(projectId)
+        const moved = Boolean(pr && task.status !== next && moveTask(db, task, next))
+        if (refreshed || moved) notify(projectId)
       } catch (error) {
         if (!closed) console.warn(`État PR de la tâche ${task.id} indisponible : ${String(error)}`)
       }
@@ -106,6 +132,7 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
 
   return {
     refresh,
+    pullRequest,
     close: () => {
       closed = true
     },
