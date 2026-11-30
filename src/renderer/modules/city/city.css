@@ -171,3 +171,11 @@
     overflow: auto;
   }
 }
+
+.city-overflow {
+  align-self: center;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--fg);
+}

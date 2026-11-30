@@ -3,6 +3,7 @@ import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { stateLabel } from '../agents/agent-store'
 import { Button } from '../shell/design-primitives'
 import { getThemeColors, subscribeTheme } from '../shell/app-theme'
+import { selectCityMascots } from './agent-selection'
 import { CityAgents, listAgents } from './CityAgents'
 import { landmarkLabels, type CityData } from './city-data'
 import { createCityScene } from './scene'
@@ -25,6 +26,11 @@ export default function CityView({
   const scene = useRef<ReturnType<typeof createCityScene>>(null)
   const pins = useRef({ agents: new Map<string, HTMLElement>(), places: new Map<string, HTMLElement>() })
   const agents = useMemo(() => listAgents(data.agents, data.worktrees), [data.agents, data.worktrees])
+  const mascots = useMemo(
+    () => selectCityMascots(agents, new Set(data.worktrees.map(({ path }) => path))),
+    [agents, data.worktrees],
+  )
+  const listOnly = agents.length - mascots.length
   const selected = agents.find(({ session }) => session.id === selectedId) ?? agents[0]
   const portraitSession = selected?.session
 
@@ -63,8 +69,8 @@ export default function CityView({
 
   useEffect(() => {
     if (!ready || failed) return
-    scene.current?.update(data)
-  }, [data, ready, failed])
+    scene.current?.update(data, mascots)
+  }, [data, mascots, ready, failed])
 
   const drawPortrait = useEffectEvent(() => {
     if (!portrait.current || !portraitSession) return
@@ -104,7 +110,7 @@ export default function CityView({
               {label}
             </span>
           ))}
-          {agents.map(({ session, label, tree, species }) => (
+          {mascots.map(({ session, label, tree, species }) => (
             <Button
               key={session.id}
               className="city-pin city-agent-pin"
@@ -132,6 +138,7 @@ export default function CityView({
               Pause
             </Button>
             <Button onClick={() => scene.current?.recenter()}>Recentrer</Button>
+            {listOnly > 0 && <span className="city-overflow">+ {listOnly} dans la liste</span>}
           </div>
         )}
       </div>

@@ -86,7 +86,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Le tableau affiche la file d’attente et permet de la réordonner au clavier. Le réglage du nombre d’agents simultanés (3 par défaut) reporte les nouveaux envois jusqu’à ce qu’une place se libère.
 
 ### city
-- La ville représente les vraies sessions. Chaque session garde son espèce, avec une tenue rouge pour Claude Code et bleue pour Codex.
+- La ville représente les sessions dont le terminal vit ou dont le volet est ouvert. La liste les conserve toutes et la scène affiche au plus 30 mascottes, en priorité celles qui attendent, sont en erreur ou travaillent. Chaque session garde son espèce, avec une tenue rouge pour Claude Code et bleue pour Codex.
 - Un chantier par worktree. Les agents qui travaillent ou sont en erreur se tiennent devant leur chantier, ceux en attente rejoignent la place et ceux qui ont terminé vont à l’auberge.
 - Le phare et le port représentent les PR ouvertes et fusionnées. Les autres bâtiments restent décoratifs.
 - La fiche de la mascotte et la liste accessible affichent l’état, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.

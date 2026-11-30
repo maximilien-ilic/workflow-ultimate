@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { DatabaseSync } from 'node:sqlite'
 import axe from 'axe-core'
 
 test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', async () => {
@@ -55,6 +57,13 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
     )
     const terminal = page.getByRole('tab', { name: /Codex .*attend une réponse/ })
     await expect(terminal).toBeVisible()
+
+    {
+      using db = new DatabaseSync(join(sandbox.path, 'data', 'workflow-ultimate', 'app.db'))
+      db.prepare(
+        "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', ?, 'done', 0, 0)",
+      ).run(randomUUID(), repo)
+    }
 
     // Le terminal déjà démarré garde son contexte. Seul le prochain contexte de la ville est indisponible.
     await page.evaluate(() => {

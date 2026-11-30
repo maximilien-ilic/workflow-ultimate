@@ -169,7 +169,7 @@ export function createCityScene(
   canvas.addEventListener('webglcontextlost', onLoss)
 
   return {
-    update(data: CityData) {
+    update(data: CityData, mascots: CityData['agents']) {
       if (
         !town ||
         layout.sites.size !== data.worktrees.length ||
@@ -192,7 +192,7 @@ export function createCityScene(
         sun.shadow.camera.updateProjectionMatrix()
       }
       town.update(data)
-      walkers.update(data.agents, layout, paused || media.matches)
+      walkers.update(mascots, layout, paused || media.matches)
       invalidate()
     },
     recolor(colors: ThemeColors) {
