@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import type { KdePalette } from '../../../shared/ipc'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
-
-const WCAG_AA_NORMAL_TEXT_CONTRAST = 4.5
 
 // Linéarisation sRGB pour la luminance relative WCAG.
 function linearize(channel: number): number {

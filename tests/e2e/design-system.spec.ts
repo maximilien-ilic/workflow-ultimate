@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { builtInThemes, defaultThemeId } from '../../src/shared/theme-settings'
 import { _electron, expect, test } from '@playwright/test'
 
 test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async () => {
@@ -116,6 +118,46 @@ test('migre le choix du profil précédent vers les réglages de l’application
     expect(preferences.theme).toEqual({ active: 'lac-rouge-nuit', custom: [] })
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lac-rouge-nuit')
+  } finally {
+    await app.close()
+  }
+})
+
+test('un changement de disposition préserve les thèmes récupérés sur disque', async () => {
+  const info = test.info()
+  const file = info.outputPath('config', 'workflow-ultimate', 'settings.json')
+  const [day, night] = builtInThemes
+  const clair = { ...day, id: 'clair-personnel' }
+  const sombre = { ...night, id: 'sombre-personnel', colors: { ...night.colors, fg: '#ffeaff' } }
+  const previousColors = Object.fromEntries(Object.entries(sombre.colors).filter(([token]) => token !== 'panel'))
+  const invalide = { ...day, id: 'theme-invalide', colors: { ...day.colors, fg: 'rouge' } }
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify({
+    theme: {
+      active: 'theme-disparu',
+      custom: [clair, invalide, { ...sombre, colors: { ...previousColors, obsolete: '#aaaaaa' } }],
+    },
+  }))
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: info.outputPath('config'),
+      XDG_DATA_HOME: info.outputPath('data'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate(async () => {
+      const { layout, keybindings } = await window.wu.invoke('settings:get', {})
+      await window.wu.invoke('settings:set', {
+        layout: { ...layout, right: { ...layout.right, visible: false } },
+        keybindings,
+      })
+    })
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    expect(saved.layout.right.visible).toBe(false)
+    expect(saved.theme).toEqual({ active: defaultThemeId, custom: [clair, sombre] })
   } finally {
     await app.close()
   }

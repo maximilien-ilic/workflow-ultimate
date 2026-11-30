@@ -1,6 +1,7 @@
+import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import type { KdePalette } from '../../../shared/ipc'
 import {
-  activeTheme, builtInThemes, colorTokens, contrast, defaultThemeId, textContrast,
+  activeTheme, builtInThemes, colorTokens, contrast, defaultThemeId,
   type ThemeColors, type ThemeSettings,
 } from './theme'
 
@@ -48,11 +49,11 @@ function effectiveColors(base: ThemeColors, palette: KdePalette): ThemeColors {
     next.panel = hexColor(palette.background)
     const foreground = hexColor(palette.foreground)
     next.fg = foreground
-    if (contrast(next.raised, foreground) < textContrast) next.raised = next.panel
+    if (contrast(next.raised, foreground) < WCAG_AA_NORMAL_TEXT_CONTRAST) next.raised = next.panel
   }
   if (palette.accent) {
     next.accent = hexColor(palette.accent)
-    if (contrast(next.accent, next['accent-fg']) < textContrast) {
+    if (contrast(next.accent, next['accent-fg']) < WCAG_AA_NORMAL_TEXT_CONTRAST) {
       const [day, night] = builtInThemes
       const dark = night.colors.panel
       const light = day.colors['accent-fg']

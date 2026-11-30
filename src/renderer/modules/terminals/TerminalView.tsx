@@ -7,6 +7,7 @@ import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import { getThemeColors, getThemeScheme, subscribeTheme } from '../shell/app-theme'
+import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { HISTORY_LINES } from '../../../shared/terminal-history'
 import { terminalStore } from './terminal-store'
 import { mountedTerminals } from './terminal-instances'
@@ -92,7 +93,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
       fontFamily: '"JetBrains Mono", "Noto Sans Mono", monospace',
       fontSize: 13,
       theme: terminalTheme(),
-      minimumContrastRatio: 4.5,
+      minimumContrastRatio: WCAG_AA_NORMAL_TEXT_CONTRAST,
       scrollback: HISTORY_LINES,
       allowProposedApi: true, // requis par l'addon image (sixel)
       linkHandler: { activate: openOnCtrlClick }, // liens OSC 8 émis par les programmes

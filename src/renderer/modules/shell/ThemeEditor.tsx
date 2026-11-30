@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { registerCommand } from '../palette/commands'
 import { getThemeSettings, setThemeSettings, subscribeTheme } from './app-theme'
 import { Button, Input } from './design-primitives'
@@ -10,6 +11,7 @@ import './theme-editor.css'
 
 const previewColors = ['sky-top', 'sky-low', 'salt', 'lake', 'tree', 'panel', 'accent'] as const
 const maxThemeFileSize = 16 * 1024
+const contrastThreshold = WCAG_AA_NORMAL_TEXT_CONTRAST.toLocaleString('fr-FR')
 
 function addTheme(theme: ThemeDocument) {
   const settings = getThemeSettings()
@@ -148,7 +150,7 @@ export function ThemeEditor() {
           ))}
         </div>
         {custom && hasLowContrast(theme.colors) && (
-          <p className="theme-contrast" role="status">⚠ Contraste du texte inférieur à 4,5:1.</p>
+          <p className="theme-contrast" role="status">⚠ Contraste du texte inférieur à {contrastThreshold}:1.</p>
         )}
         <div className="theme-actions">
           <Button disabled={full} onClick={() => {
