@@ -1,14 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('opens the palette, runs commands and restores custom shortcuts', async () => {
-  const configHome = test.info().outputPath('config')
+test('opens the palette, runs commands and restores custom shortcuts', async ({ profileDir }) => {
+  const configHome = join(profileDir, 'config')
   const launch = () =>
-    _electron.launch({
-      args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
-      env: { ...process.env, XDG_CONFIG_HOME: configHome, XDG_DATA_HOME: test.info().outputPath('data') },
-    })
+    _electron.launch(electronOptions(profileDir))
   const first = await launch()
   try {
     const page = await first.firstWindow()
@@ -70,15 +68,8 @@ test('opens the palette, runs commands and restores custom shortcuts', async () 
   }
 })
 
-test('fermer le sélecteur ouvert par la palette rend le focus au bouton Commandes', async () => {
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: test.info().outputPath('config'),
-      XDG_DATA_HOME: test.info().outputPath('data'),
-    },
-  })
+test('fermer le sélecteur ouvert par la palette rend le focus au bouton Commandes', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     const opener = page.getByRole('button', { name: /^Commandes/ })

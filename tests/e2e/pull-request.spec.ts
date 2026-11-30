@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 test('le panneau de contexte publie le brouillon puis rafraîchit les checks', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-pr-')))
@@ -52,11 +53,9 @@ case "$1 $2" in
 esac
 `, { mode: 0o700 })
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, PATH: dir + ':' + process.env.PATH,
-      XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    PATH: dir + ':' + process.env.PATH,
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

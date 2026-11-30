@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -18,15 +19,7 @@ test('créer un worktree, refuser sa suppression avec des changements, puis le s
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
 
   // HOME temporaire : les worktrees vont dans ~/workflow-ultimate/workspaces, jamais dans le vrai HOME.
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: join(dir, 'home'),
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   const page = await app.firstWindow()
   const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()
@@ -92,17 +85,10 @@ test('la barre latérale suit les changements Git depuis le terminal intégré',
   git('init', '-q', '-b', 'main')
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      SHELL: '/bin/bash',
-      INPUTRC: '/dev/null',
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    SHELL: '/bin/bash',
+    INPUTRC: '/dev/null',
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -156,16 +142,9 @@ fi
 printf 'Réparer le formulaire\\n'
 `, { mode: 0o700 })
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+  }))
   try {
     const page = await app.firstWindow()
     const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

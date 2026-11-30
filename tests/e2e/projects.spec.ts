@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -13,10 +14,7 @@ test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 // Config et données isolées : jamais la vraie config de l'utilisateur, et pas de collision
 // avec le verrou d'instance unique des autres tests lancés en parallèle.
 const launch = (env: NodeJS.ProcessEnv = {}) =>
-  _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config'), ...env },
-  })
+  _electron.launch(electronOptions(dir, env))
 
 test('un projet ajouté survit au redémarrage, puis se retire', async () => {
   const repo = join(dir, 'mon-repo')

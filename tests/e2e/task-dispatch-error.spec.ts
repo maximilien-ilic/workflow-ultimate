@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('le Kanban affiche un envoi échoué pendant sa fermeture et efface l’erreur après réessai', async () => {
-  const profile = test.info().outputPath()
-  const config = join(profile, 'config')
-  const workspaces = join(profile, 'worktrees')
-  const repo = join(profile, 'projet')
+test('le Kanban affiche un envoi échoué pendant sa fermeture et efface l’erreur après réessai', async ({ profileDir }) => {
+  const config = join(profileDir, 'config')
+  const workspaces = join(profileDir, 'worktrees')
+  const repo = join(profileDir, 'projet')
   mkdirSync(join(config, 'workflow-ultimate'), { recursive: true })
   writeFileSync(workspaces, 'empêche la création du worktree')
   writeFileSync(join(config, 'workflow-ultimate/settings.json'), JSON.stringify({
@@ -15,13 +15,9 @@ test('le Kanban affiche un envoi échoué pendant sa fermeture et efface l’err
   }))
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--allow-empty'])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', '--user-data-dir=' + join(profile, 'electron')],
-    env: {
-      ...process.env, XDG_CONFIG_HOME: config, XDG_DATA_HOME: join(profile, 'data'),
-      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(profileDir, {
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
+  }))
 
   try {
     const page = await app.firstWindow()

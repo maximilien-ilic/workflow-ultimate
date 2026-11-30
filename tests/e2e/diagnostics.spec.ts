@@ -1,20 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('opens Diagnostic from the palette and copies the displayed report', async () => {
-  const testInfo = test.info()
-  const state = testInfo.outputPath('state')
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${testInfo.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: testInfo.outputPath('config'),
-      XDG_DATA_HOME: testInfo.outputPath('data'),
-      XDG_STATE_HOME: state,
-      WEBHOOK_TOKEN: 'fixture-unshared-value',
-    },
-  })
+test('opens Diagnostic from the palette and copies the displayed report', async ({ profileDir }) => {
+  const state = join(profileDir, 'state')
+  const app = await _electron.launch(electronOptions(profileDir, {
+    WEBHOOK_TOKEN: 'fixture-unshared-value',
+  }))
 
   try {
     const page = await app.firstWindow()

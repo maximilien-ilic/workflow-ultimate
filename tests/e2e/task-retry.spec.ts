@@ -2,17 +2,17 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('réessaie un échec Codex dans le même worktree sans remplacer une session ouverte', async () => {
-  const profile = test.info().outputPath()
-  const config = join(profile, 'config')
-  const data = join(profile, 'data')
-  const repo = join(profile, 'projet')
-  const agent = join(profile, 'agent')
+test('réessaie un échec Codex dans le même worktree sans remplacer une session ouverte', async ({ profileDir }) => {
+  const config = join(profileDir, 'config')
+  const data = join(profileDir, 'data')
+  const repo = join(profileDir, 'projet')
+  const agent = join(profileDir, 'agent')
   mkdirSync(join(config, 'workflow-ultimate'), { recursive: true })
   writeFileSync(join(config, 'workflow-ultimate/settings.json'), JSON.stringify({
-    orcaImport: { seen: true, workspaces: join(profile, 'worktrees') },
+    orcaImport: { seen: true, workspaces: join(profileDir, 'worktrees') },
   }))
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--allow-empty'])
@@ -20,14 +20,10 @@ test('réessaie un échec Codex dans le même worktree sans remplacer une sessio
 if [ ! -f "$WU_RETRY_MARKER" ]; then touch "$WU_RETRY_MARKER"; exit 2; fi
 exec "$WU_TEST_AGENT" "$@"
 `, { mode: 0o700 })
-  const app = await _electron.launch({
-    args: ['out/main/index.js', '--user-data-dir=' + join(profile, 'electron')],
-    env: {
-      ...process.env, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data,
-      WU_CODEX_BIN: agent, WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-      WU_RETRY_MARKER: join(profile, 'premier-essai'), FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(profileDir, {
+    WU_CODEX_BIN: agent, WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
+    WU_RETRY_MARKER: join(profileDir, 'premier-essai'), FAKE_AGENT_SCENARIO: 'question',
+  }))
   try {
     const page = await app.firstWindow()
     const { id: projectId } = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

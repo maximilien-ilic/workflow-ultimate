@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -16,16 +17,10 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   execFileSync('git', ['init', '-q', repo])
 
   // Le faux agent remplace `claude` : mêmes événements que les vrais hooks, via wu-notify et le socket.
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()
@@ -86,16 +81,10 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
 test('le point « travaille » pulse brièvement et respecte le mouvement réduit', async () => {
   const repo = join(dir, 'proj')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'working',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'working',
+  }))
   try {
     const page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -128,16 +117,10 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
   const repo = join(dir, 'proj')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -182,16 +165,10 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
 test('le volet Codex restauré après un redémarrage reprend le même thread', async () => {
   const repo = join(dir, 'proj')
   execFileSync('git', ['init', '-q', repo])
-  const launch = () => _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'success',
-    },
-  })
+  const launch = () => _electron.launch(electronOptions(dir, {
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'success',
+  }))
   const app = await launch()
   let sessionId: string
   try {
@@ -230,16 +207,10 @@ test('deux onglets agents restent compacts et une liste longue défile à la mol
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'base')
   git('worktree', 'add', '-qb', branch, linked)
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   try {
     const page = await app.firstWindow()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 860))

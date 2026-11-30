@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
-import { _electron, expect, test, type Page } from '@playwright/test'
+import { _electron, expect, type Page } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 import axe from 'axe-core'
 
 const exec = promisify(execFile)
@@ -27,10 +28,9 @@ const themes = [
 ]
 
 for (const theme of themes) {
-  test(`les vues Electron respectent les règles d’accessibilité en thème ${theme.name}`, async () => {
-    const info = test.info()
-    const repo = info.outputPath('projet')
-    const config = info.outputPath('config')
+  test(`les vues Electron respectent les règles d’accessibilité en thème ${theme.name}`, async ({ profileDir }) => {
+    const repo = join(profileDir, 'projet')
+    const config = join(profileDir, 'config')
     const orca = join(config, 'orca/profiles/test')
     mkdirSync(repo, { recursive: true })
     mkdirSync(orca, { recursive: true })
@@ -48,13 +48,11 @@ for (const theme of themes) {
       'repos', JSON.stringify([{ path: repo, id: 'audit', kind: 'git' }]),
     )
 
-    const args = ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`]
-    const env = {
-      ...process.env,
-      XDG_DATA_HOME: info.outputPath('data'), XDG_CONFIG_HOME: config,
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
-    }
-    const app = await _electron.launch({ args, env })
+    const options = electronOptions(profileDir, {
+      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'question',
+    })
+    const app = await _electron.launch(options)
     try {
       const page = await app.firstWindow()
       const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -135,8 +133,8 @@ for (const theme of themes) {
       const [launcher] = await Promise.all([
         app.waitForEvent('window'),
         // shortcut: le runner Ubuntu de la CI ne peut pas initialiser le sandbox Chromium.
-        exec(executable, [...(process.env.CI ? ['--no-sandbox'] : []), ...args, '--action', 'agents.quick-launch'], {
-          env, timeout: 5_000,
+        exec(executable, [...(process.env.CI ? ['--no-sandbox'] : []), ...options.args, '--action', 'agents.quick-launch'], {
+          env: options.env, timeout: 5_000,
         }),
       ])
       await expect(launcher.getByRole('textbox', { name: 'Prompt' })).toBeVisible()

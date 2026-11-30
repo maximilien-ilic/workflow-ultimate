@@ -3,15 +3,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 async function launchWithProject(dir: string) {
   const repo = join(dir, 'proj')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()

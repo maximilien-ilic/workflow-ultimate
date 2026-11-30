@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test, type Page } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -20,18 +21,11 @@ const screenOf = (page: Page, id: string) =>
 test('le raccourci ferme le volet dont un contrôle a le focus', async () => {
   const repo = join(dir, 'projet')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      SHELL: '/bin/bash',
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    SHELL: '/bin/bash',
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -76,17 +70,10 @@ test('restaure les volets, leur historique borné et le dossier courant après a
   mkdirSync(subfolder, { recursive: true })
   execFileSync('git', ['init', '-q', repo])
   const launch = () =>
-    _electron.launch({
-      args: ['out/main/index.js'],
-      env: {
-        ...process.env,
-        HOME: dir,
-        SHELL: '/bin/bash',
-        INPUTRC: '/dev/null',
-        XDG_DATA_HOME: join(dir, 'data'),
-        XDG_CONFIG_HOME: join(dir, 'config'),
-      },
-    })
+    _electron.launch(electronOptions(dir, {
+      SHELL: '/bin/bash',
+      INPUTRC: '/dev/null',
+    }))
   const snapshots = join(dir, 'data', 'workflow-ultimate', 'terminal-history')
   let first: string
   let second: string
@@ -152,17 +139,10 @@ test('ouvrir un terminal, y taper, le découper, survivre au rechargement, ferme
   const repo = join(dir, 'mon-projet')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      SHELL: '/bin/bash',
-      INPUTRC: '/dev/null',
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    SHELL: '/bin/bash',
+    INPUTRC: '/dev/null',
+  }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()
@@ -242,10 +222,7 @@ test('un collage plus long que la borne du canal arrive entier, dans l’ordre',
   const repo = join(dir, 'collage')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -282,10 +259,7 @@ test('un split pendant un collage ne laisse pas la frappe suivante doubler le co
   const repo = join(dir, 'split-collage')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -337,17 +311,10 @@ test('un split pendant un collage ne laisse pas la frappe suivante doubler le co
 test('redimensionne le PTY du volet existant après un split', async () => {
   const repo = join(dir, 'taille-pty')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      SHELL: '/bin/bash',
-      INPUTRC: '/dev/null',
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    SHELL: '/bin/bash',
+    INPUTRC: '/dev/null',
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -383,10 +350,7 @@ test('redimensionne le PTY du volet existant après un split', async () => {
 test('retente le redimensionnement du PTY après un rejet sans changement de taille', async () => {
   const repo = join(dir, 'avec-pty')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -436,18 +400,11 @@ for (const entry of ['palette', 'raccourci'] as const) {
     execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
       'commit', '--allow-empty', '-qm', 'Initial'])
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-qb', branch, worktreePath])
-    const app = await _electron.launch({
-      args: ['out/main/index.js'],
-      env: {
-        ...process.env,
-        HOME: dir,
-        SHELL: '/bin/bash',
-        INPUTRC: '/dev/null',
-        XDG_DATA_HOME: join(dir, 'data'),
-        XDG_CONFIG_HOME: join(dir, 'config'),
-        WU_EXPECTED_CWD: worktreePath,
-      },
-    })
+    const app = await _electron.launch(electronOptions(dir, {
+      SHELL: '/bin/bash',
+      INPUTRC: '/dev/null',
+      WU_EXPECTED_CWD: worktreePath,
+    }))
     try {
       const page = await app.firstWindow()
       await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -502,10 +459,7 @@ for (const entry of ['palette', 'raccourci'] as const) {
 test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne dans xterm', async () => {
   const repo = join(dir, 'raccourci-terminal')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -540,16 +494,9 @@ test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne d
 test('le terminal s’ouvre sans violation CSP', async () => {
   const repo = join(dir, 'projet')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      HOME: dir,
-      SHELL: '/bin/bash',
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    SHELL: '/bin/bash',
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
