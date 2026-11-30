@@ -59,7 +59,7 @@ async function launchTaskProject(setupRepo?: (repo: string) => void) {
 async function openBoard(page: Page) {
   await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
   await page.keyboard.press('Control+Shift+K')
-  return page.getByRole('dialog', { name: 'Tableau de tâches' })
+  return page.getByRole('region', { name: 'Tableau de tâches' })
 }
 
 async function sendToCodex(card: Locator) {

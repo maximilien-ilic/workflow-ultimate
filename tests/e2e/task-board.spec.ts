@@ -23,7 +23,7 @@ test('les colonnes sont côte à côte et le focus reste sur la carte', async ()
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-tasks-focus-')))
   const { app, page } = await launchWithProject(dir)
   try {
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const column = (name: string) => board.getByRole('region', { name, exact: true })
     await page.keyboard.press('Control+Shift+K')
     await page.keyboard.type('Carte')
@@ -64,7 +64,7 @@ test('créer, éditer et déplacer une tâche sans la souris', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-tasks-')))
   const { app, page } = await launchWithProject(dir)
   try {
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const column = (name: string) => board.getByRole('region', { name, exact: true })
     // Le tableau suit le projet sélectionné : attendre que la sélection soit restaurée.
     const projectSelected = () =>
@@ -109,7 +109,7 @@ test('corriger un titre refusé à la création sans perdre la saisie', async ()
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-tasks-create-')))
   const { app, page } = await launchWithProject(dir)
   try {
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const todo = board.getByRole('region', { name: 'À faire', exact: true })
     const title = board.getByRole('textbox', { name: 'Nouvelle tâche' })
     const invalidTitle = 'A'.repeat(257)
@@ -148,7 +148,7 @@ test('corriger une description refusée en gardant les deux champs et le focus',
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-tasks-update-')))
   const { app, page } = await launchWithProject(dir)
   try {
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const newTitle = board.getByRole('textbox', { name: 'Nouvelle tâche' })
     const title = board.getByRole('textbox', { name: 'Titre de la tâche' })
     const body = board.getByRole('textbox', { name: 'Description de la tâche' })
@@ -210,7 +210,7 @@ test('les textes sans espaces restent dans leur colonne du Kanban', async () => 
       await window.wu.invoke('tasks:move', { projectId, id: neighbour.id, status: 'doing' })
     }, { title, body })
     await page.keyboard.press('Control+Shift+K')
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const todo = board.getByRole('region', { name: 'À faire' })
     const doing = board.getByRole('region', { name: 'En cours' })
     await expect(doing).toContainText('Carte voisine')
@@ -256,7 +256,7 @@ test('retrouve une tâche au clavier et distingue deux projets avec le même tit
     await expect(palette.getByRole('option', { name: 'Dossier Zéphyr · second-projet', exact: true })).toBeVisible()
     await search.fill('Zéphyr second-projet')
     await search.press('Enter')
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     await expect(board).toContainText('Détail pour second-projet')
     await expect(board.getByRole('button', { name: 'Éditer « Dossier Zéphyr »' })).toBeFocused()
   } finally {
@@ -270,7 +270,7 @@ test('un déplacement terminé en arrière-plan ne reprend pas le focus du Kanba
   const { app, page } = await launchWithProject(dir)
   try {
     await page.keyboard.press('Control+Shift+k')
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const title = board.getByRole('textbox', { name: 'Nouvelle tâche' })
     await title.fill('Carte')
     await title.press('Enter')

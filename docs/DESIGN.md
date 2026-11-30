@@ -14,29 +14,16 @@
 
 ## 2. Disposition
 
-```
-┌───────────────────────────────────────────────────────────────────────────┐
-│ ◉ projet ▸ worktree ▸ branche        [Ctrl+Shift+P rechercher…]      ●2 ◐1 ✓4   │ ← barre de titre (CSD)
-├──────────┬──────────────────────────────────────────────┬─────────────────┤
-│ PROJETS  │ [claude ●] [codex ◐] [term] [diff]       + │ CONTEXTE        │
-│ ▾ app-a  │                                              │ Tâche #12       │
-│   main   │                                              │ critères ☐☐☑   │
-│   feat-12│        zone de travail                       │                 │
-│ ▸ app-b  │        (terminal / agent / diff / tableau)   │ Fichiers modif. │
-│          │                                              │ src/a.ts  +12-3 │
-│ AGENTS   │                                              │                 │
-│ ● feat-12│                                              │ PR #34  CI ✓    │
-│ ◐ fix-9  │                                              │                 │
-├──────────┴──────────────────────────────────────────────┴─────────────────┤
-│ ● 2 travaillent  ◐ 1 attend  │ app-a · feat-12 · +3 ↑1 │ CPU 12% │ ⌨ Ctrl+Shift+P │ ← barre d'état
-└───────────────────────────────────────────────────────────────────────────┘
-```
+La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est dessiné à partir des tokens du thème. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
 
-- Barre latérale gauche (Ctrl+Shift+B pour la masquer) : projets → worktrees, puis la liste des agents actifs.
-- Zone centrale en onglets, avec des splits (Ctrl+Shift+D vertical, Ctrl+Shift+E horizontal).
-- Panneau droit de contexte (Ctrl+Alt+Shift+B) : la tâche liée, les fichiers modifiés, la PR et la CI.
-- Mode focus (après la v1, F11 / Ctrl+Shift+F) : seule la zone centrale reste affichée.
-- **Vue d'ensemble** (Ctrl+Shift+A) : une grille de tous les agents, de tous les projets, avec l'aperçu des 5 dernières lignes de chacun.
+- **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Les terminaux remplissent la zone centrale. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
+- **Diff** : la liste de fichiers et Monaco occupent leur propre espace. Les commentaires et le commit restent accessibles dans la même vue.
+- **Tâches** : les colonnes du tableau et la file d’attente occupent leur propre espace.
+- **Thèmes** : les palettes et l’éditeur sont accessibles depuis la barre du haut.
+- Échap depuis Diff, Tâches ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.
+- La tuile active reçoit un contour dégradé de l’accent au bleu. Le flou s’applique au fond des tuiles sur un calque séparé du rendu des terminaux.
+- **Vue d’ensemble** (Ctrl+Shift+A) : tous les agents ouverts avec un aperçu des cinq dernières lignes de leur terminal.
+- Le titre reste dans la fenêtre système. Les versions figurent dans le rapport du diagnostic.
 
 ## 3. États des agents (langage visuel unique)
 
@@ -69,7 +56,7 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 
 - **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
 - **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
-- **Icônes** : adoption de Lucide avec la disposition en tuiles.
+- **Icônes** : Lucide, trait de 1,5 px. Les actions avec une icône seule gardent un libellé accessible.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut

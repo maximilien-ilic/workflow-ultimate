@@ -93,8 +93,14 @@ async function activeWorktree(): Promise<{ projectId: string; worktreePath: stri
 }
 
 // Diff du worktree actif (Ctrl+Shift+G) : fichiers à gauche, diff Monaco à droite, Alt+↓/↑ pour naviguer.
-export function ReviewView({ projectId, worktreePath }: { projectId?: string; worktreePath?: string }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }: {
+  active: boolean
+  onOpen: () => void
+  onClose: () => void
+  projectId?: string
+  worktreePath?: string
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const filesList = useRef<HTMLUListElement>(null)
   const editor = useRef<import('monaco-editor').editor.IStandaloneDiffEditor | null>(null)
@@ -112,29 +118,26 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const [excluded, setExcluded] = useState<Set<string>>(new Set()) // fichiers décochés pour le commit
 
   const loadChanges = useCallback(async (wt: { projectId: string; worktreePath: string }, request: number) => {
-    const modal = dialog.current
-    if (request !== opening.current || !modal?.open) return
+    if (request !== opening.current) return
     setError('')
     setMessage(MESSAGE_LOADING_CHANGES)
     try {
       const changes = await window.wu.invoke('review:comparison', wt)
-      if (request !== opening.current || !modal.open) return
+      if (request !== opening.current) return
       setFileMessage(null)
       setTarget({ ...wt, ...changes, request })
       setSelected(0)
       setExcluded(new Set())
       setMessage(changes.files.length === 0 ? `Aucun changement par rapport à ${changes.base}.` : '')
     } catch (e) {
-      if (request === opening.current && modal.open) setError(String(e))
+      if (request === opening.current) setError(String(e))
     }
   }, [])
 
   const open = useCallback(async () => {
     const fromTerminal = document.activeElement?.closest('.terminal-host')
     const request = ++opening.current
-    const modal = dialog.current
-    if (!modal) return
-    if (!modal.open) modal.showModal()
+    onOpen()
     setTarget(null)
     setError('')
     setMessage(MESSAGE_LOADING_CHANGES)
@@ -142,13 +145,13 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     try {
       const selection = projectId && worktreePath ? { projectId, worktreePath } : null
       const wt = fromTerminal ? (await activeWorktree()) ?? selection : selection
-      if (request !== opening.current || !modal.open) return
+      if (request !== opening.current) return
       if (wt) await loadChanges(wt, request)
       else setMessage(MESSAGE_NO_WORKTREE)
     } catch (e) {
-      if (request === opening.current && modal.open) setError(String(e))
+      if (request === opening.current) setError(String(e))
     }
-  }, [loadChanges, projectId, worktreePath])
+  }, [loadChanges, onOpen, projectId, worktreePath])
 
   const toggleIncluded = (path: string) =>
     setExcluded((previous) => {
@@ -169,7 +172,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     const active = terminalStore.activePane()
     const agent = active ? agentStore.get(active)?.agent : undefined
     const terminalId = await startAgent(target.worktreePath, title, { agent, prompt })
-    if (target.request === opening.current) dialog.current?.close()
+    if (target.request === opening.current) onClose()
     terminalStore.openAttachedTab(target.worktreePath, title, terminalId)
   }
 
@@ -201,7 +204,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     const cursorListeners: { dispose(): void }[] = []
     const container = host.current
     const request = opening.current
-    const stillSelected = () => !cancelled && request === opening.current && dialog.current?.open
+    const stillSelected = () => !cancelled && request === opening.current
     void (async () => {
       const [{ monaco }, versions] = await Promise.all([
         import('./monaco'),
@@ -252,13 +255,20 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     }
   }, [target, file, compareHead])
 
-  useLayoutEffect(() => () => {
+  const cancelReview = useCallback(() => {
+    opening.current++
     if (editor.current) {
       clearVersions(editor.current)
       editor.current.dispose()
       editor.current = null
     }
   }, [])
+
+  useLayoutEffect(() => {
+    if (!active) return
+    heading.current?.focus()
+    return cancelReview
+  }, [active, cancelReview])
 
   const count = target?.files.length ?? 0
   const status = message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
@@ -275,9 +285,9 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="review"
+    <section
+      className="review shell-tile"
+      hidden={!active}
       aria-label="Diff du worktree"
       onKeyDown={(e) => {
         if (!e.altKey || count === 0) return
@@ -291,22 +301,11 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
         }
         e.preventDefault()
       }}
-      onClose={(event) => {
-        if (event.currentTarget.open) return
-        opening.current++
-        setTarget(null)
-        setFileMessage(null)
-        if (editor.current) {
-          clearVersions(editor.current)
-          editor.current.dispose()
-          editor.current = null
-        }
-      }}
     >
       <header>
-        <h2>Diff {target ? `par rapport à ${compareHead ? 'HEAD' : target.base}` : ''}</h2>
+        <h2 ref={heading} tabIndex={-1}>Diff {target ? `par rapport à ${compareHead ? 'HEAD' : target.base}` : ''}</h2>
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
-        <button onClick={() => dialog.current?.close()}>Fermer</button>
+        <button onClick={onClose}>Fermer</button>
       </header>
       <div role="status">{status && !error && <p>{status}</p>}</div>
       {error && <p role="alert">{error}</p>}
@@ -358,6 +357,6 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
           onSuggestMessage={suggestMessage}
         />
       )}
-    </dialog>
+    </section>
   )
 }

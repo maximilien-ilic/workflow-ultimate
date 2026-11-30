@@ -23,6 +23,8 @@ ForegroundNormal=${foreground}
   })
   try {
     const page = await app.firstWindow()
+    const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
+    await themes.click()
     const follow = page.getByRole('checkbox', { name: 'Suivre le thème KDE' })
     const root = page.locator('html')
     const defaultColors = await root.evaluate((element) => {
@@ -39,6 +41,7 @@ ForegroundNormal=${foreground}
     writePalette('228,152,64')
     await expect(root).toHaveCSS('accent-color', 'rgb(228, 152, 64)')
     await page.reload()
+    await themes.click()
     await expect(follow).toBeChecked()
     await expect(root).toHaveCSS('accent-color', 'rgb(228, 152, 64)')
 

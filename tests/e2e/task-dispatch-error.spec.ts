@@ -38,7 +38,7 @@ test('le Kanban affiche un envoi échoué pendant sa fermeture et efface l’err
       .toEqual([{ id: task!.id, message: expect.stringContaining('ENOTDIR') }])
 
     await page.keyboard.press('Control+Shift+K')
-    const board = page.getByRole('dialog', { name: 'Tableau de tâches' })
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const failures = board.getByRole('list', { name: 'Échecs d’envoi' })
     await expect(failures).toContainText('Tâche à relancer')
     unlinkSync(workspaces)

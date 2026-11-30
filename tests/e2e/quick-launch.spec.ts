@@ -177,7 +177,7 @@ for (const { state, exited, label } of [
     })
     try {
       const page = await app.firstWindow()
-      await expect(page.getByRole('heading', { name: 'Workflow Ultimate' })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
       const gate = await app.evaluateHandle(({ BrowserWindow }) => {
         const contents = BrowserWindow.getAllWindows()[0]!.webContents
         let release!: () => void

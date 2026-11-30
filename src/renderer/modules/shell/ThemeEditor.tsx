@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { registerCommand } from '../palette/commands'
 import { getThemeSettings, setThemeSettings, subscribeTheme } from './app-theme'
+import { KdeTheme } from './KdeTheme'
 import { Button, Input } from './design-primitives'
 import {
   activeTheme, builtInThemes, colorLabels, colorTokens, defaultThemeId, hasLowContrast,
@@ -98,7 +99,7 @@ export function ThemeEditor() {
           ))}
         </div>
         <div className="theme-actions">
-          <Button disabled={full} onClick={() => {
+          <Button className="primary-action" disabled={full} onClick={() => {
             clearFeedback()
             const { scheme, colors } = builtInThemes[0]
             addTheme({ name: 'Nouveau thème', scheme, colors })
@@ -168,16 +169,16 @@ export function ThemeEditor() {
   )
 }
 
-export function ThemeButton({ enabled, settingsError }: { enabled: boolean; settingsError: string }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+export function ThemeWorkspace({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null)
   const settings = useSyncExternalStore(subscribeTheme, getThemeSettings)
   const light = activeTheme(settings).scheme === 'light'
 
   useEffect(() => registerCommand({
     id: 'shell.themes',
     title: 'Thèmes',
-    run: () => dialog.current?.showModal(),
-  }), [])
+    run: onOpen,
+  }), [onOpen])
 
   useEffect(() => registerCommand({
     id: 'shell.toggle-theme',
@@ -185,17 +186,17 @@ export function ThemeButton({ enabled, settingsError }: { enabled: boolean; sett
     run: () => selectTheme(builtInThemes[light ? 1 : 0].id),
   }), [light])
 
+  useLayoutEffect(() => {
+    if (active) heading.current?.focus()
+  }, [active])
+
   return (
-    <>
-      <Button disabled={!enabled} onClick={() => dialog.current?.showModal()}>Thèmes</Button>
-      <dialog className="theme-dialog" ref={dialog} aria-labelledby="theme-title">
-        <header>
-          <h2 id="theme-title">Thèmes</h2>
-          <Button onClick={() => dialog.current?.close()}>Fermer</Button>
-        </header>
-        {settingsError && <p role="alert">{settingsError}</p>}
-        <ThemeEditor />
-      </dialog>
-    </>
+    <section className="theme-workspace" aria-label="Thèmes" hidden={!active}>
+      <header className="shell-tile theme-toolbar">
+        <h2 ref={heading} tabIndex={-1}>Thèmes</h2>
+        <KdeTheme controls />
+      </header>
+      <ThemeEditor />
+    </section>
   )
 }

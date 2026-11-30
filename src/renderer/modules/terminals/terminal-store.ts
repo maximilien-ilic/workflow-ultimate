@@ -56,10 +56,10 @@ export const terminalStore = {
       tree: { type: 'pane', id: pane },
       activePane: pane,
     }
-    set({ tabs: [...state.tabs, tab], activeTab: tab.id })
+    set({ tabs: [...state.tabs, tab], activeTab: tab.id }, true)
   },
   // Onglet sur un terminal déjà lancé par le main (agent) : le volet s'y rattache au lieu d'en créer un.
-  openAttachedTab(cwd: string, title: string, paneId: string) {
+  openAttachedTab(cwd: string, title: string, paneId: string, requestFocus = false) {
     const tab: Tab = {
       id: crypto.randomUUID(),
       title,
@@ -67,7 +67,7 @@ export const terminalStore = {
       tree: { type: 'pane', id: paneId },
       activePane: paneId,
     }
-    set({ tabs: [...state.tabs, tab], activeTab: tab.id })
+    set({ tabs: [...state.tabs, tab], activeTab: tab.id }, requestFocus)
   },
   split(dir: 'row' | 'column') {
     const tab = activeTabOf()
@@ -75,7 +75,7 @@ export const terminalStore = {
     const pane = crypto.randomUUID()
     state.created.add(pane)
     const updated = { ...tab, tree: splitPane(tab.tree, tab.activePane, dir, pane), activePane: pane }
-    set({ tabs: state.tabs.map((t) => (t.id === tab.id ? updated : t)), activeTab: tab.id })
+    set({ tabs: state.tabs.map((t) => (t.id === tab.id ? updated : t)), activeTab: tab.id }, true)
   },
   focusPane(tabId: string, paneId: string, requestFocus = false) {
     if (!requestFocus && state.activeTab !== tabId) return

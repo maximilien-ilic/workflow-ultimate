@@ -150,7 +150,7 @@ window.wu.onTaskAgentStarted(({ session, terminalId, branch }) => {
 export function attachQuickAgent(session: QuickAgentStarted) {
   const title = `${agentLabel[session.agent]} · ${session.cwd.split('/').at(-1)}`
   agentStore.started(session.terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
-  terminalStore.openAttachedTab(session.cwd, title, session.terminalId)
+  terminalStore.openAttachedTab(session.cwd, title, session.terminalId, true)
 }
 
 // DESIGN.md §3 : une icône et un libellé pour chaque état (la couleur seule ne suffit pas).
@@ -191,5 +191,5 @@ export async function startAgent(
 export async function startAgentTab(cwd: string, label: string, agent: AgentSession['agent']): Promise<void> {
   const title = `${agentLabel[agent]} · ${label}`
   const terminalId = await startAgent(cwd, title, { agent })
-  terminalStore.openAttachedTab(cwd, title, terminalId)
+  terminalStore.openAttachedTab(cwd, title, terminalId, true)
 }

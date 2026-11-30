@@ -62,7 +62,7 @@ for (const theme of themes) {
       await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
       await page.getByRole('button', { name: theme.name, exact: true }).click()
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme.scheme)
-      await audit(page, 'Thèmes', 'dialog[open]')
+      await audit(page, 'Thèmes', '.theme-workspace')
       await page.keyboard.press('Escape')
       await page.getByRole('treeitem', { name: 'main', exact: true }).click()
       await expect(page.getByRole('region', { name: 'Pull request' })).toBeVisible()
@@ -86,6 +86,16 @@ for (const theme of themes) {
         await expect(dialog).toBeHidden()
       }
 
+      async function checkWorkspace(name: string, open: () => Promise<void>, ready: () => Promise<void>) {
+        await open()
+        const workspace = page.getByRole('region', { name, exact: true })
+        await expect(workspace).toBeVisible()
+        await ready()
+        await audit(page, name, 'main')
+        await page.keyboard.press('Escape')
+        await expect(workspace).toBeHidden()
+      }
+
       const press = (key: string) => () => page.keyboard.press(key)
       const command = (label: string) => async () => {
         await page.getByRole('button', { name: /^Commandes/ }).click()
@@ -101,13 +111,13 @@ for (const theme of themes) {
         await expect.soft(agent).toHaveCSS('background-color', theme.raised)
         await expect(agent.locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
       })
-      await checkDialog('Diff du worktree', press('Control+Shift+G'), async () => {
+      await checkWorkspace('Diff du worktree', press('Control+Shift+G'), async () => {
         await expect(page.getByRole('textbox', { name: 'Commentaire', exact: true })).toBeVisible()
-        await audit(page, 'Diff côte à côte', 'dialog[open]')
+        await audit(page, 'Diff côte à côte', 'main')
         await page.getByRole('button', { name: 'En ligne', exact: true }).click()
       })
       await page.evaluate((projectId) => window.wu.invoke('tasks:create', { projectId, title: 'Relire le diff', body: '' }), project.id)
-      await checkDialog('Tableau de tâches', press('Control+Shift+K'), () =>
+      await checkWorkspace('Tableau de tâches', press('Control+Shift+K'), () =>
         expect(page.getByText('Relire le diff', { exact: true })).toBeVisible())
       await checkDialog('Retirer le projet projet', () =>
         page.getByRole('button', { name: 'Retirer projet', exact: true }).click())

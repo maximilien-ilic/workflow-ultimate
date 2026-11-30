@@ -146,7 +146,7 @@ test('un projet récent sans worktree ne sélectionne pas un autre projet', asyn
   const app = await _electron.launch({ args, env })
   try {
     const main = await app.firstWindow()
-    await expect(main.getByRole('heading', { name: 'Workflow Ultimate' })).toBeVisible()
+    await expect(main.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
     const project = await main.evaluate(async ({ unavailable, other }) => {
       await window.wu.invoke('projects:add', { path: other })
       return window.wu.invoke('projects:add', { path: unavailable })

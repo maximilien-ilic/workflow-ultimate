@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
 import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, type Command } from './commands'
@@ -110,8 +111,9 @@ export function CommandPalette({
 
   return (
     <>
-      <button ref={opener} type="button" disabled={!enabled} onClick={show}>
-        Commandes ({paletteKeybinding})
+      <button ref={opener} type="button" disabled={!enabled} onClick={show}
+        aria-label={`Commandes (${paletteKeybinding})`} title={`Commandes (${paletteKeybinding})`}>
+        <Search aria-hidden="true" size={18} />
       </button>
       <dialog
         ref={dialog}
