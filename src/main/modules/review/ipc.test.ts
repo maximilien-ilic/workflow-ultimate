@@ -48,6 +48,9 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     const target = { projectId: otherProject.id, worktreePath: other }
     await invoke('review:addComment', { ...target, ...draft })
     const wrongProject = { ...target, projectId: project.id }
+    await expect(invoke('review:worktreePrState', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
+    await expect(invoke('review:worktreePrState', { ...target, extra: true })).rejects.toThrow(/Requête IPC invalide/)
+    await expect(invoke('review:worktreePrState', target)).resolves.toBe('none')
     await expect(invoke('review:comments', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:addComment', { ...wrongProject, ...draft }))
       .rejects.toThrow(/n'est pas un worktree de ce projet/)

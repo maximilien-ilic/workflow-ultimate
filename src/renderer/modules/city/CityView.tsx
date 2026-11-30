@@ -46,6 +46,12 @@ export default function CityView({
   }, [])
 
   useEffect(() => {
+    if (!failed) return
+    scene.current?.dispose()
+    scene.current = null
+  }, [failed])
+
+  useEffect(() => {
     if (!ready || failed) return
     scene.current?.recolor(colors)
   }, [colors, ready, failed])
@@ -104,6 +110,7 @@ export default function CityView({
               className="city-pin city-agent-pin"
               aria-label={`${label}, ${stateLabel[session.state].text}, ${tree}`}
               aria-pressed={selected?.session.id === session.id}
+              aria-controls="city-agent-sheet"
               title={label}
               ref={(element) => {
                 if (element) pins.current.agents.set(session.id, element)
@@ -138,5 +145,3 @@ export default function CityView({
     </section>
   )
 }
-
-export type CityViewProps = Parameters<typeof CityView>[0]

@@ -105,3 +105,10 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
 - Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). La notification d'erreur qui ouvre le terminal est prévue après la v1.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.
+
+## 8. Ville des agents
+
+- Un espace « Ville » présente l’île de Lac Rouge, ses chantiers et ses mascottes. La fiche et la liste à droite donnent l’état, la tâche liée et le worktree, avec un accès au terminal de la session.
+- Les noms au-dessus des mascottes sont des boutons. Ils ouvrent la même fiche que la liste, au clic et au clavier. La liste reste disponible si WebGL est indisponible.
+- Les bâtiments, le ciel et le lac suivent le thème actif à chaud. Les vêtements identifient Claude Code en rouge et Codex en bleu. L’état combine le libellé et le symbole, avec un ✕ à la couleur d’erreur du thème.
+- Glisser fait pivoter la vue et la molette règle le zoom. Le bouton Recentrer rétablit la vue initiale. Le bouton Pause suspend l’animation et le mouvement réduit place les mascottes directement à leur destination.

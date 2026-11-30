@@ -67,7 +67,7 @@ export function CityAgents({
   return (
     <aside className="city-agents" aria-label="Agents de la ville">
       {selected && (
-        <Panel className="city-agent-sheet" aria-label="Fiche de l’agent">
+        <Panel className="city-agent-sheet" id="city-agent-sheet" aria-label="Fiche de l’agent">
           <div
             className="city-portrait"
             ref={portrait}
@@ -76,7 +76,7 @@ export function CityAgents({
           >
             <span aria-hidden="true">{glyphs[selected.species]}</span>
           </div>
-          <h2>{selected.label}</h2>
+          <h2 aria-live="polite">{selected.label}</h2>
           <AgentDetails agent={selected} />
           {selected.session.terminalId ? (
             <Button onClick={() => onOpenTerminal(selected.session.terminalId!)}>Ouvrir le terminal</Button>
@@ -93,6 +93,7 @@ export function CityAgents({
             <li key={agent.session.id}>
               <Button
                 aria-pressed={selected?.session.id === agent.session.id}
+                aria-controls="city-agent-sheet"
                 onClick={() => onSelect(agent.session.id)}
               >
                 {agent.label}

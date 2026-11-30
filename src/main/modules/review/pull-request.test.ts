@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createPullRequest, gh, GH_MAX_OUTPUT_BYTES, readBranchPullRequest, readPullRequest } from './pull-request'
+import { createPullRequest, gh, GH_MAX_OUTPUT_BYTES, readBranchPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
 
 let repo: string
 let publishedSha: string
@@ -206,4 +206,26 @@ it('cherche la PR d’une branche supprimée sans adopter l’upstream d’une b
   `)
 
   await expect(readBranchPullRequest(repo, deletedBranch, Date.now())).resolves.toBe('OPEN')
+})
+
+it.each([
+  ['OPEN', 'open'],
+  ['MERGED', 'merged'],
+  ['CLOSED', 'closed'],
+] as const)('lit l’état %s du worktree en une seule requête gh', async (state, expected) => {
+  const date = new Date(Date.now() + 60_000).toISOString()
+  writeFileSync(join(repo, 'gh'), `#!/bin/sh
+[ "$1 $2" = 'pr list' ] && [ "$3" = '--repo=github.com/example/projet' ] &&
+  [ "$4" = '--head=feat/42-contexte' ] || exit 2
+echo '[{"state":"${state}","headRepository":{"nameWithOwner":"example/projet"},"closedAt":"${date}"}]'
+`, { mode: 0o700 })
+  await expect(readWorktreePrState(repo, 'feat/42-contexte')).resolves.toBe(expected)
+})
+
+it('écarte les PR d’un fork et les anciennes PR terminées avant le commit courant', async () => {
+  fakeGh(`echo '[
+    {"state":"OPEN","headRepository":{"nameWithOwner":"autre/projet"},"closedAt":null},
+    {"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"closedAt":"2000-01-01T00:00:00Z"}
+  ]'`)
+  await expect(readWorktreePrState(repo, 'feat/42-contexte')).resolves.toBe('none')
 })

@@ -85,3 +85,19 @@ it('partage un import en cours et accepte une nouvelle tentative après son éch
   await expect(invoke('tasks:importIssues', { projectId })).resolves.toEqual([])
   expect(syncIssues).toHaveBeenCalledTimes(2)
 })
+
+it('retourne seulement les titres liés aux sessions UUID demandées', async () => {
+  const sessionId = randomUUID()
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/repo', 'done', 1, 1)").run(sessionId)
+  db.prepare("INSERT INTO tasks (project_id, title, body, status, agent_session_id) VALUES (?, 'Ville', 'Privé', 'done', ?)").run(projectId, sessionId)
+  await expect(invoke('tasks:sessionTitles', { sessionIds: [randomUUID(), sessionId] })).resolves.toEqual({ [sessionId]: 'Ville' })
+  await expect(invoke('tasks:sessionTitles', { sessionIds: [] })).resolves.toEqual({})
+})
+
+it.each([
+  { sessionIds: ['invalide'] },
+  { sessionIds: Array.from({ length: 201 }, () => randomUUID()) },
+  { sessionIds: [], extra: true },
+])('refuse une demande de titres hors contrat', async (request) => {
+  await expect(invoke('tasks:sessionTitles', request)).rejects.toThrow(/Requête IPC invalide/)
+})

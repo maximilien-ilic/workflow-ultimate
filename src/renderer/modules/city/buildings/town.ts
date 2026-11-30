@@ -38,13 +38,13 @@ export function buildTown(scene: THREE.Scene, layout: CityLayout, kit: TownKit) 
       const activePaths = new Set(
         agents.filter(({ session }) => session.state === 'working').map(({ session }) => session.cwd),
       )
-      open = worktrees.some(({ pullRequest }) => pullRequest === 'OPEN')
-      merged = worktrees.some(({ pullRequest }) => pullRequest === 'MERGED')
+      open = worktrees.some(({ pullRequest }) => pullRequest === 'open')
+      merged = worktrees.some(({ pullRequest }) => pullRequest === 'merged')
       cranes = []
       for (const worktree of worktrees) {
         const site = sites.get(worktree.path)!
         const working = activePaths.has(worktree.path)
-        site.update(working, worktree.pullRequest === 'MERGED')
+        site.update(working, worktree.pullRequest === 'merged')
         if (working) cranes.push(site)
       }
     },

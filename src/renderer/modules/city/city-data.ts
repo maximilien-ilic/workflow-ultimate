@@ -1,4 +1,4 @@
-import type { AgentSession } from '../../../shared/ipc'
+import type { AgentSession, WorktreePrState } from '../../../shared/ipc'
 
 export type CityAgent = {
   session: AgentSession
@@ -8,7 +8,7 @@ export type CityAgent = {
 export type CityWorktree = {
   path: string
   label: string
-  pullRequest?: 'OPEN' | 'MERGED'
+  pullRequest?: WorktreePrState
 }
 
 export type CityData = {
