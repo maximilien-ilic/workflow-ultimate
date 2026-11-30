@@ -17,14 +17,19 @@ type Live = {
   terminalId: string
   owner: WebContents
   activitySince?: number
-  activity?: { ts: number; timer: ReturnType<typeof setTimeout> }
+  activityTimer?: ReturnType<typeof setTimeout>
 }
 
-const activityTimeout = 20_000
+const activityTimeout: Record<AgentActivity, number> = {
+  code: 60_000,
+  tests: 10 * 60_000,
+  review: 60_000,
+  other: 60_000,
+}
 
 function clearActivity(session: Live) {
-  clearTimeout(session.activity?.timer)
-  session.activity = undefined
+  clearTimeout(session.activityTimer)
+  session.activityTimer = undefined
 }
 
 function publishActivity(sessionId: string, session: Live, activity: AgentActivity | null) {
@@ -78,14 +83,15 @@ export function registerAgentHandlers(
     const now = Date.now()
     if (!session || current?.agent !== 'claude-code' || current.state !== 'working') return
     // Un hook asynchrone peut terminer après un changement d’état ou après un appel plus récent.
-    const since = session.activity?.ts ?? session.activitySince ?? current.updated_at
-    if (ts < since || ts > now || now - ts >= activityTimeout) return
+    const since = session.activitySince ?? current.updated_at
+    const remaining = activityTimeout[activity] - (now - ts)
+    if (ts < since || ts > now || remaining <= 0) return
     clearActivity(session)
-    const timer = setTimeout(() => {
-      session.activity = undefined
+    session.activitySince = ts
+    session.activityTimer = setTimeout(() => {
+      session.activityTimer = undefined
       publishActivity(sessionId, session, null)
-    }, activityTimeout - (now - ts)).unref()
-    session.activity = { ts, timer }
+    }, remaining).unref()
     publishActivity(sessionId, session, activity)
   }
 
@@ -100,7 +106,7 @@ export function registerAgentHandlers(
     // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
     if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
       session.activitySince = Date.now()
-      if (session.activity) {
+      if (session.activityTimer) {
         clearActivity(session)
         publishActivity(sessionId, session, null)
       }

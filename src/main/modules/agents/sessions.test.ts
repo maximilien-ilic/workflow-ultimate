@@ -264,9 +264,9 @@ it.each(['needs-input', 'turn-finished', 'error', 'expiration'] as const)(
       expect(onStateChange).toHaveBeenCalledTimes(1)
 
       if (ending === 'expiration') {
-        vi.advanceTimersByTime(19_000)
+        vi.advanceTimersByTime(599_000)
         activity()
-        vi.advanceTimersByTime(19_999)
+        vi.advanceTimersByTime(599_999)
         expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity: 'tests' }))
         vi.advanceTimersByTime(1)
         expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', {
@@ -279,7 +279,7 @@ it.each(['needs-input', 'turn-finished', 'error', 'expiration'] as const)(
         })
         event.sender.send.mockClear()
         activity()
-        vi.advanceTimersByTime(20_000)
+        vi.advanceTimersByTime(600_000)
         expect(event.sender.send).not.toHaveBeenCalled()
       }
     } finally {
@@ -315,3 +315,32 @@ it('ignore les activités asynchrones plus anciennes et efface le dernier outil 
     vi.useRealTimers()
   }
 })
+
+
+it.each(['code', 'review', 'other'] as const)(
+  'expire %s après une minute et ne réactive pas un ancien test',
+  async (activity) => {
+    vi.useFakeTimers()
+    try {
+      spawn.mockResolvedValue(1)
+      const terminalId = crypto.randomUUID()
+      const { id } = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size }) as { id: string }
+      const hook = { agent: 'claude-code' as const, sessionId: id }
+      agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'prompt-submitted' } })
+      const oldTest = { ...hook, ts: Date.now(), event: { type: 'activity', activity: 'tests' } as const }
+      agents.onSocketEvent(oldTest)
+      vi.advanceTimersByTime(100)
+      agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'activity', activity } })
+      vi.advanceTimersByTime(59_999)
+      expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity }))
+      vi.advanceTimersByTime(1)
+      expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity: null }))
+      event.sender.send.mockClear()
+      agents.onSocketEvent(oldTest)
+      vi.advanceTimersByTime(540_000)
+      expect(event.sender.send).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)

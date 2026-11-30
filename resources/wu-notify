@@ -9,14 +9,14 @@ const timestamp = Date.now()
 const maxToolPayloadBytes = 1024 * 1024
 const editingTools = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 const readingTools = new Set(['Read', 'Grep', 'Glob'])
-const testCommands = new Set([
+const testCommands = [
   'npm test', 'npm run test', 'npm run test:unit', 'npm run test:e2e',
   'pnpm test', 'pnpm run test', 'pnpm run test:unit', 'pnpm run test:e2e',
   'yarn test', 'yarn test:unit', 'yarn test:e2e', 'bun test',
   'vitest', 'vitest run', 'npx vitest run', 'npx playwright test',
   'pytest', 'python -m pytest', 'python3 -m pytest', 'node --test',
   'go test', 'go test ./...', 'cargo test', 'cargo test --workspace',
-])
+]
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function codexThreadId(payload) {
@@ -27,6 +27,13 @@ function codexThreadId(payload) {
   } catch {
     // Un payload absent ou illisible ne doit pas empêcher de signaler la fin du tour.
   }
+}
+
+function isTestCommand(command) {
+  // Limite volontaire aux mots simples : aucune expansion ni syntaxe shell.
+  if (typeof command !== 'string' || /[^a-zA-Z0-9_./@:=%+, \t-]/.test(command)) return false
+  const normalized = command.trim().replace(/[ \t]+/g, ' ')
+  return testCommands.some((prefix) => normalized === prefix || normalized.startsWith(prefix + ' '))
 }
 
 async function toolActivity() {
@@ -42,8 +49,7 @@ async function toolActivity() {
   if (payload?.hook_event_name !== 'PreToolUse' || typeof payload.tool_name !== 'string') return
   if (editingTools.has(payload.tool_name)) return 'code'
   if (readingTools.has(payload.tool_name)) return 'review'
-  const command = payload.tool_input?.command
-  if (payload.tool_name === 'Bash' && typeof command === 'string' && testCommands.has(command.trim())) {
+  if (payload.tool_name === 'Bash' && isTestCommand(payload.tool_input?.command)) {
     return 'tests'
   }
   return 'other'

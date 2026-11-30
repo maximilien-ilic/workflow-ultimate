@@ -94,6 +94,16 @@ describe('agent events socket', () => {
 
   it.each([
     ['Bash', { command: 'npm test' }, 'tests'],
+    ['Bash', { command: 'npm test -- src/x' }, 'tests'],
+    ['Bash', { command: 'npx vitest run src/x.test.ts --maxWorkers=1' }, 'tests'],
+    ['Bash', { command: 'npx playwright test tests/e2e/y' }, 'tests'],
+    ['Bash', { command: 'npm testament' }, 'other'],
+    ['Bash', { command: 'npm test; touch /tmp/x' }, 'other'],
+    ['Bash', { command: 'npm test | cat' }, 'other'],
+    ['Bash', { command: 'npm test < /tmp/x' }, 'other'],
+    ['Bash', { command: 'npm test\n' }, 'other'],
+    ['Bash', { command: 'npm test $(whoami)' }, 'other'],
+    ['Bash', { command: 'npm test `whoami`' }, 'other'],
     ['Bash', { command: 'npm run test:e2e' }, 'tests'],
     ['Bash', { command: '  go test ./...  ' }, 'tests'],
     ['Bash', { command: 'npm test && touch /privé' }, 'other'],
