@@ -1,16 +1,18 @@
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { AgentHeader } from '../agents/AgentHeader'
 import { agentStore, stateLabel } from '../agents/agent-store'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { registerCommand, type Command } from '../palette/commands'
 import { selectionLabel, worktreeLabel, type ProjectGroup, type WorktreeSelection } from '../projects/workspace'
-import { Button } from '../shell/design-primitives'
+import { Tabs } from '../shell/design-primitives'
 import { paneIds } from './pane-tree'
 import type { PaneTree } from './pane-tree'
 import { terminalStore, type Tab } from './terminal-store'
 import './terminals.css'
 
 const TerminalView = lazy(() => import('./TerminalView').then(({ TerminalView }) => ({ default: TerminalView })))
+
+const wheelLinePixels = 16
 
 const terminalCommands: Command[] = [
   {
@@ -84,11 +86,13 @@ function tabTitle(tab: Tab) {
   const state = paneIds(tab.tree)
     .map((id) => agentStore.stateOf(id))
     .find(Boolean)
-  if (!state) return tab.title
+  const title = <span className="terminal-tab-title">{tab.title}</span>
+  if (!state) return title
   const { text } = stateLabel[state]
   return (
     <>
-      <AgentStateIcon state={state} /> {tab.title} <span>({text})</span>
+      {title}
+      <span className="terminal-tab-state"><AgentStateIcon state={state} /> <span>({text})</span></span>
     </>
   )
 }
@@ -100,6 +104,8 @@ export function TerminalArea({ selection, groups, visible }: {
 }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
+  const tabList = useRef<HTMLDivElement>(null)
+  const hasTabs = tabs.length > 0
   const worktreePath = selection?.worktree.path
   const worktreeTitle = selection && selectionLabel(selection)
 
@@ -122,30 +128,59 @@ export function TerminalArea({ selection, groups, visible }: {
     return () => unregister.forEach((remove) => remove())
   }, [])
 
+  useEffect(() => {
+    const list = tabList.current
+    if (!list) return
+    const scrollTabs = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+          list.scrollWidth === list.clientWidth) return
+      event.preventDefault()
+      const distance = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? wheelLinePixels
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? list.clientWidth : 1
+      list.scrollLeft += event.deltaY * distance
+    }
+    list.addEventListener('wheel', scrollTabs, { passive: false })
+    return () => list.removeEventListener('wheel', scrollTabs)
+  }, [hasTabs])
+
+  useLayoutEffect(() => {
+    const list = tabList.current
+    if (!list || !visible) return
+    const active = list.querySelector('[aria-selected="true"]')
+    const reveal = () => active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    reveal()
+    const resize = new ResizeObserver(reveal)
+    resize.observe(list)
+    return () => resize.disconnect()
+  }, [activeTab, visible])
+
   const branches = new Map(groups.flatMap(({ worktrees }) => worktrees.map((worktree) => [worktree.path, worktreeLabel(worktree)])))
-  if (tabs.length === 0) return <p className="terminal-empty shell-tile">Aucun terminal ouvert.</p>
+  if (!hasTabs) return <p className="terminal-empty shell-tile">Aucun terminal ouvert.</p>
   return (
-    <section className="terminal-area" aria-label="Terminaux">
-      <div role="tablist" aria-label="Onglets de terminaux">
-        {tabs.map((tab, i) => (
-          <Button
-            key={tab.id}
-            role="tab"
-            aria-selected={tab.id === activeTab}
-            onClick={() => terminalStore.selectTab(i)}
-          >
-            {tabTitle(tab)}
-          </Button>
+    <Tabs.Root asChild value={activeTab ?? ''} activationMode="manual"
+      onValueChange={(id) => terminalStore.selectTab(tabs.findIndex((tab) => tab.id === id))}>
+      <section className="terminal-area" aria-label="Terminaux">
+        <Tabs.List ref={tabList} aria-label="Onglets de terminaux">
+          {tabs.map((tab, index) => (
+            <Tabs.Tab key={tab.id} value={tab.id} title={tab.title}
+              onClick={() => {
+                if (tab.id === activeTab && tabList.current?.contains(document.activeElement)) {
+                  terminalStore.selectTab(index)
+                }
+              }}>
+              {tabTitle(tab)}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        {/* Les terminaux continuent à recevoir leur sortie dans les onglets inactifs. */}
+        {tabs.map((tab) => (
+          <Tabs.Content key={tab.id} value={tab.id} forceMount className="terminal-tab" hidden={tab.id !== activeTab}>
+            <Suspense fallback={null}>
+              <Panes tab={tab} branch={branches.get(tab.cwd)} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
+            </Suspense>
+          </Tabs.Content>
         ))}
-      </div>
-      {/* Les onglets inactifs restent montés (masqués) : leurs terminaux continuent d'afficher la sortie. */}
-      {tabs.map((tab) => (
-        <div key={tab.id} role="tabpanel" className="terminal-tab" hidden={tab.id !== activeTab}>
-          <Suspense fallback={null}>
-            <Panes tab={tab} branch={branches.get(tab.cwd)} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
-          </Suspense>
-        </div>
-      ))}
-    </section>
+      </section>
+    </Tabs.Root>
   )
 }

@@ -1,24 +1,30 @@
-import { polar, type Place, type Point } from './placement'
+import { cityHome, citySceneScale, polar, type Place, type Point } from './placement'
 
 const pathRadius = 8
 const maxArcStep = 0.16
 const rowCapacity = 4
-const frontClearance = 3
+const frontClearance = 3.6
 const rowDepth = 2.4
+const columnSpacing = 2.4
 
 export function agentSpot(place: Place, index: number, count: number) {
   const row = Math.floor(index / rowCapacity)
   const column = index % rowCapacity
   const columns = Math.min(rowCapacity, count - row * rowCapacity)
   const rows = Math.ceil(count / rowCapacity)
-  const depth = Math.min(rowDepth, Math.hypot(place.x, place.z) - frontClearance - pathRadius - 0.6)
-  const spacing = Math.min(1.35, depth / Math.max(1, rows - 1))
-  const offset = (column - (columns - 1) / 2) * 1.35
-  const forward = polar(place.angle, frontClearance + row * spacing)
+  const radius = Math.hypot(place.x, place.z)
+  const cameraRange = cityHome.distance * Math.cos(cityHome.pitch) * citySceneScale(radius)
+  const camera = polar(Math.PI / 2 - cityHome.yaw, cameraRange)
+  const facing = Math.atan2(camera.z - place.z, camera.x - place.x)
+  const depth = Math.min(rowDepth, radius - frontClearance - pathRadius - 0.4)
+  const spacing = rows > 1 ? Math.min(columnSpacing, depth / (rows - 1)) : columnSpacing
+  const offset = (column - (columns - 1) / 2) * columnSpacing
+  const forward = polar(facing, frontClearance + row * spacing)
+  const sideways = polar(facing + Math.PI / 2, offset)
   return {
-    x: place.x - forward.x - offset * Math.sin(place.angle),
-    z: place.z - forward.z + offset * Math.cos(place.angle),
-    scale: Math.min(1, spacing / 1.35),
+    x: place.x + forward.x + sideways.x,
+    z: place.z + forward.z + sideways.z,
+    scale: Math.min(1, spacing / columnSpacing),
   }
 }
 

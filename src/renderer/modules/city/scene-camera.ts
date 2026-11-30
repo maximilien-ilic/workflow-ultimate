@@ -1,11 +1,11 @@
 import { PerspectiveCamera, Vector2, type WebGLRenderer } from 'three'
 
-const home = { yaw: 0.78, pitch: 0.56, distance: 40 }
+import { cityHome } from './placement'
 
 export function createCityCamera() {
   const camera = new PerspectiveCamera(42, 1, 0.1, 200)
   const size = new Vector2()
-  const view = { ...home }
+  const view = { ...cityHome }
 
   return {
     camera,
@@ -37,7 +37,7 @@ export function createCityCamera() {
       view.distance = Math.max(16, Math.min(70, view.distance * (1 + delta * 0.001)))
     },
     reset() {
-      Object.assign(view, home)
+      Object.assign(view, cityHome)
     },
   }
 }

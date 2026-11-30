@@ -36,6 +36,17 @@ describe('trajets autour du lac', () => {
     expect(spots.every(({ x, z }) => Math.hypot(x, z) > 8)).toBe(true)
   })
 
+  it('place les agents du chantier proche devant le bâtiment dans la vue initiale', () => {
+    const worktree = layoutCity(['chantier']).sites.get('chantier')!
+    const a = agentSpot(worktree, 0, 2)
+    const b = agentSpot(worktree, 1, 2)
+    // Le premier chantier et la caméra partagent la diagonale x/z de départ.
+    for (const spot of [a, b]) {
+      expect(spot.x + spot.z).toBeGreaterThan(worktree.x + worktree.z)
+    }
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(2)
+  })
+
   it('consomme la distance restante au passage d’un point intermédiaire', () => {
     const points = [
       { x: 1, z: 0 },

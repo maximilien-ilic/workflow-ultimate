@@ -35,7 +35,29 @@
   background: color-mix(in srgb, var(--panel) 92%, transparent);
 }
 
-.terminal-area [role='tab'] { flex: none; }
+.terminal-area [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  max-inline-size: 100%;
+}
+
+.terminal-tab-title {
+  max-inline-size: 28ch;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-tab-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .terminal-area [role='tab'][aria-selected='true'] { border-color: var(--accent); }
 .terminal-empty { align-self: start; margin: 0; padding: 12px 14px; }
 

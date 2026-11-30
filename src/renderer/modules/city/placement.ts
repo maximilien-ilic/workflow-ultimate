@@ -8,6 +8,12 @@ export type Place = Point & { angle: number }
 export type Landmark = 'square' | 'inn' | 'port' | 'lighthouse' | 'observatory'
 
 const baseRadius = 13.6
+const islandMargin = 7
+export const cityHome = { yaw: 0.78, pitch: 0.56, distance: 40 }
+
+export function citySceneScale(radius: number): number {
+  return (radius + islandMargin) / (baseRadius + islandMargin)
+}
 const buildingClearance = 6
 const quarter = Math.PI / 4
 const siteAngles = [quarter, -quarter, -3 * quarter]
