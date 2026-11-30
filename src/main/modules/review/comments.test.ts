@@ -35,16 +35,25 @@ it('conserve les commentaires par worktree et marque uniquement le lot effective
   expect(comments.list(another)[0]?.sentAt).toBeNull()
 })
 
-it('garde les commentaires en attente quand le PTY refuse l’écriture', async () => {
+it('refuse un envoi concurrent et permet de réessayer après le refus du PTY', async () => {
   const comments = createReviewComments(db)
   comments.add(target, { path: 'a', line: 1, side: 'after', body: 'Question' })
   let failWrite!: (error: Error) => void
   const write = new Promise<void>((_, reject) => { failWrite = reject })
   const sending = comments.send(target, () => write)
+  const retry = vi.fn(async () => {})
+  try {
+    expect(comments.list(target)[0]?.sentAt).toBeNull()
+    await expect(comments.send(target, retry)).rejects.toThrow(/déjà en cours/)
+    expect(retry).not.toHaveBeenCalled()
+  } finally {
+    failWrite(new Error('PTY fermé'))
+    await expect(sending).rejects.toThrow('PTY fermé')
+  }
   expect(comments.list(target)[0]?.sentAt).toBeNull()
-  failWrite(new Error('PTY fermé'))
-  await expect(sending).rejects.toThrow('PTY fermé')
-  expect(comments.list(target)[0]?.sentAt).toBeNull()
+  await expect(comments.send(target, retry)).resolves.toBe(1)
+  expect(retry).toHaveBeenCalledOnce()
+  expect(comments.list(target)[0]?.sentAt).toEqual(expect.any(Number))
 })
 
 it('migre les anciens commentaires avec un côté indéterminé', async () => {
