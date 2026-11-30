@@ -51,6 +51,26 @@ it('ne déduit pas d’issue d’une branche héritée appartenant à une tâche
   })
 })
 
+it.each([19_995, 20_001])('préserve la fermeture du ticket quand le texte contient %i caractères avant la directive', async (length) => {
+  const details = 'a'.repeat(length)
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty',
+    '-qm', 'feat: préparer la revue', '-m', `${details}\n\nCloses #42`)
+  fakeGh('echo "[]"')
+
+  await expect(readPullRequest(repo)).resolves.toMatchObject({
+    kind: 'draft', body: `${details.slice(0, 19_988)}\n\nCloses #42`,
+  })
+})
+
+it('conserve une directive de fermeture déjà présente à la limite du brouillon', async () => {
+  const body = `${'a'.repeat(19_988)}\n\ncloses #42`
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty',
+    '-qm', 'feat: préparer la revue', '-m', `${body}\n\nSuite du message`)
+  fakeGh('echo "[]"')
+
+  await expect(readPullRequest(repo)).resolves.toMatchObject({ kind: 'draft', body })
+})
+
 it.each([['pending', 8], ['fail', 1]])('conserve les checks %s même si gh sort avec le code %i', async (bucket, code) => {
   fakeGh(`
     case "$2" in
