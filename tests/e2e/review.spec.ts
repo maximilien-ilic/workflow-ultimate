@@ -195,3 +195,71 @@ test('annonce le chargement du diff puis du fichier sélectionné', async () => 
     await app.close()
   }
 })
+
+test('le diff suit à chaud les thèmes de l’application et de KDE', async () => {
+  const repo = join(dir, 'proj')
+  const config = join(dir, 'config')
+  mkdirSync(repo)
+  mkdirSync(config)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  git('init', '-qb', 'main')
+  writeFileSync(join(repo, 'exemple.txt'), 'avant\n')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+  writeFileSync(join(repo, 'exemple.txt'), 'après\n')
+
+  const kdeglobals = join(config, 'kdeglobals')
+  function writePalette(background: string, foreground: string) {
+    writeFileSync(kdeglobals + '.new', `[Colors:Window]
+BackgroundNormal=${background}
+ForegroundNormal=${foreground}
+`)
+    renameSync(kdeglobals + '.new', kdeglobals)
+  }
+  writePalette('24,32,48', '235,238,245')
+
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
+    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: config },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+G')
+    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    await expect(review.locator('.editor.original')).toContainText('avant')
+    await expect(review.locator('.editor.modified')).toContainText('après')
+
+    async function expectColors(background: string, foreground: string) {
+      for (const side of ['original', 'modified']) {
+        const pane = review.locator(`.editor.${side}`)
+        await expect(pane.locator('.monaco-editor-background')).toHaveCSS('background-color', background)
+        await expect(pane.locator('.view-line span span').first()).toHaveCSS('color', foreground)
+      }
+    }
+
+    async function runCommand(name: string) {
+      await page.keyboard.press('Control+Shift+P')
+      const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+      await palette.getByRole('combobox').fill(name)
+      await palette.getByRole('option', { name, exact: true }).click()
+      await expect(review).toBeVisible()
+    }
+
+    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
+    await runCommand('Passer au thème clair')
+    await expectColors('rgb(247, 248, 251)', 'rgb(32, 39, 52)')
+    await runCommand('Passer au thème sombre')
+    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
+    await runCommand('Suivre le thème KDE')
+    await expectColors('rgb(24, 32, 48)', 'rgb(235, 238, 245)')
+    writePalette('246,240,228', '25,38,50')
+    await expectColors('rgb(246, 240, 228)', 'rgb(25, 38, 50)')
+    await runCommand('Utiliser le thème de l’application')
+    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
+  } finally {
+    await app.close()
+  }
+})
