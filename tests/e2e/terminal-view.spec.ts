@@ -178,22 +178,36 @@ test('un collage plus long que la borne du canal arrive entier, dans l’ordre',
     args: ['out/main/index.js'],
     env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
   })
-  const page = await app.firstWindow()
-  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
-  await page.reload()
-  await page.getByRole('button', { name: 'Terminal dans collage' }).click()
-  const host = page.locator('.terminal-host').first()
-  const id = (await host.getAttribute('data-terminal-id'))!
-  await host.click()
-  // Mode non canonique : sinon le TTY Linux tronque toute ligne au-delà de 4 096 caractères.
-  await page.keyboard.type('stty -icanon -echo; echo pret-$((1+1)); head -c 70000 | wc -c; stty sane\n')
-  // Coller seulement quand head lit déjà : sinon le collage arrive dans l'éditeur de ligne du shell.
-  await expect.poll(() => screenOf(page, id)).toMatch(/^pret-2$/m)
-  // 70 000 caractères : au-delà de la borne de 65 536 du canal terminal:write, il faut découper.
-  await app.evaluate(({ clipboard }) => clipboard.writeText('x'.repeat(70000)), undefined)
-  await page.keyboard.press('Control+Shift+V')
-  await expect.poll(() => screenOf(page, id), { timeout: 15_000 }).toMatch(/^70000$/m)
-  await app.close()
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Terminal dans collage' }).click()
+    const host = page.locator('.terminal-host').first()
+    const id = (await host.getAttribute('data-terminal-id'))!
+    await host.click()
+    // Mode non canonique : sinon le TTY Linux tronque toute ligne au-delà de 4 096 caractères.
+    await page.keyboard.type('stty -icanon -echo; echo pret-$((1+1)); head -c 70000 | wc -c; stty sane\n')
+    // Coller seulement quand head lit déjà : sinon le collage arrive dans l'éditeur de ligne du shell.
+    await expect.poll(() => screenOf(page, id)).toMatch(/^pret-2$/m)
+    // Le navigateur ne doit pas coller une seconde fois après le gestionnaire xterm.
+    const shortcut = await page.evaluateHandle(() => {
+      const { promise, resolve } = Promise.withResolvers<boolean>()
+      document.addEventListener('keydown', function onKeyDown(event) {
+        if (!event.ctrlKey || !event.shiftKey || event.code !== 'KeyV') return
+        document.removeEventListener('keydown', onKeyDown)
+        resolve(event.defaultPrevented)
+      })
+      return { handled: promise }
+    })
+    // 70 000 caractères : au-delà de la borne de 65 536 du canal terminal:write, il faut découper.
+    await app.evaluate(({ clipboard }) => clipboard.writeText('x'.repeat(70000)), undefined)
+    await page.keyboard.press('Control+Shift+V')
+    expect(await shortcut.evaluate(({ handled }) => handled)).toBe(true)
+    await expect.poll(() => screenOf(page, id), { timeout: 15_000 }).toMatch(/^70000$/m)
+  } finally {
+    await app.close()
+  }
 })
 
 test('un split pendant un collage ne laisse pas la frappe suivante doubler le collage', async () => {

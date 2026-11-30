@@ -102,6 +102,8 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
         return false
       }
       if (ctrlShift && e.code === 'KeyV') {
+        // Chromium émettrait aussi un événement paste pour ce même raccourci.
+        e.preventDefault()
         void navigator.clipboard.readText().then((text) => term.paste(text))
         return false
       }
