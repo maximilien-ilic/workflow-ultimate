@@ -359,6 +359,78 @@ test('retente le redimensionnement du PTY après un rejet sans changement de tai
   }
 })
 
+for (const entry of ['palette', 'raccourci'] as const) {
+  test(`Nouveau terminal par ${entry} utilise le worktree sélectionné puis l’onglet actif`, async () => {
+    const repo = join(dir, 'projet')
+    const branch = 'branche'
+    const worktreePath = join(dir, 'worktree')
+    execFileSync('git', ['init', '-q', '-b', 'main', repo])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+      'commit', '--allow-empty', '-qm', 'Initial'])
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-qb', branch, worktreePath])
+    const app = await _electron.launch({
+      args: ['out/main/index.js'],
+      env: {
+        ...process.env,
+        HOME: dir,
+        SHELL: '/bin/bash',
+        INPUTRC: '/dev/null',
+        XDG_DATA_HOME: join(dir, 'data'),
+        XDG_CONFIG_HOME: join(dir, 'config'),
+        WU_EXPECTED_CWD: worktreePath,
+      },
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+      await page.reload()
+
+      const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
+      const worktree = tree.getByRole('treeitem', { name: branch, exact: true })
+      await worktree.click()
+      await expect(worktree).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByText('Aucun terminal ouvert.')).toBeVisible()
+
+      async function openTerminal() {
+        if (entry === 'raccourci') {
+          await page.keyboard.press('Control+Shift+T')
+          return
+        }
+        await page.keyboard.press('Control+Shift+P')
+        const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+        const search = palette.getByRole('combobox')
+        await search.fill('Nouveau terminal')
+        await expect(palette.getByRole('option', { selected: true })).toContainText('Nouveau terminal')
+        await search.press('Enter')
+        await expect(palette).toBeHidden()
+      }
+
+      const terminals = page.getByRole('region', { name: 'Terminaux', exact: true })
+      const tabs = terminals.getByRole('tab')
+      async function expectShell(count: number) {
+        await expect(tabs).toHaveCount(count)
+        await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
+        const panel = terminals.getByRole('tabpanel')
+        const id = (await panel.locator('.terminal-host').getAttribute('data-terminal-id'))!
+        const input = panel.getByRole('textbox', { name: 'Terminal input' })
+        await expect(input).toBeFocused()
+        await page.keyboard.type('test "$PWD" = "$WU_EXPECTED_CWD" && echo dossier-verifie\n')
+        await expect.poll(() => screenOf(page, id)).toMatch(/^dossier-verifie$/m)
+      }
+
+      await openTerminal()
+      await expectShell(1)
+      const main = tree.getByRole('treeitem', { name: 'main', exact: true })
+      await main.click()
+      await expect(main).toHaveAttribute('aria-selected', 'true')
+      await openTerminal()
+      await expectShell(2)
+    } finally {
+      await app.close()
+    }
+  })
+}
+
 test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne dans xterm', async () => {
   const repo = join(dir, 'raccourci-terminal')
   execFileSync('git', ['init', '-q', repo])
