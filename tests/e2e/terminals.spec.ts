@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test, type Page } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -10,10 +11,7 @@ test.beforeEach(() => {
 test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 const launch = () =>
-  _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  _electron.launch(electronOptions(dir))
 
 // Côté page : collecte la sortie d'un terminal dans window.__out et accuse réception.
 const listen = (page: Page, id: string) =>

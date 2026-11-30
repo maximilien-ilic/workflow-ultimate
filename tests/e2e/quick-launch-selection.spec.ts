@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { electronOptions } from './electron-profile'
+
+// shortcut: le runner Ubuntu isolé ne peut pas initialiser le sandbox Chromium.
+const noSandbox = process.env['CI'] ? ['--no-sandbox'] : []
 
 let dir: string
 test.beforeEach(() => {
@@ -30,29 +34,23 @@ function launcherFixture() {
   writeFileSync(join(config, 'workflow-ultimate/settings.json'), JSON.stringify({
     orcaImport: { seen: true, workspaces: workspace },
   }))
-  // shortcut: le runner Ubuntu isolé ne peut pas initialiser le sandbox Chromium.
-  const noSandbox = process.env['CI'] ? ['--no-sandbox'] : []
-  const args = [...noSandbox, 'out/main/index.js', '--user-data-dir=' + join(dir, 'profile')]
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: config,
-    XDG_DATA_HOME: join(dir, 'data'),
+  const options = electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
     FAKE_AGENT_SCENARIO: 'question',
-  }
-  return { args, env, repos, workspace }
+  })
+  return { options, repos, workspace }
 }
 
 test('rappeler le lanceur actualise le worktree actif et conserve le prompt', async () => {
-  const { args, env, repos, workspace } = launcherFixture()
-  const app = await _electron.launch({ args, env })
+  const { options, repos, workspace } = launcherFixture()
+  const app = await _electron.launch(options)
   try {
     const main = await app.firstWindow()
     for (const { path } of repos) await main.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
     await main.reload()
     const pick = (index: number) => main.getByRole('treeitem', { name: repos[index]!.branch, exact: true }).click()
     const exe = app.process().spawnfile
-    const recall = () => promisify(execFile)(exe, [...args, '--action', 'agents.quick-launch'], { env, timeout: 5_000 })
+    const recall = () => promisify(execFile)(exe, [...noSandbox, ...options.args, '--action', 'agents.quick-launch'], { env: options.env, timeout: 5_000 })
     const open = async () => {
       const [opened] = await Promise.all([app.waitForEvent('window', { timeout: 5_000 }), recall()])
       return opened
@@ -92,11 +90,11 @@ test('rappeler le lanceur actualise le worktree actif et conserve le prompt', as
 })
 
 test('à froid avec --action, restaure le worktree puis demande un choix s’il a été supprimé', async () => {
-  const { args, env, repos } = launcherFixture()
+  const { options, repos } = launcherFixture()
   const repo = repos[1]!
   const linked = join(dir, 'recent')
   execFileSync('git', ['-C', repo.path, 'worktree', 'add', '-qb', 'recent', linked])
-  const app = await _electron.launch({ args, env })
+  const app = await _electron.launch(options)
   try {
     const main = await app.firstWindow()
     for (const { path } of repos) await main.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
@@ -108,8 +106,8 @@ test('à froid avec --action, restaure le worktree puis demande un choix s’il 
     await app.close()
   }
 
-  const coldArgs = [...args, '--action', 'agents.quick-launch']
-  const restored = await _electron.launch({ args: coldArgs, env })
+  const coldArgs = [...options.args, '--action', 'agents.quick-launch']
+  const restored = await _electron.launch({ ...options, args: coldArgs })
   try {
     const launcher = await coldLauncher(restored)
     await expect(launcher.getByRole('combobox', { name: 'Worktree' })).toHaveValue('active')
@@ -120,7 +118,7 @@ test('à froid avec --action, restaure le worktree puis demande un choix s’il 
   }
 
   execFileSync('git', ['-C', repo.path, 'worktree', 'remove', linked])
-  const missing = await _electron.launch({ args: coldArgs, env })
+  const missing = await _electron.launch({ ...options, args: coldArgs })
   try {
     const main = await missing.firstWindow()
     const launcher = await coldLauncher(missing)
@@ -140,10 +138,10 @@ test('à froid avec --action, restaure le worktree puis demande un choix s’il 
 })
 
 test('un projet récent sans worktree ne sélectionne pas un autre projet', async () => {
-  const { args, env, repos } = launcherFixture()
+  const { options, repos } = launcherFixture()
   const unavailable = repos[0]!.path
   const other = repos[1]!.path
-  const app = await _electron.launch({ args, env })
+  const app = await _electron.launch(options)
   try {
     const main = await app.firstWindow()
     await expect(main.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
@@ -157,7 +155,7 @@ test('un projet récent sans worktree ne sélectionne pas un autre projet', asyn
     renameSync(unavailable, `${unavailable}-déplacé`)
     const [launcher] = await Promise.all([
       app.waitForEvent('window', { timeout: 5_000 }),
-      promisify(execFile)(app.process().spawnfile, [...args, '--action', 'agents.quick-launch'], { env, timeout: 5_000 }),
+      promisify(execFile)(app.process().spawnfile, [...noSandbox, ...options.args, '--action', 'agents.quick-launch'], { env: options.env, timeout: 5_000 }),
     ])
     const worktree = launcher.getByRole('combobox', { name: 'Worktree' })
     await expect(worktree.getByRole('option', { name: 'projet-b · branche-b', exact: true })).toHaveCount(1)

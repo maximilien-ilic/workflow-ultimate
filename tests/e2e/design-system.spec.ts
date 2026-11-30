@@ -1,20 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
 import { contrast } from '../../src/renderer/modules/shell/theme'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async () => {
-  const info = test.info()
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: info.outputPath('config'),
-      XDG_DATA_HOME: info.outputPath('data'),
-    },
-  })
+test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     const root = page.locator('html')
@@ -40,16 +33,8 @@ test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clav
   }
 })
 
-test('édite et échange les thèmes personnels sans remplacer le thème actif en cas d’erreur', async () => {
-  const info = test.info()
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: info.outputPath('config'),
-      XDG_DATA_HOME: info.outputPath('data'),
-    },
-  })
+test('édite et échange les thèmes personnels sans remplacer le thème actif en cas d’erreur', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     const root = page.locator('html')
@@ -66,7 +51,7 @@ test('édite et échange les thèmes personnels sans remplacer le thème actif e
     await expect(root).toHaveCSS('background-color', 'rgb(253, 238, 241)')
     await expect(editor.getByText('Contraste du texte inférieur à 4,5:1.')).toBeVisible()
 
-    const exportedPath = info.outputPath('theme.json')
+    const exportedPath = join(profileDir, 'theme.json')
     await app.evaluate(({ session }, path) => {
       session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
     }, exportedPath)
@@ -102,23 +87,15 @@ test('édite et échange les thèmes personnels sans remplacer le thème actif e
   }
 })
 
-test('migre le choix du profil précédent vers les réglages de l’application', async () => {
-  const info = test.info()
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: info.outputPath('config'),
-      XDG_DATA_HOME: info.outputPath('data'),
-    },
-  })
+test('migre le choix du profil précédent vers les réglages de l’application', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     await page.evaluate(() => localStorage.setItem('wu.app-theme', 'dark'))
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lac-rouge-nuit')
     await expect.poll(() => page.evaluate(() => localStorage.getItem('wu.app-theme'))).toBeNull()
-    const preferences = JSON.parse(await readFile(info.outputPath('config', 'workflow-ultimate', 'settings.json'), 'utf8'))
+    const preferences = JSON.parse(await readFile(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'), 'utf8'))
     expect(preferences.theme).toEqual({ active: 'lac-rouge-nuit', custom: [] })
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lac-rouge-nuit')
@@ -127,9 +104,8 @@ test('migre le choix du profil précédent vers les réglages de l’application
   }
 })
 
-test('un changement de disposition préserve les thèmes récupérés sur disque', async () => {
-  const info = test.info()
-  const file = info.outputPath('config', 'workflow-ultimate', 'settings.json')
+test('un changement de disposition préserve les thèmes récupérés sur disque', async ({ profileDir }) => {
+  const file = join(profileDir, 'config', 'workflow-ultimate', 'settings.json')
   const [day, night] = builtInThemes
   const clair = { ...day, id: 'clair-personnel' }
   const sombre = { ...night, id: 'sombre-personnel', colors: { ...night.colors, fg: '#ffeaff' } }
@@ -142,14 +118,7 @@ test('un changement de disposition préserve les thèmes récupérés sur disque
       custom: [clair, invalide, { ...sombre, colors: { ...previousColors, obsolete: '#aaaaaa' } }],
     },
   }))
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: info.outputPath('config'),
-      XDG_DATA_HOME: info.outputPath('data'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     await page.evaluate(async () => {
@@ -168,14 +137,10 @@ test('un changement de disposition préserve les thèmes récupérés sur disque
 })
 
 
-test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', async () => {
-  const info = test.info()
-  const repo = info.outputPath('projet')
+test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${info.outputPath('profile')}`],
-    env: { ...process.env, XDG_DATA_HOME: info.outputPath('data'), XDG_CONFIG_HOME: info.outputPath('config') },
-  })
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

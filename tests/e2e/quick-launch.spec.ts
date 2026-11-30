@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { _electron, expect, test, type Page } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 const exec = promisify(execFile)
 let output: string
@@ -69,21 +70,17 @@ exec "$WU_REAL_GIT" "$@"
 
   // shortcut: le runner Ubuntu de la CI ne peut pas initialiser le sandbox Chromium.
   const noSandbox = process.env['CI'] ? ['--no-sandbox'] : []
-  const args = [...noSandbox, 'out/main/index.js', '--user-data-dir=' + join(output, 'profile')]
-  const env = {
-    ...process.env,
+  const options = electronOptions(output, {
     PATH: bin + ':' + process.env.PATH,
     WU_REAL_GIT: (await exec('which', ['git'])).stdout.trim(),
     WU_WORKTREE_CREATED: created,
     WU_WORKTREE_RELEASE: release,
-    XDG_CONFIG_HOME: config,
-    XDG_DATA_HOME: join(output, 'data'),
     WU_CLAUDE_BIN: agent,
     WU_CODEX_BIN: agent,
     WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
     FAKE_AGENT_SCENARIO: 'question',
-  }
-  const app = await _electron.launch({ args, env })
+  })
+  const app = await _electron.launch(options)
   try {
     const mainWindow = await app.firstWindow()
     await mainWindow.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -92,7 +89,7 @@ exec "$WU_REAL_GIT" "$@"
     const executable = await app.evaluate(() => process.execPath)
     async function openLauncher() {
       const nextWindow = app.waitForEvent('window', { timeout: 5_000 })
-      await exec(executable, [...args, '--action', 'agents.quick-launch'], { env, timeout: 5_000 })
+      await exec(executable, [...noSandbox, ...options.args, '--action', 'agents.quick-launch'], { env: options.env, timeout: 5_000 })
       return nextWindow
     }
 
@@ -167,14 +164,7 @@ for (const { state, exited, label } of [
   { state: 'done', exited: true, label: 'terminé' },
 ]) {
   test(`rattache le lanceur avec l’état « ${label} » reçu pendant la restauration`, async () => {
-    const app = await _electron.launch({
-      args: ['out/main/index.js', '--user-data-dir=' + join(output, 'profile')],
-      env: {
-        ...process.env,
-        XDG_CONFIG_HOME: join(output, 'config'),
-        XDG_DATA_HOME: join(output, 'data'),
-      },
-    })
+    const app = await _electron.launch(electronOptions(output))
     try {
       const page = await app.firstWindow()
       await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()

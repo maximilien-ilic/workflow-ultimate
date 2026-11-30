@@ -2,18 +2,18 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('propose la sélection Orca au premier lancement et réutilise le dossier des workspaces', async () => {
-  const testInfo = test.info()
-  const config = testInfo.outputPath('config')
+test('propose la sélection Orca au premier lancement et réutilise le dossier des workspaces', async ({ profileDir }) => {
+  const config = join(profileDir, 'config')
   const source = join(config, 'orca/profiles/default/profile-state.db')
-  const repo = testInfo.outputPath('alpha')
-  const other = testInfo.outputPath('beta')
-  const linked = testInfo.outputPath('lié')
-  const workspaceDir = testInfo.outputPath('workspaces')
-  const replacement = testInfo.outputPath('autres-workspaces')
-  const removed = testInfo.outputPath('à-retirer')
+  const repo = join(profileDir, 'alpha')
+  const other = join(profileDir, 'beta')
+  const linked = join(profileDir, 'lié')
+  const workspaceDir = join(profileDir, 'workspaces')
+  const replacement = join(profileDir, 'autres-workspaces')
+  const removed = join(profileDir, 'à-retirer')
   for (const path of [repo, other, join(config, 'orca/profiles/default')])
     mkdirSync(path, { recursive: true })
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd })
@@ -49,16 +49,13 @@ test('propose la sélection Orca au premier lancement et réutilise le dossier d
     JSON.stringify({
       ['alpha::' + linked]: { displayName: 'Lié existant' },
       ['beta::' + removed]: { displayName: 'À retirer avant confirmation' },
-      ['alpha::' + testInfo.outputPath('absent')]: { displayName: 'Volet périmé' },
+      ['alpha::' + join(profileDir, 'absent')]: { displayName: 'Volet périmé' },
     }),
   )
   insert.run('settings', JSON.stringify({ workspaceDir }))
   fixture.close()
   const launch = () =>
-    _electron.launch({
-      args: ['out/main/index.js', `--user-data-dir=${testInfo.outputPath('profile')}`],
-      env: { ...process.env, XDG_CONFIG_HOME: config, XDG_DATA_HOME: testInfo.outputPath('data') },
-    })
+    _electron.launch(electronOptions(profileDir))
 
   const app = await launch()
   try {

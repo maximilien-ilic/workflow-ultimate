@@ -1,15 +1,11 @@
-import { _electron, expect, test } from '@playwright/test'
+import { mkdtempDisposableSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('ouvre l’atelier et affiche Diff et Tâches dans le même espace de travail', async () => {
-  const testInfo = test.info()
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${testInfo.outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: testInfo.outputPath('config'),
-      XDG_DATA_HOME: testInfo.outputPath('data'),
-    },
-  })
+test('ouvre l’atelier et affiche Diff et Tâches dans le même espace de travail', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
 
   try {
     const page = await app.firstWindow()
@@ -40,4 +36,51 @@ test('ouvre l’atelier et affiche Diff et Tâches dans le même espace de trava
   } finally {
     await app.close()
   }
+})
+
+test('isole les fichiers de l’application du profil utilisateur', async ({ profileDir }) => {
+  using outside = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-outside-'))
+  const app = await _electron.launch(electronOptions(profileDir, {
+    HOME: outside.path,
+    XDG_CONFIG_HOME: outside.path,
+    XDG_DATA_HOME: outside.path,
+    XDG_STATE_HOME: outside.path,
+    XDG_CACHE_HOME: outside.path,
+    XDG_RUNTIME_DIR: outside.path,
+    TMPDIR: outside.path,
+  }))
+  try {
+    await app.firstWindow()
+    const paths = await app.evaluate(({ app }) => {
+      console.warn('journal isolé')
+      return {
+        profile: app.getPath('userData'),
+        home: app.getPath('home'),
+        config: process.env.XDG_CONFIG_HOME,
+        data: process.env.XDG_DATA_HOME,
+        state: process.env.XDG_STATE_HOME,
+        cache: process.env.XDG_CACHE_HOME,
+        runtime: process.env.XDG_RUNTIME_DIR,
+        temp: app.getPath('temp'),
+      }
+    })
+    expect(paths).toEqual({
+      profile: join(profileDir, 'profile'),
+      home: join(profileDir, 'home'),
+      config: join(profileDir, 'config'),
+      data: join(profileDir, 'data'),
+      state: join(profileDir, 'state'),
+      cache: join(profileDir, 'cache'),
+      runtime: join(profileDir, 'run'),
+      temp: join(profileDir, 'tmp'),
+    })
+    expect(readFileSync(join(profileDir, 'state/workflow-ultimate/logs/main.log'), 'utf8'))
+      .toContain('journal isolé')
+    expect(readdirSync(join(profileDir, 'run'))).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^workflow-ultimate-.*\.sock$/)]),
+    )
+  } finally {
+    await app.close()
+  }
+  expect(readdirSync(outside.path)).toEqual([])
 })

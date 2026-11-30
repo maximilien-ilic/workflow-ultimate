@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -38,18 +39,12 @@ async function launchTaskProject(setupRepo?: (repo: string) => void) {
     '#!/bin/bash\nprintf "%s" "${@: -1}" > "$WU_TEST_PROMPT"\nexec "$WU_TEST_AGENT" "$@"\n',
     { mode: 0o700 },
   )
-  const app = await _electron.launch({
-    args: ['out/main/index.js', '--user-data-dir=' + join(dir, 'profile')],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CODEX_BIN: agent,
-      WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-      WU_TEST_PROMPT: promptFile,
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CODEX_BIN: agent,
+    WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
+    WU_TEST_PROMPT: promptFile,
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   const page = await app.firstWindow()
   const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
   await page.reload()

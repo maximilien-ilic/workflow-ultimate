@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 import { DatabaseSync } from 'node:sqlite'
 import axe from 'axe-core'
 
@@ -32,16 +33,10 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
     'Base',
   ])
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js', '--user-data-dir=' + join(sandbox.path, 'profile')],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: config,
-      XDG_DATA_HOME: join(sandbox.path, 'data'),
-      WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(sandbox.path, {
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   try {
     const page = await app.firstWindow()
     const navigation = page.getByRole('navigation', { name: 'Espaces de travail' })

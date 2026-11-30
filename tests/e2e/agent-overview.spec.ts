@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -15,16 +16,10 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
     mkdirSync(join(dir, name))
     execFileSync('git', ['init', '-q', join(dir, name)])
   }
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    FAKE_AGENT_SCENARIO: 'question',
+  }))
   const page = await app.firstWindow()
   for (const name of ['alpha', 'beta'])
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), join(dir, name))

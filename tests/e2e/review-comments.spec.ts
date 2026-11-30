@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 test('les commentaires persistent et arrivent dans le PTY en un seul message', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-comments-')))
@@ -16,14 +17,10 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
   git('add', 'a.txt')
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
   writeFileSync(file, 'nouvelle ligne\nune autre insertion\npremière ligne\ndernière ligne\n')
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'review',
-      FAKE_AGENT_REVIEW_CAPTURE: capture,
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'review',
+    FAKE_AGENT_REVIEW_CAPTURE: capture,
+  }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -118,10 +115,7 @@ test('le brouillon et sa ligne restent propres à chaque fichier pendant la revu
   writeFileSync(join(repo, 'a.txt'), 'a1\na2\na3\n')
   writeFileSync(join(repo, 'b.txt'), 'b1\nb2\nb3\n')
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

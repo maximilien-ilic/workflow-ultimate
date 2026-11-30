@@ -1,11 +1,12 @@
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, renameSync } from 'node:fs'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', async () => {
-  const outputPath = (name: string) => test.info().outputPath(name)
-  const alpha = outputPath('alpha')
-  const beta = outputPath('bêta')
+test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', async ({ profileDir }) => {
+  const alpha = join(profileDir, 'alpha')
+  const beta = join(profileDir, 'bêta')
   for (const repo of [alpha, beta]) {
     mkdirSync(repo, { recursive: true })
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
@@ -15,13 +16,10 @@ test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', a
       { cwd: repo },
     )
   }
-  execFileSync('git', ['worktree', 'add', '-q', '-b', 'feature/rapide', outputPath('linked worktree')], { cwd: beta })
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'feature/rapide', join(profileDir, 'linked worktree')], { cwd: beta })
 
   const launch = () =>
-    _electron.launch({
-      args: ['out/main/index.js', `--user-data-dir=${outputPath('profile')}`],
-      env: { ...process.env, XDG_CONFIG_HOME: outputPath('config'), XDG_DATA_HOME: outputPath('data') },
-    })
+    _electron.launch(electronOptions(profileDir))
   const app = await launch()
   try {
     const page = await app.firstWindow()
@@ -88,22 +86,15 @@ test('Ctrl+Maj+O trouve les projets et worktrees et garde les derniers choix', a
   }
 })
 
-test('le sélecteur distingue un projet inaccessible d’une liste vide', async () => {
-  const repo = test.info().outputPath('projet-déplacé')
+test('le sélecteur distingue un projet inaccessible d’une liste vide', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet-déplacé')
   mkdirSync(repo, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: test.info().outputPath('config'),
-      XDG_DATA_HOME: test.info().outputPath('data'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
-    renameSync(repo, test.info().outputPath('nouvel-emplacement'))
+    renameSync(repo, join(profileDir, 'nouvel-emplacement'))
     await page.reload()
     const sidebar = page.getByRole('complementary', { name: 'Barre latérale' })
     await expect(sidebar.getByRole('alert')).toContainText('projet-déplacé')
@@ -114,7 +105,7 @@ test('le sélecteur distingue un projet inaccessible d’une liste vide', async 
     await expect(picker.getByText('Aucun projet ou worktree trouvé.')).toBeHidden()
     await picker.getByRole('combobox').press('Escape')
 
-    const available = test.info().outputPath('projet-disponible')
+    const available = join(profileDir, 'projet-disponible')
     mkdirSync(available, { recursive: true })
     execFileSync('git', ['init', '-q', '-b', 'main', available])
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), available)

@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { _electron, expect, test, type Page } from '@playwright/test'
+import { _electron, expect, type Page } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-async function selectProject(page: Page) {
-  const path = test.info().outputPath('projet')
+async function selectProject(page: Page, profileDir: string) {
+  const path = join(profileDir, 'projet')
   await mkdir(path, { recursive: true })
   execFileSync('git', ['init', '-qb', 'main', path])
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
@@ -12,13 +13,10 @@ async function selectProject(page: Page) {
   await page.getByRole('treeitem', { name: 'main', exact: true }).click()
 }
 
-test('restores resized and hidden panels after restarting Electron', async () => {
-  const configHome = test.info().outputPath('config')
+test('restores resized and hidden panels after restarting Electron', async ({ profileDir }) => {
+  const configHome = join(profileDir, 'config')
   const launch = () =>
-    _electron.launch({
-      args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
-      env: { ...process.env, XDG_CONFIG_HOME: configHome, XDG_DATA_HOME: test.info().outputPath('data') },
-    })
+    _electron.launch(electronOptions(profileDir))
   const first = await launch()
   let savedWidth: number
   try {
@@ -31,7 +29,7 @@ test('restores resized and hidden panels after restarting Electron', async () =>
     await expect(empty.getByRole('button', { name: 'Ajouter un dépôt…' })).toBeEnabled()
     await expect(empty.getByRole('button', { name: 'Scanner un dossier…' })).toBeEnabled()
     await expect(empty.getByRole('button', { name: 'Nouveau terminal' })).toBeDisabled()
-    await selectProject(page)
+    await selectProject(page, profileDir)
     await expect(empty.getByRole('button', { name: 'Nouveau terminal' })).toBeEnabled()
     await expect(right).toBeVisible()
 
@@ -85,18 +83,11 @@ test('restores resized and hidden panels after restarting Electron', async () =>
   }
 })
 
-test('masquer un panneau au clavier transfère le focus à son bouton', async () => {
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${test.info().outputPath('profile')}`],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: test.info().outputPath('config'),
-      XDG_DATA_HOME: test.info().outputPath('data'),
-    },
-  })
+test('masquer un panneau au clavier transfère le focus à son bouton', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
-    await selectProject(page)
+    await selectProject(page, profileDir)
     for (const { name, shortcut } of [
       { name: 'Barre latérale', shortcut: 'Control+Shift+b' },
       { name: 'Contexte', shortcut: 'Control+Alt+Shift+b' },

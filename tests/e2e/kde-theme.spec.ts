@@ -1,10 +1,10 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-test('l’option applique les couleurs KDE et suit leur remplacement à chaud', async () => {
-  const profile = test.info().outputPath()
-  const config = join(profile, 'config')
+test('l’option applique les couleurs KDE et suit leur remplacement à chaud', async ({ profileDir }) => {
+  const config = join(profileDir, 'config')
   mkdirSync(config, { recursive: true })
   const globals = join(config, 'kdeglobals')
   const writePalette = (accent: string, foreground = '235,238,245') => {
@@ -17,10 +17,7 @@ ForegroundNormal=${foreground}
     renameSync(globals + '.new', globals)
   }
   writePalette('100,144,210')
-  const app = await _electron.launch({
-    args: ['out/main/index.js', '--user-data-dir=' + join(profile, 'electron')],
-    env: { ...process.env, XDG_CONFIG_HOME: config, XDG_DATA_HOME: join(profile, 'data') },
-  })
+  const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     const themes = page.getByRole('button', { name: 'Thèmes', exact: true })

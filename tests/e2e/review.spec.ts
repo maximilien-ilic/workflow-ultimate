@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, unlinkSync, w
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -30,15 +31,9 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   writeFileSync(join(repo, 'nouveau.ts'), 'export const neuf = true\n') // non suivi
   unlinkSync(join(repo, 'vieux.md')) // non commité
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: {
-      ...process.env,
-      XDG_DATA_HOME: join(dir, 'data'),
-      XDG_CONFIG_HOME: join(dir, 'config'),
-      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    },
-  })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+  }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), unavailable)
   renameSync(unavailable, join(dir, 'projet-deplace'))
@@ -115,10 +110,7 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
   writeFileSync(join(repo, 'principal.txt'), 'principal\n')
   writeFileSync(join(linked, 'secondaire.txt'), 'secondaire\n')
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js'],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -220,10 +212,7 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
 test('annonce le chargement du diff puis du fichier sélectionné', async () => {
   const repo = join(dir, 'chargement-diff')
   execFileSync('git', ['init', '-q', repo])
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config') },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -286,10 +275,7 @@ ForegroundNormal=${foreground}
   }
   writePalette('24,32,48', '235,238,245')
 
-  const app = await _electron.launch({
-    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profil')}`],
-    env: { ...process.env, XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: config },
-  })
+  const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)

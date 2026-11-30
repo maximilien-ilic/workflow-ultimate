@@ -1,31 +1,25 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
 
-function isolatedProfile() {
-  const output = test.info().outputPath()
-  const repo = join(output, 'projet')
-  const data = join(output, 'data')
+function isolatedProfile(profileDir: string) {
+  const repo = join(profileDir, 'projet')
+  const data = join(profileDir, 'data')
   mkdirSync(repo, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   return {
     repo,
     data,
-    launch: (env: Record<string, string> = {}) => _electron.launch({
-      args: ['out/main/index.js', '--user-data-dir=' + join(output, 'profile')],
-      env: {
-        ...process.env,
-        SHELL: '/bin/bash',
-        INPUTRC: '/dev/null',
-        XDG_DATA_HOME: data,
-        XDG_CONFIG_HOME: join(output, 'config'),
-        WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-        FAKE_AGENT_SCENARIO: 'question',
-        ...env,
-      },
-    }),
+    launch: (env: Record<string, string> = {}) => _electron.launch(electronOptions(profileDir, {
+      SHELL: '/bin/bash',
+      INPUTRC: '/dev/null',
+      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'question',
+      ...env,
+    })),
   }
 }
 
@@ -49,7 +43,13 @@ function currentRenderer<T>(app: ElectronApplication, source: string): Promise<T
   source)
 }
 
-function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Promise<boolean> {
+async function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Promise<boolean> {
+  const pid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId())
+  // shortcut: sans prlimit, la limite de vidage dépend du runner ; retirer ce repli si l’outil devient obligatoire.
+  const limit = spawnSync('prlimit', ['--pid', String(pid), '--core=0:0'], { encoding: 'utf8' })
+  if ((limit.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' && limit.status !== 0)
+    throw limit.error ?? new Error(limit.stderr)
+
   return app.evaluate(({ BrowserWindow }, timeoutMs) => {
     const contents = BrowserWindow.getAllWindows()[0]!.webContents
     return new Promise<boolean>((resolve, reject) => {
@@ -74,8 +74,8 @@ function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Pro
   }, timeoutMs)
 }
 
-test('après un crash renderer, l’application restaure les terminaux et la session d’agent', async () => {
-  const profile = isolatedProfile()
+test('après un crash renderer, l’application restaure les terminaux et la session d’agent', async ({ profileDir }) => {
+  const profile = isolatedProfile(profileDir)
   const app = await profile.launch()
   try {
     const page = await app.firstWindow()
@@ -108,8 +108,8 @@ test('après un crash renderer, l’application restaure les terminaux et la ses
   }
 })
 
-test('un second crash immédiat ne relance pas le renderer en boucle', async () => {
-  const app = await isolatedProfile().launch()
+test('un second crash immédiat ne relance pas le renderer en boucle', async ({ profileDir }) => {
+  const app = await isolatedProfile(profileDir).launch()
   try {
     const page = await app.firstWindow()
     await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
@@ -122,14 +122,14 @@ test('un second crash immédiat ne relance pas le renderer en boucle', async () 
   }
 })
 
-test('après un crash renderer, le panneau restaure le brouillon de PR', async () => {
-  const profile = isolatedProfile()
+test('après un crash renderer, le panneau restaure le brouillon de PR', async ({ profileDir }) => {
+  const profile = isolatedProfile(profileDir)
   execFileSync('git', [
     '-C', profile.repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.test',
     'commit', '--allow-empty', '-qm', 'Titre proposé', '-m', 'Description proposée',
   ])
   execFileSync('git', ['-C', profile.repo, 'remote', 'add', 'origin', 'https://github.com/example/projet.git'])
-  const bin = test.info().outputPath('bin')
+  const bin = join(profileDir, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
 case "$1 $2" in
@@ -160,8 +160,8 @@ esac
   }
 })
 
-test('après un crash du main, la relance restaure le projet, la session et le scrollback sauvegardé', async () => {
-  const profile = isolatedProfile()
+test('après un crash du main, la relance restaure le projet, la session et le scrollback sauvegardé', async ({ profileDir }) => {
+  const profile = isolatedProfile(profileDir)
   const app = await profile.launch()
   const main = app.process()
   let saved: Awaited<ReturnType<typeof openProject>>
