@@ -1,7 +1,8 @@
 import type { WorktreePrState } from '../../../shared/ipc'
+import { WORKTREE_PR_READ_CONCURRENCY } from '../../../shared/worktree-pr'
 
 const refreshInterval = 60_000
-const maxConcurrent = 2
+const maxConcurrent = WORKTREE_PR_READ_CONCURRENCY
 type Entry = { expires: number; result: Promise<WorktreePrState> }
 type WorktreeHead = { branch: string | null; head: string | null }
 

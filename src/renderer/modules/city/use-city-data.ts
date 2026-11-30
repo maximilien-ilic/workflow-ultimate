@@ -6,8 +6,11 @@ import { paneIds } from '../terminals/pane-tree'
 import { terminalStore } from '../terminals/terminal-store'
 import { openCitySessions } from './agent-selection'
 import type { CityAgent } from './city-data'
+import { createCityPrReader } from './city-pr-reader'
 
 const prRefreshInterval = 60_000
+// Les cycles restent en série si la Ville est fermée puis rouverte pendant une lecture.
+const readCityPullRequests = createCityPrReader((request) => window.wu.invoke('review:worktreePrState', request))
 
 function openAgentPanes() {
   const directories = new Map(
@@ -101,41 +104,39 @@ function prKey({ project, worktree }: WorktreeSelection) {
 }
 
 function useCityPullRequests(targets: WorktreeSelection[]) {
-  const [pullRequests, setPullRequests] = useState<Map<string, WorktreePrState>>(() => new Map())
+  const [pullRequests, setPullRequests] = useState<{ inventory: string; states: Map<string, WorktreePrState> }>()
   const getTargets = useEffectEvent(() => targets)
-  const inventory = JSON.stringify(
-    targets
-      .filter(({ worktree }) => worktree.branch)
-      .map(prKey)
-      .sort(),
-  )
+  const inventory = useMemo(() => JSON.stringify(
+    targets.filter(({ worktree }) => worktree.branch).map(prKey).sort(),
+  ), [targets])
+  const getInventory = useEffectEvent(() => inventory)
 
   useEffect(() => {
     let closed = false
     let reading = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
+    const isCurrent = () => !closed && !document.hidden && inventory === getInventory()
+
     async function poll() {
       clearTimeout(timer)
-      if (reading || closed || document.hidden) return
+      if (reading || !isCurrent()) return
       reading = true
       try {
-        const next = new Map<string, WorktreePrState>()
-        for (const target of getTargets()) {
-          if (closed || document.hidden) return
-          if (!target.worktree.branch) continue
-          const state = await window.wu
-            .invoke('review:worktreePrState', {
-              projectId: target.project.id,
-              worktreePath: target.worktree.path,
-            })
-            .catch((): WorktreePrState => 'unknown')
-          next.set(prKey(target), state)
-        }
-        if (!closed && !document.hidden) setPullRequests(next)
+        const targets = getTargets().flatMap((target) => target.worktree.branch ? [{
+          key: prKey(target),
+          projectId: target.project.id,
+          worktreePath: target.worktree.path,
+        }] : [])
+        await readCityPullRequests(targets, isCurrent, (key, state) => {
+          setPullRequests((previous) => ({
+            inventory,
+            states: new Map(previous?.inventory === inventory ? previous.states : undefined).set(key, state),
+          }))
+        })
       } finally {
         reading = false
-        if (!closed && !document.hidden) timer = setTimeout(() => void poll(), prRefreshInterval)
+        if (isCurrent()) timer = setTimeout(() => void poll(), prRefreshInterval)
       }
     }
 
@@ -151,7 +152,7 @@ function useCityPullRequests(targets: WorktreeSelection[]) {
     }
   }, [inventory])
 
-  return pullRequests
+  return pullRequests?.inventory === inventory ? pullRequests.states : undefined
 }
 
 export function useCityData(targets: WorktreeSelection[]) {
@@ -165,7 +166,7 @@ export function useCityData(targets: WorktreeSelection[]) {
         path: target.worktree.path,
         label: worktreeLabel(target.worktree),
         project: target.project.name,
-        pullRequest: pullRequests.get(prKey(target)),
+        pullRequest: pullRequests?.get(prKey(target)),
       })),
     }
   }, [agents, targets, pullRequests])
