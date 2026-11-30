@@ -26,6 +26,8 @@ linux:
       Show:
         Name: Afficher
         Exec: workflow-ultimate --action window.show
+appImage:
+  artifactName: ${name}-${version}-${arch}.${ext}
 pacman:
   synopsis: Workflow Ultimate pour KDE Plasma
   depends:
