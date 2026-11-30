@@ -13,10 +13,12 @@ options=('!strip')
 _appimage="workflow-ultimate-$pkgver-x86_64.AppImage"
 _desktop='io.github.maximilien-ilic.workflow-ultimate.desktop'
 _icon='usr/share/icons/hicolor/512x512/apps/workflow-ultimate.png'
-source=("$url/releases/download/v$pkgver/$_appimage")
+source=("$url/releases/download/v$pkgver/$_appimage"
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/maximilien-ilic/workflow-ultimate/v$pkgver/LICENSE")
 noextract=("$_appimage")
-# shortcut: somme ignorée avant publication, la renseigner dès que l’AppImage de la release est disponible.
-sha256sums=('SKIP')
+# shortcut: somme de l’AppImage ignorée avant publication, la renseigner dès que l’AppImage de la release est disponible.
+sha256sums=('SKIP'
+            '675d07e1299d4788a7ab0aa6754663f4a2b3c8c74db381422f9ddd652912b0ee')
 
 prepare() {
   local image="$srcdir/$_appimage"
@@ -32,4 +34,5 @@ package() {
   sed 's/^Exec=AppRun /Exec=workflow-ultimate /' "$srcdir/squashfs-root/$_desktop" \
     > "$pkgdir/usr/share/applications/$_desktop"
   install -Dm644 "$srcdir/squashfs-root/$_icon" "$pkgdir/$_icon"
+  install -Dm644 "$srcdir/LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
