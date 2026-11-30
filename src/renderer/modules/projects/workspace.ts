@@ -60,6 +60,7 @@ function readRecent(): string[] {
 
 export function useWorkspace({ followSelection = false } = {}) {
   const [groups, setGroups] = useState<ProjectGroup[]>([])
+  const [ready, setReady] = useState(false)
   const [path, setPath] = useState<string>()
   const [recent, setRecent] = useState(readRecent)
   const [collapsed, setCollapsed] = useState(new Set<string>())
@@ -129,6 +130,7 @@ export function useWorkspace({ followSelection = false } = {}) {
     } catch (error) {
       if (request === revision.current) setError(String(error))
     } finally {
+      if (request === revision.current) setReady(true)
       refreshing.current--
     }
   }, [])
@@ -185,7 +187,7 @@ export function useWorkspace({ followSelection = false } = {}) {
     }
   }, [projectId])
 
-  return { groups, targets, selected, select, refresh, error, recent, collapsed, expand }
+  return { groups, targets, selected, select, refresh, ready, error, recent, collapsed, expand }
 }
 
 function sameGitStatus(left: GitStatus | null, right: GitStatus | null): boolean {

@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { findCommands, registerCommand } from '../palette/commands'
 import { workspaceChoices, type Workspace, type WorkspaceChoice } from './workspace'
@@ -52,31 +53,35 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
   return (
     <dialog ref={dialog} className="command-palette" aria-label="Projets et worktrees">
       <h2>Projets et worktrees</h2>
-      <input
-        ref={input}
-        role="combobox"
-        aria-label="Rechercher un projet ou un worktree"
-        aria-expanded="true"
-        aria-autocomplete="list"
-        aria-controls={listId}
-        aria-activedescendant={activeId}
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value)
-          setActive(0)
-        }}
-        onKeyDown={(event) => {
-          if (!selected || event.nativeEvent.isComposing) return
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault()
-            const delta = event.key === 'ArrowDown' ? 1 : -1
-            setActive((index + delta + matches.length) % matches.length)
-          } else if (event.key === 'Enter') {
-            event.preventDefault()
-            select(selected)
-          }
-        }}
-      />
+      <div className="palette-search">
+        <Search aria-hidden="true" size={16} />
+        <input
+          ref={input}
+          role="combobox"
+          aria-label="Rechercher un projet ou un worktree"
+          placeholder="Rechercher un projet ou un worktree…"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={activeId}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setActive(0)
+          }}
+          onKeyDown={(event) => {
+            if (!selected || event.nativeEvent.isComposing) return
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              const delta = event.key === 'ArrowDown' ? 1 : -1
+              setActive((index + delta + matches.length) % matches.length)
+            } else if (event.key === 'Enter') {
+              event.preventDefault()
+              select(selected)
+            }
+          }}
+        />
+      </div>
       <ul id={listId} role="listbox" aria-label="Résultats">
         {matches.map((choice, index) => (
           <li

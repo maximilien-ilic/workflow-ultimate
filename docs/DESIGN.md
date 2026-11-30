@@ -68,6 +68,8 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 | Changer de projet / worktree | Ctrl+Shift+O |
 | Nouvel agent dans le worktree courant | Ctrl+Shift+N |
 | Nouveau terminal | Ctrl+Shift+T |
+| Ajouter un dépôt | Ctrl+Alt+Shift+I |
+| Scanner un dossier | Ctrl+Alt+Shift+F |
 | Scinder le terminal verticalement / horizontalement | Ctrl+Shift+D / Ctrl+Shift+E |
 | Fermer le volet de terminal actif | Ctrl+Shift+W |
 | Agent suivant qui attend une réponse | Ctrl+Shift+J (Ctrl+J est un caractère utile dans un shell) |

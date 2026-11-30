@@ -194,3 +194,42 @@
   .shell-counts { gap: 6px; }
   .shell-branch { flex: 1 1 38%; order: 1; justify-content: flex-start; padding-bottom: 3px; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .shell-center > :is(.atelier-workspace, .review, .task-workspace, .city-view, .theme-workspace):not([hidden]) {
+    animation: workspace-enter 150ms ease-out;
+  }
+}
+
+@keyframes workspace-enter {
+  from { opacity: 0; }
+}
+
+.atelier-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  text-align: center;
+  gap: 14px;
+}
+
+.atelier-empty h2 { margin: 0; }
+
+.atelier-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.atelier-empty-actions button {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px;
+}

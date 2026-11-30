@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { AgentHeader } from '../agents/AgentHeader'
 import { agentStore, stateLabel } from '../agents/agent-store'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
@@ -33,12 +33,6 @@ const terminalCommands: Command[] = [
     keybinding: 'Ctrl+Shift+W',
     run: () => terminalStore.closeActivePane(),
   },
-  ...Array.from({ length: 9 }, (_, index) => ({
-    id: `terminals.tab-${index + 1}`,
-    title: `Sélectionner l’onglet ${index + 1}`,
-    keybinding: `Alt+${index + 1}`,
-    run: () => terminalStore.selectTab(index),
-  })),
 ]
 
 function Panes({
@@ -97,22 +91,27 @@ function tabTitle(tab: Tab) {
   )
 }
 
-export function TerminalArea({ selection, groups, visible }: {
+export const newTerminalShortcut = 'Ctrl+Shift+T'
+const tabShortcutsCount = 9
+
+export function TerminalArea({ selection, groups, visible, emptyState }: {
   selection: WorktreeSelection | undefined
   groups: ProjectGroup[]
   visible: boolean
+  emptyState: ReactNode
 }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
   const tabList = useRef<HTMLDivElement>(null)
-  const hasTabs = tabs.length > 0
+  const tabCount = tabs.length
+  const hasTabs = tabCount > 0
   const worktreePath = selection?.worktree.path
   const worktreeTitle = selection && selectionLabel(selection)
 
   useEffect(() => registerCommand({
     id: 'terminals.new',
     title: 'Nouveau terminal',
-    keybinding: 'Ctrl+Shift+T',
+    keybinding: newTerminalShortcut,
     run() {
       const cwd = terminalStore.activeCwd()
       if (cwd) {
@@ -127,6 +126,17 @@ export function TerminalArea({ selection, groups, visible }: {
     const unregister = terminalCommands.map(registerCommand)
     return () => unregister.forEach((remove) => remove())
   }, [])
+
+  useEffect(() => {
+    const unregister = Array.from({ length: tabShortcutsCount }, (_, index) => registerCommand({
+      id: `terminals.tab-${index + 1}`,
+      title: `Sélectionner l’onglet ${index + 1}`,
+      keybinding: `Alt+${index + 1}`,
+      searchOnly: index >= tabCount,
+      run: () => terminalStore.selectTab(index),
+    }))
+    return () => unregister.forEach((remove) => remove())
+  }, [tabCount])
 
   useEffect(() => {
     const list = tabList.current
@@ -155,7 +165,7 @@ export function TerminalArea({ selection, groups, visible }: {
   }, [activeTab, visible])
 
   const branches = new Map(groups.flatMap(({ worktrees }) => worktrees.map((worktree) => [worktree.path, worktreeLabel(worktree)])))
-  if (!hasTabs) return <p className="terminal-empty shell-tile">Aucun terminal ouvert.</p>
+  if (!hasTabs) return emptyState
   return (
     <Tabs.Root asChild value={activeTab ?? ''} activationMode="manual"
       onValueChange={(id) => terminalStore.selectTab(tabs.findIndex((tab) => tab.id === id))}>
