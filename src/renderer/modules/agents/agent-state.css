@@ -10,7 +10,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-state-icon[data-state='working'] {
-    animation: agent-state-pulse 1.8s ease-in-out infinite;
+    animation: agent-state-pulse 1.8s ease-in-out 2;
   }
 }
 

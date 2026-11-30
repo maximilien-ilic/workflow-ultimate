@@ -73,6 +73,47 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   await app.close()
 })
 
+test('le point « travaille » pulse brièvement et respecte le mouvement réduit', async () => {
+  const repo = join(dir, 'proj')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js', `--user-data-dir=${join(dir, 'profile')}`],
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+      FAKE_AGENT_SCENARIO: 'working',
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    const status = page.getByRole('region', { name: 'Agent Claude Code' }).getByRole('status')
+    await expect(status).toHaveText(/travaille/)
+    const point = status.locator('.agent-state-icon')
+    await expect(point).toHaveText('●')
+    await expect(point).toHaveCSS('animation-name', 'none')
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect(point).toHaveCSS('animation-name', 'agent-state-pulse')
+    const durationMs = await point.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const repetitions = style.animationIterationCount === 'infinite'
+        ? Infinity
+        : Number(style.animationIterationCount)
+      return parseFloat(style.animationDuration) * 1000 * repetitions
+    })
+    expect(durationMs).toBeGreaterThan(0)
+    expect(durationMs).toBeLessThanOrEqual(5000)
+  } finally {
+    await app.close()
+  }
+})
+
 test('Codex stocke le thread signalé par notify et reprend ce thread après la sortie', async () => {
   const repo = join(dir, 'proj')
   mkdirSync(repo)
