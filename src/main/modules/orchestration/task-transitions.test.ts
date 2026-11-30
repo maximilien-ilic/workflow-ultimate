@@ -45,15 +45,23 @@ it('attend la fin, passe en revue à l’ouverture de la PR, puis finit à sa fu
   expect(readBranchPullRequest).toHaveBeenCalledWith('/projet', branch, startedAt, 'example/projet')
   expect(status()).toBe('doing')
 
-  vi.mocked(readBranchPullRequest).mockResolvedValue('OPEN')
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'OPEN', ci: 'pending' })
   await transitions.refresh()
   expect(status()).toBe('review')
   expect(notify).toHaveBeenCalledExactlyOnceWith('p')
+  expect(transitions.pullRequest(1, branch, 's')).toEqual({ number: 11, state: 'OPEN', ci: 'pending' })
+  expect(transitions.pullRequest(1, 'autre-branche', 's')).toBeNull()
 
-  vi.mocked(readBranchPullRequest).mockResolvedValue('MERGED')
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'OPEN', ci: 'pass' })
+  await transitions.refresh()
+  expect(notify).toHaveBeenCalledTimes(2)
+  expect(transitions.pullRequest(1, branch, 's')).toMatchObject({ ci: 'pass' })
+
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'MERGED', ci: 'pass' })
   await transitions.refresh()
   expect(status()).toBe('done')
-  expect(notify).toHaveBeenCalledTimes(2)
+  expect(notify).toHaveBeenCalledTimes(3)
+  expect(transitions.pullRequest(1, branch, 's')).toMatchObject({ state: 'MERGED' })
 })
 
 it('préserve les changements locaux et retente après une erreur temporaire', async () => {
@@ -62,7 +70,7 @@ it('préserve les changements locaux et retente après une erreur temporaire', a
   const lookup = vi.mocked(readBranchPullRequest)
   lookup.mockRejectedValueOnce(new Error('hors ligne')).mockImplementationOnce(async () => {
     db.exec("UPDATE tasks SET status = 'todo' WHERE id = 1")
-    return 'MERGED'
+    return { number: 11, state: 'MERGED', ci: null }
   })
   await transitions.refresh()
   expect(status()).toBe('doing')
@@ -76,7 +84,7 @@ it('écarte un résultat reçu après la reprise de l’agent ou la fermeture de
   const transitions = createTaskTransitions(db, notify)
   vi.mocked(readBranchPullRequest).mockImplementationOnce(async () => {
     db.exec("UPDATE agent_sessions SET state = 'working'")
-    return 'MERGED'
+    return { number: 11, state: 'MERGED', ci: null }
   })
   await transitions.refresh()
   expect(status()).toBe('doing')
@@ -84,7 +92,7 @@ it('écarte un résultat reçu après la reprise de l’agent ou la fermeture de
   db.exec("UPDATE agent_sessions SET state = 'done'")
   vi.mocked(readBranchPullRequest).mockImplementationOnce(async () => {
     transitions.close()
-    return 'MERGED'
+    return { number: 11, state: 'MERGED', ci: null }
   })
   await transitions.refresh()
   expect(status()).toBe('doing')
@@ -104,7 +112,7 @@ it('permet à un autre projet d’avancer alors qu’une lecture reste bloquée'
   const blocked = new Promise<void>((resolve) => { release = resolve })
   vi.mocked(readBranchPullRequest).mockImplementation(async (repo, head) => {
     if (repo === '/projet' && head === branch) await blocked
-    return 'OPEN'
+    return { number: 11, state: 'OPEN', ci: null }
   })
   const cycle = createTaskTransitions(db, notify).refresh()
   try {

@@ -176,9 +176,11 @@ it('lit une PR ouverte sur la branche mémorisée même depuis un autre worktree
   git('branch', 'feat/123-tableau')
   fakeGh(`
     [ "$1 $2 $3 $4 $5" = "pr list --repo=github.com/example/projet --head=feat/123-tableau --state=all" ] || exit 9
-    echo '[{"number":11,"title":"Tableau","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}]'
+    echo '[{"number":11,"title":"Tableau","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null,"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":null},{"status":"COMPLETED","conclusion":"FAILURE"},{"state":"SUCCESS"}]}]'
   `)
-  await expect(readBranchPullRequest(repo, 'feat/123-tableau', Date.now())).resolves.toBe('OPEN')
+  await expect(readBranchPullRequest(repo, 'feat/123-tableau', Date.now())).resolves.toEqual({
+    number: 11, state: 'OPEN', ci: 'fail',
+  })
 })
 
 it('écarte les forks et les anciennes fusions lors d’une réutilisation de branche', async () => {
@@ -190,7 +192,7 @@ it('écarte les forks et les anciennes fusions lors d’une réutilisation de br
   `)
   const branch = 'feat/42-contexte'
   await expect(readBranchPullRequest(repo, branch, Date.parse('2026-11-26T08:00:00Z'))).resolves.toBeUndefined()
-  await expect(readBranchPullRequest(repo, branch, Date.parse('2026-11-25T08:00:00Z'))).resolves.toBe('MERGED')
+  await expect(readBranchPullRequest(repo, branch, Date.parse('2026-11-25T08:00:00Z'))).resolves.toEqual({ number: 11, state: 'MERGED', ci: null })
 })
 
 it('cherche la PR d’une branche supprimée sans adopter l’upstream d’une branche descendante', async () => {
@@ -205,7 +207,7 @@ it('cherche la PR d’une branche supprimée sans adopter l’upstream d’une b
     echo '[{"number":11,"title":"Archive","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}]'
   `)
 
-  await expect(readBranchPullRequest(repo, deletedBranch, Date.now())).resolves.toBe('OPEN')
+  await expect(readBranchPullRequest(repo, deletedBranch, Date.now())).resolves.toEqual({ number: 11, state: 'OPEN', ci: null })
 })
 
 it.each([

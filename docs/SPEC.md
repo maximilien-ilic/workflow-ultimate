@@ -66,6 +66,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ### agents
 - Lancer Claude Code ou Codex dans un worktree en 1 action (palette ou bouton), avec un prompt initial facultatif.
 - Meta+Shift+N ouvre le lancement rapide dans le projet actif. Entrée envoie le prompt à Claude Code ou Codex dans le worktree actif ou dans une nouvelle branche. Au démarrage à froid, le lanceur reprend la dernière sélection enregistrée. Si elle n’a plus de worktree, le lanceur demande de choisir parmi les worktrees disponibles. Échap ferme la fenêtre. Si Plasma demande une confirmation, accepter l’attribution du raccourci. Repli : `workflow-ultimate --action agents.quick-launch`.
+- L’espèce et la tenue du portrait sont les mêmes dans la ville, la barre latérale, les onglets, l’en-tête et les notifications. Les vues hors ville utilisent des images fixes.
 - État de chaque agent : `démarrage`, `travaille`, `attend une réponse`, `terminé`, `erreur`. Il vient des hooks des CLI (Claude Code : `Notification`/`Stop` ; Codex : `notify`), qui écrivent sur un socket local de l'appli. Lire la sortie du terminal sert seulement de repli.
 - Reprendre une session existante (`claude --resume`, `codex resume`).
 - Vue d’ensemble : les agents aux volets ouverts apparaissent dans des cartes avec leur portrait, leur état et leur durée depuis le lancement, les cinq dernières lignes du terminal et un accès à celui-ci. Les agents en attente apparaissent en premier. Échap ferme la vue et rend le focus au contrôle précédent.
@@ -81,6 +82,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### orchestration
 - Tableau de tâches par projet (À faire / En cours / En revue / Fini), qu'on peut importer depuis les issues GitHub.
+- Les cartes indiquent le ticket, l’agent, la branche, la PR et la CI quand ces données sont disponibles. Les informations de PR et de CI viennent de la vérification déjà effectuée pour les transitions de tâches. Le tableau permet de déposer une carte dans une autre colonne ou de la déplacer au clavier.
 - Le tableau annonce les refus d'enregistrement et conserve la saisie pour permettre sa correction au clavier.
 - « Envoyer à un agent » : crée le worktree, lance Claude Code ou Codex avec le titre, la description, le lien vers la spec et le rappel d’AGENTS.md. Après un lancement réussi, la tâche est liée à la session et passe en « En cours ».
 - Une tâche liée passe « En revue » quand l’agent a terminé et qu’une PR est ouverte pour sa branche. Elle passe « Fini » à la fusion. L’application vérifie l’état de la PR toutes les 30 secondes.
