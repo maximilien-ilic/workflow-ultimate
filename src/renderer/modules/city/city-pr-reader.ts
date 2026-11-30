@@ -29,3 +29,15 @@ export function createCityPrReader(read: (request: Request) => Promise<WorktreeP
     return previous
   }
 }
+
+export function retainCityPrStates(
+  states: ReadonlyMap<string, WorktreePrState>,
+  keys: readonly string[],
+): Map<string, WorktreePrState> {
+  const retained = new Map<string, WorktreePrState>()
+  for (const key of keys) {
+    const state = states.get(key)
+    if (state !== undefined) retained.set(key, state)
+  }
+  return retained
+}

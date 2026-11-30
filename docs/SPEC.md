@@ -90,7 +90,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Un chantier par worktree. Les agents qui travaillent ou sont en erreur se tiennent devant leur chantier, ceux en attente rejoignent la place et ceux qui ont terminé vont à l’auberge.
 - Le phare et le port représentent les PR ouvertes et fusionnées. Une PR fusionnée correspond au commit de tête du worktree. Les autres bâtiments restent décoratifs.
 - La fiche de la mascotte et la liste accessible affichent l’état, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.
-- Les états de PR s’affichent au fil des réponses de GitHub.
+- Les états de PR s’affichent au fil des réponses de GitHub. Lors d’un changement de l’inventaire, les worktrees dont le projet, le chemin et la branche restent identiques conservent le dernier état reçu. Les états des worktrees supprimés ou de leurs anciennes branches disparaissent immédiatement.
 - Le rendu 3D suit le thème à chaud, respecte le mouvement réduit et peut être mis en pause. Il est chargé à l’ouverture de la ville et libéré à sa fermeture. La liste fonctionne aussi sans WebGL.
 
 ### palette
