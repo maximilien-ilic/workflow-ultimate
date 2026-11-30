@@ -9,3 +9,46 @@
 .task-board-columns li {
   overflow-wrap: anywhere;
 }
+
+.task-workspace {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+
+.task-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--gap);
+}
+
+.task-toolbar h2 { margin: 0; }
+
+.task-board-columns { gap: var(--gap); }
+
+.task-board-columns > section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.task-board-columns > section:focus-within {
+  border-color: transparent;
+  background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--tile-outline) border-box;
+}
+
+.task-board-columns h3 { margin: 0 0 8px; font-size: 12px; }
+
+.task-board-columns ul { list-style: none; margin: 0; padding: 0; }
+
+.task-board-columns li {
+  padding: 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--raised);
+}

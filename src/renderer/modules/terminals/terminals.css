@@ -1,14 +1,38 @@
-/* shortcut: style minimal, le style visuel est reporté à M5 */
-.terminal-area { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
+.terminal-area { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--gap); }
 .terminal-tab { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .terminal-tab > .terminal-split, .terminal-tab > .terminal-pane { flex: 1; }
 .agent-header { display: flex; gap: 12px; align-items: center; padding: 4px 8px; font-size: 13px; }
 .agent-header[data-state='waiting'] .agent-state { font-weight: 600; }
+.terminal-area > [role='tablist'] {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.terminal-area [role='tab'] { flex: none; }
+.terminal-area [role='tab'][aria-selected='true'] { border-color: var(--accent); }
+.terminal-empty { align-self: start; margin: 0; padding: 12px 14px; }
+
 .terminal-tab[hidden] { display: none; }
-.terminal-split { display: flex; flex: 1; min-width: 0; min-height: 0; gap: 2px; }
+.terminal-split { display: flex; flex: 1; min-width: 0; min-height: 0; gap: var(--gap); }
 .terminal-split[data-dir='column'] { flex-direction: column; }
-.terminal-pane { position: relative; display: flex; flex: 1; min-width: 0; min-height: 120px; outline: 1px solid transparent; }
-.terminal-pane[data-active='true'] { outline-color: var(--accent); }
+.terminal-pane { position: relative; display: flex; flex: 1; min-width: 0; min-height: 120px;
+  padding: 6px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden; }
+.terminal-pane[data-active='true'] {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    var(--tile-outline) border-box;
+}
 .terminal-host { flex: 1; min-width: 0; min-height: 0; }
 .terminal-search { position: absolute; top: 4px; right: 4px; z-index: 2; }
 .agent-overview { min-width: 60vw; }

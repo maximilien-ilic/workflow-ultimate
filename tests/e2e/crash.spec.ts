@@ -112,10 +112,10 @@ test('un second crash immédiat ne relance pas le renderer en boucle', async () 
   const app = await isolatedProfile().launch()
   try {
     const page = await app.firstWindow()
-    await expect(page.getByRole('heading', { name: 'Workflow Ultimate' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
     await expect(crashAndWaitForReload(app, 8_000)).resolves.toBe(true)
-    await expect.poll(() => currentRenderer(app, 'document.querySelector("h1")?.textContent'))
-      .toBe('Workflow Ultimate')
+    await expect.poll(() => currentRenderer(app, 'document.querySelector("main")?.dataset.page'))
+      .toBe('atelier')
     await expect(crashAndWaitForReload(app, 1_000)).resolves.toBe(false)
   } finally {
     await app.close()

@@ -28,6 +28,7 @@
   --radius: 14px;
   --space: 4px;
   --gap: 10px;
+  --tile-outline: linear-gradient(120deg, var(--accent), var(--blue));
   --backdrop: color-mix(in srgb, var(--lake-deep) 38%, transparent);
   background-color: var(--bg);
   color: var(--fg);
@@ -41,7 +42,8 @@ body {
 }
 
 dialog {
-  border-color: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background-color: var(--bg-raised);
   color: var(--fg);
 }
@@ -54,11 +56,24 @@ dialog {
   border-radius: 9px;
 }
 
+:where(button, select) { padding: 4px 9px; }
+:where(input:not([type=checkbox], [type=radio], [type=color]), textarea) { padding: 4px 7px; }
+:where(button:not(:disabled)):hover { background: var(--bg-hover); }
+:where(button:not(:disabled)) { cursor: pointer; }
+
+.primary-action:not(:disabled) {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.primary-action:not(:disabled):hover { text-decoration: underline; }
+
 :where(:focus-visible) {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-
 
 :where(a) { color: var(--blue); }
 ::placeholder { color: var(--muted); opacity: 1; }

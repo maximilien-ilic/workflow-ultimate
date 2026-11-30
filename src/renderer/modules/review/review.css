@@ -1,22 +1,21 @@
-/* shortcut: style minimal, le style visuel est reporté à M5 */
 .review {
-  width: 95vw;
-  height: 90vh;
-}
-.review[open] {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
 }
 .review header {
   display: flex;
-  gap: 8px;
+  gap: var(--gap);
   align-items: center;
 }
 .review-body {
   display: flex;
   flex: 1;
   min-height: 0;
-  gap: 8px;
+  gap: var(--gap);
 }
 .review-body ul {
   list-style: none;
@@ -27,11 +26,19 @@
   font-size: 12px;
 }
 .review-body button[aria-current='true'] {
+  border-color: var(--accent);
   font-weight: 700;
 }
 .review-editor {
   flex: 1;
   min-width: 0;
+  min-height: 150px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    var(--tile-outline) border-box;
 }
 .commit-form { display: flex; gap: 8px; align-items: flex-start; padding-top: 8px; }
 .commit-form textarea { flex: 1; min-height: 3em; }

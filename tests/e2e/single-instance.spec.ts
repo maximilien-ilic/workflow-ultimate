@@ -19,7 +19,7 @@ test('routes a second launch to the existing window', async () => {
 
   try {
     const page = await app.firstWindow()
-    await expect(page.getByRole('heading', { name: 'Workflow Ultimate', exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
     const window = await app.browserWindow(page)
     const hidden = await window.evaluate(async (win) => {
       if (!win.isVisible()) await new Promise<void>((resolve) => win.once('show', () => resolve()))

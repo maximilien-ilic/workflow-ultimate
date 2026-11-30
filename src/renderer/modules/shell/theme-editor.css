@@ -1,31 +1,31 @@
-.theme-dialog {
-  width: min(850px, calc(100% - 40px));
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 16px;
+.theme-workspace {
+  min-height: 0;
+  overflow: auto;
 }
 
-.theme-dialog header {
+.theme-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
+  padding: 8px 12px;
   margin-bottom: var(--gap);
 }
 
-.theme-dialog h2,
+.theme-toolbar h2,
 .theme-editor h3 { margin: 0; }
 
 .theme-editor {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
   gap: var(--gap);
+  align-items: start;
 }
 
 .theme-editor section {
   min-width: 0;
   padding: 12px;
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }

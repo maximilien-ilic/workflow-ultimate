@@ -48,7 +48,7 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await page.locator('.terminal-host').first().click()
 
   await page.keyboard.press('Control+Shift+G')
-  const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+  const review = page.getByRole('region', { name: 'Diff du worktree' })
   await expect(review.getByRole('heading', { level: 2 })).toHaveText('Diff par rapport à main')
   const files = review.getByRole('list', { name: 'Fichiers modifiés' }).getByRole('listitem')
   await expect(files).toHaveText(['M calc.ts', 'A nouveau.ts', 'D vieux.md'])
@@ -121,7 +121,7 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
     await page.reload()
     const main = page.getByRole('treeitem', { name: 'main', exact: true })
     const branch = page.getByRole('treeitem', { name: 'feat/lié', exact: true })
-    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const review = page.getByRole('region', { name: 'Diff du worktree' })
     const files = review.getByRole('list', { name: 'Fichiers modifiés' })
     const close = () => review.getByRole('button', { name: 'Fermer' }).click()
 
@@ -183,7 +183,7 @@ test('annonce le chargement du diff puis du fichier sélectionné', async () => 
     })
 
     await page.keyboard.press('Control+Shift+g')
-    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const review = page.getByRole('region', { name: 'Diff du worktree' })
     const status = review.getByRole('status')
     await expect(status).toHaveText('Chargement des fichiers modifiés…')
     await requests.evaluate(({ comparison }) => comparison())
@@ -228,7 +228,7 @@ ForegroundNormal=${foreground}
     await page.reload()
     await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
     await page.keyboard.press('Control+Shift+G')
-    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const review = page.getByRole('region', { name: 'Diff du worktree' })
     await expect(review.locator('.editor.original')).toContainText('avant')
     await expect(review.locator('.editor.modified')).toContainText('après')
 

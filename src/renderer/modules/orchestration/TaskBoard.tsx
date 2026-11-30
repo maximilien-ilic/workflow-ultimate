@@ -53,7 +53,7 @@ function TaskForm({ task, onSave, onClose }: { task?: Task; onSave: SaveDraft; o
       <input data-task-focus={task?.id} aria-label={task ? 'Titre de la tâche' : 'Nouvelle tâche'} value={title}
         onChange={(e) => setTitle(e.target.value)} autoFocus={Boolean(task)} readOnly={saving} required />
       {task && <textarea aria-label="Description de la tâche" value={body} onChange={(e) => setBody(e.target.value)} readOnly={saving} />}
-      <button type="submit" aria-disabled={saving}>{task ? 'Enregistrer' : 'Ajouter'}</button>
+      <button className="primary-action" type="submit" aria-disabled={saving}>{task ? 'Enregistrer' : 'Ajouter'}</button>
       {onClose && <button type="button" aria-disabled={saving} onClick={cancel}>Annuler</button>}
     </form>
   )
@@ -96,12 +96,14 @@ function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
 // Tableau de tâches du projet sélectionné (Ctrl+Shift+K). Le parent le recrée à chaque changement de projet.
 type TaskFocus = { projectId: string; id: number }
 
-export function TaskBoard({ projectId, focusRequest, onClose }: {
+export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: {
+  active: boolean
+  onOpen: () => void
   projectId: string | undefined
   focusRequest?: TaskFocus | null
   onClose?: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const board = useRef<HTMLElement>(null)
   const focused = useRef<TaskFocus>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [queue, setQueue] = useState<TaskQueue | null>(null)
@@ -143,65 +145,74 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
 
   useEffect(() => window.wu.onTasksChanged((change) => {
     setQueue(change.queue)
-    if (!projectId || change.projectId !== projectId || !dialog.current?.open) return
+    if (!projectId || change.projectId !== projectId || !active) return
     refreshFailures(projectId)
     void window.wu.invoke('tasks:list', { projectId }).then(setTasks, (reason: unknown) => setError(String(reason)))
-  }), [projectId, refreshFailures])
+  }), [active, projectId, refreshFailures])
 
-  const showBoard = useCallback((load: (id: string) => void) => {
-    if (!dialog.current?.open) dialog.current?.showModal()
+  useEffect(() => {
+    if (!active) return
     updateQueue(window.wu.invoke('tasks:queue', {}))
     if (projectId) {
       refreshFailures(projectId)
-      load(projectId)
+      if (!importPending.current) void apply(window.wu.invoke('tasks:list', { projectId }))
     }
-  }, [projectId, refreshFailures, updateQueue])
-  const loadBoard = useCallback((id: string) => void apply(window.wu.invoke('tasks:list', { projectId: id })), [apply])
+    return () => { moveFocus.current = null }
+  }, [active, apply, projectId, refreshFailures, updateQueue])
 
   useEffect(() => {
-    if (!focusRequest || focusRequest.projectId !== projectId) return
-    const frame = requestAnimationFrame(() => showBoard(loadBoard))
-    return () => cancelAnimationFrame(frame)
-  }, [focusRequest, loadBoard, projectId, showBoard])
+    if (focusRequest?.projectId === projectId && focusRequest) onOpen()
+  }, [focusRequest, onOpen, projectId])
 
   useLayoutEffect(() => {
-    if (!focusRequest || focused.current === focusRequest || !dialog.current?.open) return
-    const target = dialog.current.querySelector<HTMLElement>(`[data-task-focus="${focusRequest.id}"]`)
+    if (!active) return
+    const input = board.current?.querySelector<HTMLInputElement>('input[aria-label="Nouvelle tâche"]')
+    const heading = board.current?.querySelector('h2')
+    const target = input ?? heading
+    target?.focus()
+  }, [active])
+
+  useLayoutEffect(() => {
+    if (!focusRequest || focused.current === focusRequest || !active) return
+    const target = board.current?.querySelector<HTMLElement>(`[data-task-focus="${focusRequest.id}"]`)
     if (!target) return
     target.focus()
     focused.current = focusRequest
-  }, [focusRequest, tasks])
+  }, [active, focusRequest, tasks])
 
   useEffect(() => {
     const removeBoard = registerCommand({
       id: 'orchestration.tasks',
       title: 'Tableau de tâches',
       keybinding: 'Ctrl+Shift+K',
-      run: () => showBoard(loadBoard),
+      run: onOpen,
     })
     const removeImport = registerCommand({
       id: 'orchestration.import-issues',
       title: 'Importer les issues GitHub',
-      run: () => showBoard(importIssues),
+      run() {
+        onOpen()
+        if (projectId) importIssues(projectId)
+      },
     })
     return () => {
       removeBoard()
       removeImport()
     }
-  }, [importIssues, loadBoard, showBoard])
+  }, [importIssues, onOpen, projectId])
 
   useLayoutEffect(() => {
     const move = moveFocus.current
     if (!move || !tasks.some(({ id, status }) => id === move.id && status === move.status)) return
     moveFocus.current = null
-    const board = dialog.current
+    const element = board.current
     // Le bouton d’origine vient de disparaître. Un autre contrôle focalisé garde la main.
-    if (!board?.open || move.from.isConnected || document.activeElement !== document.body) return
-    const edit = board.querySelector<HTMLButtonElement>(`button[data-task-focus="${move.id}"]`)
+    if (!active || move.from.isConnected || document.activeElement !== document.body) return
+    const edit = element?.querySelector<HTMLButtonElement>(`button[data-task-focus="${move.id}"]`)
     const next = edit?.closest('li')?.querySelector<HTMLButtonElement>(`[data-task-move="${move.direction}"]`)
     const target = next ?? edit
     target?.focus()
-  }, [tasks])
+  }, [active, tasks])
 
   const move = (task: Task, direction: Direction, from: HTMLButtonElement) => {
     const status = neighbour(task.status, direction)
@@ -214,11 +225,11 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
   }
 
   return (
-    <dialog ref={dialog} aria-label="Tableau de tâches" onClose={() => {
-      moveFocus.current = null
-      onClose?.()
-    }}>
-      <h2>Tâches</h2>
+    <section ref={board} className="task-workspace shell-tile" aria-label="Tableau de tâches" hidden={!active}>
+      <header className="task-toolbar">
+        <h2 tabIndex={-1}>Tâches</h2>
+        <button type="button" onClick={onClose}>Fermer</button>
+      </header>
       {!projectId && <p>Aucun projet sélectionné.</p>}
       {projectId && <TaskForm onSave={(draft) => apply(window.wu.invoke('tasks:create', { projectId, ...draft }))} />}
       {projectId && (
@@ -247,7 +258,6 @@ export function TaskBoard({ projectId, focusRequest, onClose }: {
         </section>
       ))}</div>}
       {queue && <TaskQueuePanel queue={queue} update={updateQueue} />}
-      <button type="button" onClick={() => dialog.current?.close()}>Fermer</button>
-    </dialog>
+    </section>
   )
 }

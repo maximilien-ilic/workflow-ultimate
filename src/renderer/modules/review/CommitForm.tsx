@@ -56,7 +56,7 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
         onChange={(e) => setMessage(e.target.value)}
         placeholder="feat(module): ce qui change"
       />
-      <button type="submit" disabled={pending || !message.trim() || checkedPaths.length === 0}>
+      <button className="primary-action" type="submit" disabled={pending || !message.trim() || checkedPaths.length === 0}>
         Commiter
       </button>
       <button type="button" disabled={pending || checkedPaths.length === 0} onClick={() => void run(onSuggestMessage)}>

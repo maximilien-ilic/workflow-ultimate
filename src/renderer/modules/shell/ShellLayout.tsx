@@ -1,16 +1,36 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Boxes, ChevronRight, PanelLeft, PanelRight, Plus, Sparkles, Users } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
 import type { Settings } from '../../../shared/settings'
 import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
-import { KdeTheme } from './KdeTheme'
-import { ThemeButton } from './ThemeEditor'
+import { AgentCounts } from '../agents/AgentSidebar'
+import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import { useSettings } from './use-settings'
 import './layout.css'
 
 const DesignSystemDemo = import.meta.env.DEV ? lazy(() => import('./DesignSystemDemo')) : null
+
+const pages = [
+  { id: 'atelier', label: 'Atelier', command: null },
+  { id: 'diff', label: 'Diff', command: 'review.open' },
+  { id: 'tasks', label: 'Tâches', command: 'orchestration.tasks' },
+  { id: 'themes', label: 'Thèmes', command: 'shell.themes' },
+] as const
+export type WorkspacePage = (typeof pages)[number]['id']
+
+function runCommand(id: string) {
+  commandRegistry.getCommands().find((command) => command.id === id)?.run()
+}
+
+const dockActions = [
+  { id: 'terminals.new', label: 'Nouveau terminal', icon: Plus, needsWorktree: false },
+  { id: 'agents.start-claude-code', label: 'Lancer Claude Code', icon: Sparkles, needsWorktree: true },
+  { id: 'agents.start-codex', label: 'Lancer Codex', icon: Boxes, needsWorktree: true },
+  { id: 'agents.overview', label: 'Vue d’ensemble des agents', icon: Users, needsWorktree: false },
+] as const
 
 type Side = keyof Settings['layout']
 const panelNames = { left: 'Barre latérale', right: 'Contexte' }
@@ -21,12 +41,14 @@ function Panel({
   side,
   panel,
   enabled,
+  hidden,
   onResize,
   children,
 }: {
   side: Side
   panel: Settings['layout'][Side]
   enabled: boolean
+  hidden: boolean
   onResize: (width: number) => void
   children?: ReactNode
 }) {
@@ -39,7 +61,8 @@ function Panel({
   return (
     <>
       <aside
-        className={`shell-panel shell-panel-${side}`}
+        className={`shell-tile shell-panel shell-panel-${side}`}
+        hidden={hidden}
         id={panelIds[side]}
         aria-label={panelNames[side]}
         style={{ width: `min(${width}px, 36%)` }}
@@ -48,6 +71,7 @@ function Panel({
       </aside>
       <div
         className={`shell-separator shell-separator-${side}`}
+        hidden={hidden}
         tabIndex={enabled ? 0 : -1}
         role="separator"
         aria-label={panelNames[side]}
@@ -114,14 +138,22 @@ export function ShellLayout({
   children,
   leftPanel,
   rightPanel,
+  page,
+  selection,
+  showAtelier,
   discoverCommands,
 }: {
   children: ReactNode
   leftPanel?: ReactNode
   rightPanel?: ReactNode
+  page: WorkspacePage
+  selection?: WorktreeSelection
+  showAtelier: () => void
   discoverCommands?: () => Promise<readonly Command[]>
 }) {
   const { settings, ready, error, update } = useSettings()
+  const atelierButton = useRef<HTMLButtonElement>(null)
+  const previousPage = useRef(page)
   const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })
   const toggle = useCallback(
     (side: Side) => {
@@ -162,9 +194,26 @@ export function ShellLayout({
     }
   }, [toggle])
 
-  useEffect(() => window.wu.onShellAgentAction((action) => {
-    commandRegistry.getCommands().find(({ id }) => id === action)?.run()
-  }), [])
+  useEffect(() => window.wu.onShellAgentAction(runCommand), [])
+
+  useLayoutEffect(() => {
+    const focus = document.activeElement
+    if (page === 'atelier' && previousPage.current !== page &&
+      (focus === document.body || focus?.closest('[hidden]'))) atelierButton.current?.focus()
+    previousPage.current = page
+  }, [page])
+
+  useEffect(() => {
+    if (page === 'atelier') return
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+        event.preventDefault()
+        showAtelier()
+      }
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [page, showAtelier])
 
   const { layout } = settings
   const panel = (side: Side, contents: ReactNode) => (
@@ -172,6 +221,7 @@ export function ShellLayout({
       side={side}
       panel={layout[side]}
       enabled={ready}
+      hidden={page !== 'atelier'}
       onResize={(width) =>
         update((previous) => ({
           ...previous,
@@ -185,19 +235,25 @@ export function ShellLayout({
 
   return (
     <div className="shell">
-      <div className="shell-controls">
-        {(['left', 'right'] as const).map((side) => (
-          <button
-            key={side}
-            ref={(button) => { panelButtons.current[side] = button }}
-            type="button"
-            disabled={!ready}
-            aria-pressed={layout[side].visible}
-            onClick={() => toggle(side)}
-          >
-            {panelNames[side]}
-          </button>
-        ))}
+      <div className="shell-landscape" aria-hidden="true"><div /></div>
+      <header className="shell-tile shell-bar">
+        <nav aria-label="Espaces de travail" className="shell-spaces">
+          {pages.map(({ id, label, command }, index) => (
+            <button key={id} type="button" ref={id === 'atelier' ? atelierButton : undefined}
+              aria-current={id === page ? 'page' : undefined}
+              disabled={id === 'themes' && !ready}
+              onClick={() => command ? runCommand(command) : showAtelier()}>
+              <span aria-hidden="true">{index + 1} </span>{label}
+            </button>
+          ))}
+        </nav>
+        {selection && <p className="shell-branch" aria-label="Projet et branche">
+          <strong>{selection.project.name}</strong><ChevronRight aria-hidden="true" size={14} />
+          <span>{worktreeLabel(selection.worktree)}</span>
+        </p>}
+        <AgentCounts />
+      </header>
+      <nav className="shell-tile shell-dock" aria-label="Actions de l’atelier">
         <CommandPalette
           enabled={ready}
           discover={discoverCommands}
@@ -209,17 +265,34 @@ export function ShellLayout({
             }))
           }
         />
-        <ThemeButton enabled={ready} settingsError={error} />
-        <KdeTheme controls />
-      </div>
-      {error && <p role="alert">{error}</p>}
+        {dockActions.map(({ id, label, icon: Icon, needsWorktree }) => (
+          <button key={id} type="button" aria-label={label} title={label}
+            onClick={() => runCommand(id)} disabled={needsWorktree && !selection}>
+            <Icon aria-hidden="true" size={18} />
+          </button>
+        ))}
+        <div className="shell-dock-rule" aria-hidden="true" />
+        {(['left', 'right'] as const).map((side) => {
+          const Icon = side === 'left' ? PanelLeft : PanelRight
+          return (
+            <button key={side} type="button" ref={(button) => { panelButtons.current[side] = button }}
+              aria-label={panelNames[side]} title={panelNames[side]}
+              disabled={!ready} aria-pressed={layout[side].visible} onClick={() => toggle(side)}>
+              <Icon aria-hidden="true" size={18} />
+            </button>
+          )
+        })}
+      </nav>
+      <main className="shell-panes" data-page={page}>
+        {layout.left.visible && panel('left', leftPanel)}
+        <div className="shell-center">
+          {error && <p role="alert" className="shell-error">{error}</p>}
+          {children}
+        </div>
+        {layout.right.visible && panel('right', rightPanel)}
+      </main>
       <Diagnostics />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}
-      <div className="shell-panes">
-        {layout.left.visible && panel('left', leftPanel)}
-        <div className="shell-center">{children}</div>
-        {layout.right.visible && panel('right', rightPanel)}
-      </div>
     </div>
   )
 }

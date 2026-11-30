@@ -133,6 +133,21 @@ test('ouvrir un terminal, y taper, le découper, survivre au rechargement, ferme
   await page.keyboard.type('echo clavier-$((2*21))\n')
   await expect.poll(() => screenOf(page, first)).toContain('clavier-42')
 
+  const screen = await hosts.first().locator('.xterm-screen').elementHandle()
+  await page.keyboard.press('Control+Shift+K')
+  await expect(page.getByRole('region', { name: 'Tableau de tâches' })).toBeVisible()
+  await expect(hosts.first()).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(hosts.first().getByRole('textbox', { name: 'Terminal input' })).toBeFocused()
+  expect(await screen!.evaluate((element) => {
+    if (!element.isConnected) return false
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+      const style = getComputedStyle(parent)
+      if (style.filter !== 'none' || style.backdropFilter !== 'none') return false
+    }
+    return true
+  })).toBe(true)
+
   // Le split remonte le premier volet : il doit garder son historique et son shell (pas de second create).
   await page.keyboard.press('Control+Shift+D')
   await expect(hosts).toHaveCount(2)

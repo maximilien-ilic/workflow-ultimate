@@ -28,7 +28,7 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
     await page.reload()
-    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const review = page.getByRole('region', { name: 'Diff du worktree' })
     const focusTerminal = () => page.locator('.terminal-host').first().click()
     const openReview = async () => {
       await focusTerminal()
@@ -109,7 +109,7 @@ test('le brouillon et sa ligne restent propres à chaque fichier pendant la revu
     await page.reload()
     await page.getByRole('treeitem', { name: 'main', exact: true }).click()
     await page.keyboard.press('Control+Shift+G')
-    const review = page.getByRole('dialog', { name: 'Diff du worktree' })
+    const review = page.getByRole('region', { name: 'Diff du worktree' })
     const comments = review.getByRole('region', { name: 'Commentaires de revue' })
     const files = review.getByRole('list', { name: 'Fichiers modifiés' })
     const line = comments.getByLabel('Ligne', { exact: true })

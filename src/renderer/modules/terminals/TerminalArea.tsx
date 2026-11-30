@@ -82,7 +82,7 @@ function tabTitle(tab: Tab) {
   )
 }
 
-export function TerminalArea({ selection }: { selection: WorktreeSelection | undefined }) {
+export function TerminalArea({ selection, visible }: { selection: WorktreeSelection | undefined; visible: boolean }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
   const worktreePath = selection?.worktree.path
@@ -107,7 +107,7 @@ export function TerminalArea({ selection }: { selection: WorktreeSelection | und
     return () => unregister.forEach((remove) => remove())
   }, [])
 
-  if (tabs.length === 0) return <p className="terminal-empty">Aucun terminal ouvert.</p>
+  if (tabs.length === 0) return <p className="terminal-empty shell-tile">Aucun terminal ouvert.</p>
   return (
     <section className="terminal-area" aria-label="Terminaux">
       <div role="tablist" aria-label="Onglets de terminaux">
@@ -129,7 +129,7 @@ export function TerminalArea({ selection }: { selection: WorktreeSelection | und
             <AgentHeader terminalId={tab.activePane} info={agentStore.get(tab.activePane)!} cwd={tab.cwd} />
           )}
           <Suspense fallback={null}>
-            <Panes tab={tab} tree={tab.tree} visible={tab.id === activeTab} focusRequest={focusRequest} />
+            <Panes tab={tab} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
           </Suspense>
         </div>
       ))}

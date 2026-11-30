@@ -47,12 +47,19 @@ function enqueueInput(id: string, data: string): void {
   })
 }
 
-// Le rendu WebGL ne laisse pas de texte dans le DOM. Cette lecture sert aux tests et au débogage.
+// Le rendu WebGL ne laisse pas de texte dans le DOM. Lire les lignes logiques pour les tests
+// et le débogage, y compris quand la largeur d'un volet les replie à l'écran.
 ;(window as unknown as { __wuTerminalText: (id: string) => string }).__wuTerminalText = (id) => {
   const buffer = mountedTerminals.get(id)?.buffer.active
   if (!buffer) return ''
   const lines: string[] = []
-  for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
+  for (let i = 0; i < buffer.length; i++) {
+    const line = buffer.getLine(i)
+    if (!line) continue
+    const text = line.translateToString(!buffer.getLine(i + 1)?.isWrapped)
+    if (line.isWrapped && lines.length) lines[lines.length - 1] += text
+    else lines.push(text)
+  }
   return lines.join('\n').trimEnd()
 }
 
