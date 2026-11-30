@@ -1,26 +1,33 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import { registerCommand } from '../palette/commands'
-import { Button } from '../shell/design-primitives'
 import { terminalStore } from '../terminals/terminal-store'
 import { lastLines } from '../terminals/terminal-instances'
 import { agentStore, stateLabel } from './agent-store'
+import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
+import { elapsed } from './elapsed'
 import { nextWaiting, sortForOverview } from './overview'
+import './agent-overview.css'
 
-// Vue d'ensemble (Ctrl+Shift+A) : tous les agents, ceux qui attendent en premier, avec un aperçu.
-// Ctrl+Shift+J va au prochain agent en attente (pas Ctrl+J : c'est un caractère utile dans un shell).
+export const overviewTitle = 'Vue d’ensemble des agents'
+export const overviewShortcut = 'Ctrl+Shift+A'
+
 export function AgentOverview() {
   const dialog = useRef<HTMLDialogElement>(null)
   useSyncExternalStore(agentStore.subscribe, agentStore.version)
-  useSyncExternalStore(terminalStore.subscribe, terminalStore.get) // un volet fermé disparaît de la vue
-  const [, tick] = useState(0)
+  useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
+  const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
     const removeOverview = registerCommand({
       id: 'agents.overview',
-      title: 'Vue d’ensemble des agents',
-      keybinding: 'Ctrl+Shift+A',
-      run: () => dialog.current?.showModal(),
+      title: overviewTitle,
+      keybinding: overviewShortcut,
+      run() {
+        setNow(Date.now())
+        dialog.current?.showModal()
+      },
     })
     const removeNext = registerCommand({
       id: 'agents.next-waiting',
@@ -31,8 +38,10 @@ export function AgentOverview() {
         if (next) terminalStore.showPane(next)
       },
     })
-    // L'aperçu des terminaux change sans événement React : on le relit chaque seconde.
-    const timer = setInterval(() => dialog.current?.open && tick((n) => n + 1), 1000)
+    // La sortie du terminal n'émet pas d'événement React.
+    const timer = setInterval(() => {
+      if (dialog.current?.open) setNow(Date.now())
+    }, 1000)
     return () => {
       removeOverview()
       removeNext()
@@ -42,29 +51,41 @@ export function AgentOverview() {
 
   const agents = sortForOverview(agentStore.openPanes())
   return (
-    <dialog ref={dialog} className="agent-overview" aria-label="Vue d’ensemble des agents">
+    <dialog ref={dialog} className="agent-overview" aria-label={overviewTitle}>
       <h2>Agents</h2>
       {agents.length === 0 && <p>Aucun agent lancé.</p>}
       <ul>
         {agents.map(([terminalId, info]) => {
           const { text } = stateLabel[info.state]
+          const waiting = info.state === 'waiting'
+          const action = waiting ? 'Répondre' : 'Ouvrir le terminal'
           return (
-            <li key={terminalId}>
-              <Button
-                aria-label={`${info.title} : ${text}`}
-                onClick={() => {
-                  dialog.current?.close()
-                  terminalStore.showPane(terminalId)
-                }}
-              >
-                <AgentStateIcon state={info.state} /> {info.title} — {text}
-              </Button>
-              <pre aria-hidden="true">{lastLines(terminalId, 5).join('\n')}</pre>
+            <li key={terminalId} className="agent-overview-card" data-state={info.state}>
+              <header>
+                <AgentPortrait sessionId={info.sessionId} agent={info.agent} size={64} />
+                <div>
+                  <h3>{info.title}</h3>
+                  <p>{agentLabel[info.agent]}</p>
+                  <p><AgentStateIcon state={info.state} /> <span>{text}</span></p>
+                </div>
+              </header>
+              <pre aria-label="Dernières lignes du terminal">{lastLines(terminalId, 5).join('\n') || 'Aucune sortie pour le moment.'}</pre>
+              <footer>
+                <span>{elapsed(info.startedAt, now)}</span>
+                <button type="button" className={waiting ? 'primary-action' : undefined}
+                  aria-label={waiting ? `Répondre à ${info.title}` : `Ouvrir le terminal de ${info.title}`}
+                  onClick={() => {
+                    dialog.current?.close()
+                    terminalStore.showPane(terminalId)
+                  }}>
+                  {action}
+                </button>
+              </footer>
             </li>
           )
         })}
       </ul>
-      <button onClick={() => dialog.current?.close()}>Fermer</button>
+      <button type="button" onClick={() => dialog.current?.close()}>Fermer</button>
     </dialog>
   )
 }

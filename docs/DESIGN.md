@@ -16,6 +16,7 @@
 
 La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches, Ville et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est redessiné lors d’un changement de dimensions ou de palette. Ses arbres se reflètent dans le lac. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
 
+- **Accueil** : sans terminal ou depuis la commande de la palette, l’Atelier affiche les agents en attente et les sessions reprenables à gauche, les projets récents et les actions avec leurs raccourcis actifs à droite. Les tuiles s’empilent si l’espace manque. « Répondre » donne le focus au terminal.
 - **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Chaque worktree affiche son état Git à droite du nom avec les signes ~ (modifié), + (indexé), ? (non suivi), ↑ (avance) et ↓ (retard). Les actions destructives sont dans le menu « Plus d’actions ». Les terminaux remplissent la zone centrale. Les agents affichent leur état, leur nom et leur branche dans l’en-tête de leur volet. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
 - **Diff** : la liste de fichiers réserve 250 px lorsque la largeur le permet. Monaco occupe le reste. Les commentaires et le commit restent accessibles dans la même vue.
 - **Tâches** : les colonnes du tableau occupent la hauteur disponible. La file d’attente se déplie depuis la barre du haut.
@@ -23,7 +24,7 @@ La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches, Ville e
 - **Thèmes** : les palettes et l’éditeur sont accessibles depuis la barre du haut.
 - Échap depuis Diff, Tâches, Ville ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.
 - La tuile active reçoit un contour dégradé de l’accent au bleu. Le flou s’applique au fond des tuiles sur un calque séparé du rendu des terminaux.
-- **Vue d’ensemble** (Ctrl+Shift+A) : tous les agents ouverts avec un aperçu des cinq dernières lignes de leur terminal.
+- **Vue d’ensemble** (Ctrl+Shift+A) : les agents ouverts dans une grille de cartes avec portrait, état, durée et aperçu des cinq dernières lignes du terminal. La carte d’un agent en attente a un contour d’avertissement.
 - Le titre reste dans la fenêtre système. Les versions figurent dans le rapport du diagnostic.
 
 ## 3. États des agents (langage visuel unique)

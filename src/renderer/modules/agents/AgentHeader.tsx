@@ -4,12 +4,7 @@ import { terminalStore } from '../terminals/terminal-store'
 import { stateLabel, startAgent, type AgentInfo } from './agent-store'
 import { AgentStateIcon } from './AgentStateIcon'
 
-function elapsed(since: number, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - since) / 1000))
-  return seconds < 3600
-    ? `${Math.floor(seconds / 60)} min ${seconds % 60} s`
-    : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`
-}
+import { elapsed } from './elapsed'
 
 export function AgentHeader({ terminalId, info, cwd, branch, onClose }: {
   terminalId: string

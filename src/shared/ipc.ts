@@ -110,6 +110,7 @@ export const ipcRequestSchemas = {
     .object({ sessionId: z.uuid(), terminalId: z.uuid(), cols: dimension, rows: dimension })
     .strict(),
   'agents:list': z.object({}).strict(),
+  'agents:resumable': z.object({}).strict(),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -281,6 +282,7 @@ interface IpcResponses {
   'agents:start': AgentSession
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
+  'agents:resumable': AgentSession[]
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
