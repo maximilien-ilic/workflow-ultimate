@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { WorktreePrState } from '../../../shared/ipc'
-import { createCityPrReader } from './city-pr-reader'
+import { createCityPrReader, retainCityPrStates } from './city-pr-reader'
 
 const target = (key: string) => ({ key, projectId: key, worktreePath: '/' + key })
 
@@ -58,4 +58,53 @@ it('attend la fin du cycle précédent et ignore les inventaires devenus obsolè
   expect(read).toHaveBeenCalledTimes(2)
   expect(publishOld).not.toHaveBeenCalled()
   expect(publishNew).toHaveBeenCalledExactlyOnceWith('nouvelle-branche', 'open')
+})
+
+it('conserve les PR connues pendant les lectures des nouveaux inventaires', async () => {
+  const a = target('a')
+  const b = target('b:ancienne')
+  const added = target('ajouté')
+  const changedBranch = { ...b, key: 'b:nouvelle' }
+  const slowAdd = deferredState()
+  const slowBranchChange = deferredState()
+  const nextBranch = deferredState()
+  const read = vi.fn()
+    .mockResolvedValueOnce('open') // A et B avant l’ajout.
+    .mockResolvedValueOnce('merged')
+    .mockReturnValueOnce(slowAdd.result) // A reste en attente pendant que B et le nouveau worktree répondent.
+    .mockResolvedValueOnce('merged')
+    .mockResolvedValueOnce('open')
+    .mockReturnValueOnce(slowBranchChange.result) // A reste en attente pendant le changement de branche de B.
+    .mockReturnValueOnce(nextBranch.result)
+
+  const refresh = createCityPrReader(read)
+  let states = new Map<string, WorktreePrState>()
+  function changeInventory(targets: ReturnType<typeof target>[]) {
+    states = retainCityPrStates(states, targets.map(({ key }) => key))
+    return refresh(targets, () => true, (key, state) => { states.set(key, state) })
+  }
+
+  await changeInventory([a, b])
+  const adding = changeInventory([a, b, added])
+  try {
+    expect([...states]).toEqual([[a.key, 'open'], [b.key, 'merged']])
+    await vi.waitFor(() => expect(states.get(added.key)).toBe('open'))
+    expect(states.get(a.key)).toBe('open')
+  } finally {
+    slowAdd.complete('open')
+    await adding
+  }
+
+  const changing = changeInventory([a, changedBranch])
+  try {
+    expect([...states]).toEqual([[a.key, 'open']])
+    nextBranch.complete('merged')
+    await vi.waitFor(() => expect(states.get(changedBranch.key)).toBe('merged'))
+    expect([...states]).toEqual([[a.key, 'open'], [changedBranch.key, 'merged']])
+  } finally {
+    nextBranch.complete('merged')
+    slowBranchChange.complete('closed')
+    await changing
+  }
+  expect(states.get(a.key)).toBe('closed')
 })

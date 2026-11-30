@@ -6,7 +6,7 @@ import { paneIds } from '../terminals/pane-tree'
 import { terminalStore } from '../terminals/terminal-store'
 import { openCitySessions } from './agent-selection'
 import type { CityAgent } from './city-data'
-import { createCityPrReader } from './city-pr-reader'
+import { createCityPrReader, retainCityPrStates } from './city-pr-reader'
 
 const prRefreshInterval = 60_000
 // Les cycles restent en série si la Ville est fermée puis rouverte pendant une lecture.
@@ -104,11 +104,16 @@ function prKey({ project, worktree }: WorktreeSelection) {
 }
 
 function useCityPullRequests(targets: WorktreeSelection[]) {
-  const [pullRequests, setPullRequests] = useState<{ inventory: string; states: Map<string, WorktreePrState> }>()
+  const { keys, inventory } = useMemo(() => {
+    const keys = targets.filter(({ worktree }) => worktree.branch).map(prKey).sort()
+    return { keys, inventory: JSON.stringify(keys) }
+  }, [targets])
+  const [pullRequests, setPullRequests] = useState(() => ({ inventory, states: new Map<string, WorktreePrState>() }))
+  if (pullRequests.inventory !== inventory) {
+    setPullRequests({ inventory, states: retainCityPrStates(pullRequests.states, keys) })
+  }
+
   const getTargets = useEffectEvent(() => targets)
-  const inventory = useMemo(() => JSON.stringify(
-    targets.filter(({ worktree }) => worktree.branch).map(prKey).sort(),
-  ), [targets])
   const getInventory = useEffectEvent(() => inventory)
 
   useEffect(() => {
@@ -129,10 +134,10 @@ function useCityPullRequests(targets: WorktreeSelection[]) {
           worktreePath: target.worktree.path,
         }] : [])
         await readCityPullRequests(targets, isCurrent, (key, state) => {
-          setPullRequests((previous) => ({
-            inventory,
-            states: new Map(previous?.inventory === inventory ? previous.states : undefined).set(key, state),
-          }))
+          setPullRequests((previous) => {
+            if (previous.inventory !== inventory) return previous
+            return { inventory, states: new Map(previous.states).set(key, state) }
+          })
         })
       } finally {
         reading = false
@@ -152,7 +157,7 @@ function useCityPullRequests(targets: WorktreeSelection[]) {
     }
   }, [inventory])
 
-  return pullRequests?.inventory === inventory ? pullRequests.states : undefined
+  return pullRequests.states
 }
 
 export function useCityData(targets: WorktreeSelection[]) {
@@ -166,7 +171,7 @@ export function useCityData(targets: WorktreeSelection[]) {
         path: target.worktree.path,
         label: worktreeLabel(target.worktree),
         project: target.project.name,
-        pullRequest: pullRequests?.get(prKey(target)),
+        pullRequest: pullRequests.get(prKey(target)),
       })),
     }
   }, [agents, targets, pullRequests])
