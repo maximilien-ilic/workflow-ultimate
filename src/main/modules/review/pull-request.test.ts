@@ -213,19 +213,35 @@ it.each([
   ['MERGED', 'merged'],
   ['CLOSED', 'closed'],
 ] as const)('lit l’état %s du worktree en une seule requête gh', async (state, expected) => {
-  const date = new Date(Date.now() + 60_000).toISOString()
   writeFileSync(join(repo, 'gh'), `#!/bin/sh
 [ "$1 $2" = 'pr list' ] && [ "$3" = '--repo=github.com/example/projet' ] &&
-  [ "$4" = '--head=feat/42-contexte' ] || exit 2
-echo '[{"state":"${state}","headRepository":{"nameWithOwner":"example/projet"},"closedAt":"${date}"}]'
+  [ "$4" = '--head=feat/42-contexte' ] &&
+  [ "$8" = 'state,headRepository,headRefOid' ] || exit 2
+echo '[{"state":"${state}","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"}]'
 `, { mode: 0o700 })
-  await expect(readWorktreePrState(repo, 'feat/42-contexte')).resolves.toBe(expected)
+  await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe(expected)
 })
 
-it('écarte les PR d’un fork et les anciennes PR terminées avant le commit courant', async () => {
+it('écarte les PR d’un fork', async () => {
   fakeGh(`echo '[
-    {"state":"OPEN","headRepository":{"nameWithOwner":"autre/projet"},"closedAt":null},
-    {"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"closedAt":"2000-01-01T00:00:00Z"}
+    {"state":"OPEN","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"},
+    {"state":"MERGED","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"}
   ]'`)
-  await expect(readWorktreePrState(repo, 'feat/42-contexte')).resolves.toBe('none')
+  await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe('none')
+})
+
+it('écarte une fusion d’un autre commit quand le nom de la branche est réutilisé', async () => {
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'Autre travail')
+  const mergeDate = new Date(Date.now() + 60_000).toISOString()
+  fakeGh(`echo '[{"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}","closedAt":"${mergeDate}"}]'`)
+  const currentSha = git('rev-parse', 'HEAD').toString().trim()
+  await expect(readWorktreePrState(repo, 'feat/42-contexte', currentSha)).resolves.toBe('none')
+})
+
+it('donne la priorité à la PR ouverte pour la branche même si le HEAD local est différent', async () => {
+  fakeGh(`echo '[
+    {"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"},
+    {"state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"autre-commit"}
+  ]'`)
+  await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe('open')
 })

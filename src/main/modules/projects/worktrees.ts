@@ -84,16 +84,26 @@ export function branchForLocalTask(id: number, title: string): string {
   return namedBranch(`feat/task-${id}`, title)
 }
 
-export async function listWorktrees(repo: string): Promise<Worktree[]> {
+type WorktreeRecord = Worktree & { head: string | null }
+
+export async function listWorktreeRecords(repo: string): Promise<WorktreeRecord[]> {
   const out = await runGit(repo, ['worktree', 'list', '--porcelain', '-z'])
-  const worktrees: Worktree[] = []
+  const worktrees: WorktreeRecord[] = []
   for (const field of out.split('\0')) {
-    if (field.startsWith('worktree '))
-      worktrees.push({ path: field.slice('worktree '.length), branch: null, main: worktrees.length === 0 })
-    else if (field.startsWith('branch refs/heads/') && worktrees.length)
-      worktrees[worktrees.length - 1]!.branch = field.slice('branch refs/heads/'.length)
+    if (field.startsWith('worktree ')) {
+      worktrees.push({ path: field.slice('worktree '.length), branch: null, head: null, main: worktrees.length === 0 })
+      continue
+    }
+    const worktree = worktrees.at(-1)
+    if (!worktree) continue
+    if (field.startsWith('branch refs/heads/')) worktree.branch = field.slice('branch refs/heads/'.length)
+    if (field.startsWith('HEAD ')) worktree.head = field.slice('HEAD '.length)
   }
   return worktrees
+}
+
+export async function listWorktrees(repo: string): Promise<Worktree[]> {
+  return (await listWorktreeRecords(repo)).map(({ path, branch, main }) => ({ path, branch, main }))
 }
 
 export async function createWorktree(
