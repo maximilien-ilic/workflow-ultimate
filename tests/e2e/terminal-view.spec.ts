@@ -536,3 +536,48 @@ test('le raccourci de nouvel onglet se modifie depuis la palette et fonctionne d
     await app.close()
   }
 })
+
+test('le terminal s’ouvre sans violation CSP', async () => {
+  const repo = join(dir, 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch({
+    args: ['out/main/index.js'],
+    env: {
+      ...process.env,
+      HOME: dir,
+      SHELL: '/bin/bash',
+      XDG_DATA_HOME: join(dir, 'data'),
+      XDG_CONFIG_HOME: join(dir, 'config'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    const violations = await page.evaluateHandle(() => {
+      const messages: string[] = []
+      document.addEventListener('securitypolicyviolation', (event) => {
+        messages.push(`${event.effectiveDirective}: ${event.blockedURI}`)
+      })
+      return messages
+    })
+
+    await page.getByRole('button', { name: 'Terminal dans projet' }).click()
+    const terminal = page.locator('.terminal-host')
+    await terminal.click()
+    const id = (await terminal.getAttribute('data-terminal-id'))!
+    await page.keyboard.type('echo demarrage-$((6*7))\n')
+    await expect.poll(() => screenOf(page, id)).toMatch(/^demarrage-42$/m)
+    expect(await violations.jsonValue()).toEqual([])
+
+    // Un PNG rouge de 2 × 2 pixels envoyé par OSC 1337.
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=='
+    const size = Buffer.from(png, 'base64').length
+    await page.keyboard.type(`printf '\\033]1337;File=size=${size};inline=1:${png}\\007'; echo image-$((6*7))\n`)
+    await expect.poll(() => screenOf(page, id)).toMatch(/^image-42$/m)
+    await expect(terminal.locator('canvas.xterm-image-layer')).toHaveCount(0)
+    expect(await violations.jsonValue()).toEqual([])
+  } finally {
+    await app.close()
+  }
+})

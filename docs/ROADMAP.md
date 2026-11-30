@@ -97,13 +97,14 @@ Taille : S ≈ moins d'une demi-journée d'agent, M ≈ une session, L ≈ à re
 `automations` (tâches planifiées) · `learning` (parcours, notes, révision) · `plugins` (API d'extension) ·
 runner KRunner · support d'autres CLI (aider, gemini, opencode) · usage et coûts des tokens par agent.
 
-Le [ticket #288](https://github.com/maximilien-ilic/workflow-ultimate/issues/288) suit huit cibles prévues après la v1 :
+Le [ticket #288](https://github.com/maximilien-ilic/workflow-ultimate/issues/288) suit les cibles prévues après la v1 :
 
 - Fusion des PR dans l'application.
 - Adoption de Zustand pour l'état de l'interface.
 - Mode focus.
 - Densité d'interface réglable (compacte ou confortable).
 - Réglage des ligatures du terminal.
+- Prise en charge des images Sixel et iTerm sous la CSP du renderer.
 - Adoption des icônes Lucide.
 - Actions « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur `.desktop`.
 - Notification native d'erreur qui ouvre le terminal.
