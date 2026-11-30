@@ -141,7 +141,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
           <button type="submit" disabled={publishing}>{publishing ? 'Création…' : 'Créer la PR'}</button>
         </form>
       )}
-      {error && <p role="status">{error}</p>}
+      {error && <p role="alert">{error}</p>}
       <button type="button" disabled={refreshing || publishing} onClick={() => void refresh()}>
         Rafraîchir la PR
       </button>

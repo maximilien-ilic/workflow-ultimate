@@ -40,7 +40,7 @@
   max-height: 34%;
   overflow: auto;
   margin-block-start: 8px;
-  border-top: 1px solid var(--border, #8888);
+  border-top: 1px solid var(--border);
 }
 .review-comments h3 { margin: 4px 0; }
 .review-comments form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

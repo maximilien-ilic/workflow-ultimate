@@ -38,6 +38,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ## 3. Fonctionnalités v1 et critères d'acceptation
 
 ### shell
+- « Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit » et « Ville de nuit » sont fournis. L’éditeur permet de créer, dupliquer, modifier en direct, renommer, supprimer, importer et exporter des thèmes JSON. Le choix et les thèmes personnels sont conservés. Un import invalide laisse le thème actif intact. Les thèmes fournis respectent le contraste AA du texte. Un thème personnel peu contrasté déclenche un avertissement.
 - L'appli démarre en moins de 1,5 s (démarrage à froid, mesuré) et restaure la dernière disposition (projet, onglets, tailles des panneaux).
 - L’application empaquetée refuse de démarrer si Chromium reçoit `--no-sandbox`. Elle explique la cause avant de charger un renderer, y compris quand le lanceur AppImage ajoute cette option faute d’espaces de noms utilisateur ou de commande `unshare`.
 - Avec « Suivre le thème KDE », l’appli garde le texte et le fond de son propre thème si la paire KDE a un contraste inférieur à 4,5:1. L’accent KDE peut toujours s’appliquer.

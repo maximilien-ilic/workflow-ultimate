@@ -61,6 +61,23 @@ describe('settings', () => {
     expect(readSettings(file)).toEqual(defaultSettings)
   })
 
+  it('conserve les thèmes validés dans le même fichier de réglages', () => {
+    const theme = { active: 'ville-de-nuit', custom: [] }
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
+    expect(settingsSchema.parse({ ...defaultSettings, theme }).theme).toEqual(theme)
+    expect(readSettings(file).theme).toEqual(theme)
+  })
+
+  it('ignore un thème de profil invalide sans perdre la disposition et les autres réglages', () => {
+    const layout = { ...defaultSettings.layout, right: { visible: false, width: 365 } }
+    const keybindings = { 'shell.toggle-left': 'Ctrl+Shift+R' }
+    const theme = { active: 'identifiant-inconnu', custom: [] }
+    const settings = { layout, keybindings, orcaImport: { seen: true } }
+    writeFileSync(file, JSON.stringify({ ...settings, theme, notificationSound: false }))
+    expect(readSettings(file)).toEqual({ ...settings, notificationSound: false })
+    expect(settingsSchema.safeParse({ ...settings, theme }).success).toBe(false)
+  })
+
   it('conserve le choix de couper le son sans modifier le contrat IPC', () => {
     writeSettings(file, { ...defaultSettings, notificationSound: false })
     expect(readSettings(file)).toEqual({ ...defaultSettings, notificationSound: false })

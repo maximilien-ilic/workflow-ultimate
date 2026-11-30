@@ -110,7 +110,7 @@ esac
     await home.click()
     await expect(title).toHaveValue('Contexte révisé')
     await panel.getByRole('button', { name: 'Créer la PR' }).click()
-    await expect(panel.getByRole('status')).toContainText('Poussez le commit courant')
+    await expect(panel.getByRole('alert')).toContainText('Poussez le commit courant')
 
     await page.reload()
     await otherProject.click()

@@ -3,9 +3,10 @@ import { ImageAddon } from '@xterm/addon-image'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
+import { getThemeColors, getThemeScheme, subscribeTheme } from '../shell/app-theme'
 import { HISTORY_LINES } from '../../../shared/terminal-history'
 import { terminalStore } from './terminal-store'
 import { mountedTerminals } from './terminal-instances'
@@ -35,7 +36,7 @@ function enqueueInput(id: string, data: string): void {
       try {
         await window.wu.invoke('terminal:write', { id, data: chunk })
       } catch (error) {
-        mountedTerminals.get(id)?.write(`\x1b[31m[saisie non transmise : ${String(error)}]\x1b[0m\r\n`)
+        mountedTerminals.get(id)?.write(`\x1b[35m[✕ Saisie non transmise : ${String(error)}]\x1b[0m\r\n`)
       }
     }
   })
@@ -59,6 +60,25 @@ const openOnCtrlClick = (event: MouseEvent, url: string) => {
   if (event.ctrlKey) void window.wu.invoke('shell:openUrl', { url })
 }
 
+function terminalTheme(): ITheme {
+  const palette = getThemeColors()
+  const { panel, fg, accent, blue, muted, warn, ok, error } = palette
+  const light = getThemeScheme() === 'light'
+  return {
+    background: panel, foreground: fg, cursor: accent, cursorAccent: palette['accent-fg'],
+    selectionBackground: accent, selectionForeground: palette['accent-fg'],
+    selectionInactiveBackground: palette.raised,
+    scrollbarSliderBackground: muted + '44',
+    scrollbarSliderHoverBackground: muted + '66',
+    scrollbarSliderActiveBackground: muted + '88',
+    black: light ? fg : panel, brightBlack: muted,
+    white: light ? panel : fg, brightWhite: light ? panel : fg,
+    red: accent, brightRed: accent, green: ok, brightGreen: ok,
+    yellow: warn, brightYellow: warn, blue, brightBlue: blue,
+    magenta: error, brightMagenta: error, cyan: blue, brightCyan: blue,
+  }
+}
+
 export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -71,10 +91,13 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", "Noto Sans Mono", monospace',
       fontSize: 13,
+      theme: terminalTheme(),
+      minimumContrastRatio: 4.5,
       scrollback: HISTORY_LINES,
       allowProposedApi: true, // requis par l'addon image (sixel)
       linkHandler: { activate: openOnCtrlClick }, // liens OSC 8 émis par les programmes
     })
+    const unsubscribeTheme = subscribeTheme(() => { term.options.theme = terminalTheme() })
     mountedTerminals.set(id, term)
     termRef.current = term
     const fit = new FitAddon()
@@ -160,7 +183,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
         }
       } else if (event.type === 'exit')
         term.write(`\r\n\x1b[2m[processus terminé, code ${event.exitCode}]\x1b[0m\r\n`)
-      else term.write(`\r\n\x1b[31m[${event.message}]\x1b[0m\r\n`)
+      else term.write(`\r\n\x1b[35m[✕ Erreur : ${event.message}]\x1b[0m\r\n`)
     })
 
     const input = term.onData((data) => enqueueInput(id, data))
@@ -246,6 +269,7 @@ export function TerminalView({ id, cwd, active, focusRequest, onFocus }: Props) 
       input.dispose()
       resized.dispose()
       unsubscribe()
+      unsubscribeTheme()
       mountedTerminals.delete(id)
       term.dispose()
       termRef.current = null

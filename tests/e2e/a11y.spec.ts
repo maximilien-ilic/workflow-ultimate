@@ -20,8 +20,14 @@ async function audit(page: Page, view: string, selector?: string) {
   expect.soft(violations, view).toEqual([])
 }
 
-for (const theme of ['dark', 'light'] as const) {
-  test(`les vues Electron respectent les règles d’accessibilité en thème ${theme}`, async () => {
+const themes = [
+  { name: 'Lac Rouge, jour', scheme: 'light', raised: 'rgb(251, 233, 237)', waiting: 'rgb(135, 83, 0)' },
+  { name: 'Lac Rouge, nuit', scheme: 'dark', raised: 'rgb(45, 24, 37)', waiting: 'rgb(244, 193, 99)' },
+  { name: 'Ville de nuit', scheme: 'dark', raised: 'rgb(20, 27, 58)', waiting: 'rgb(240, 195, 106)' },
+]
+
+for (const theme of themes) {
+  test(`les vues Electron respectent les règles d’accessibilité en thème ${theme.name}`, async () => {
     const info = test.info()
     const repo = info.outputPath('projet')
     const config = info.outputPath('config')
@@ -53,20 +59,21 @@ for (const theme of ['dark', 'light'] as const) {
       const page = await app.firstWindow()
       const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
       await page.reload()
-      if (theme === 'light') await page.getByRole('button', { name: 'Thème clair', exact: true }).click()
-      await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+      await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+      await page.getByRole('button', { name: theme.name, exact: true }).click()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme.scheme)
+      await audit(page, 'Thèmes', 'dialog[open]')
+      await page.keyboard.press('Escape')
       await page.getByRole('treeitem', { name: 'main', exact: true }).click()
       await expect(page.getByRole('region', { name: 'Pull request' })).toBeVisible()
       await audit(page, 'Projet, barre latérale et panneau de contexte')
       await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
       const agentTab = page.getByRole('tab', { name: 'Claude Code · projet (attend une réponse)', exact: true })
       const stateLabel = agentTab.getByText('(attend une réponse)', { exact: true })
-      const raisedBackground = theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(22, 25, 32)'
-      const waitingColor = theme === 'light' ? 'rgb(133, 82, 0)' : 'rgb(227, 179, 65)'
       await expect(stateLabel).toBeVisible()
       await expect.soft(stateLabel).toHaveCSS('clip-path', 'none')
-      await expect.soft(agentTab).toHaveCSS('background-color', raisedBackground)
-      await expect(agentTab.locator('.agent-state-icon')).toHaveCSS('color', waitingColor)
+      await expect.soft(agentTab).toHaveCSS('background-color', theme.raised)
+      await expect(agentTab.locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
       await audit(page, 'Onglets, agent et terminal')
 
       async function checkDialog(name: string, open: () => Promise<void>, ready?: () => Promise<unknown>) {
@@ -91,8 +98,8 @@ for (const theme of ['dark', 'light'] as const) {
       await checkDialog('Projets et worktrees', press('Control+Shift+O'))
       await checkDialog('Vue d’ensemble des agents', press('Control+Shift+A'), async () => {
         const agent = page.getByRole('button', { name: 'Claude Code · projet : attend une réponse', exact: true })
-        await expect.soft(agent).toHaveCSS('background-color', raisedBackground)
-        await expect(agent.locator('.agent-state-icon')).toHaveCSS('color', waitingColor)
+        await expect.soft(agent).toHaveCSS('background-color', theme.raised)
+        await expect(agent.locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
       })
       await checkDialog('Diff du worktree', press('Control+Shift+G'), async () => {
         await expect(page.getByRole('textbox', { name: 'Commentaire', exact: true })).toBeVisible()
@@ -118,7 +125,7 @@ for (const theme of ['dark', 'light'] as const) {
         }),
       ])
       await expect(launcher.getByRole('textbox', { name: 'Prompt' })).toBeVisible()
-      await expect(launcher.locator('html')).toHaveCSS('color-scheme', theme)
+      await expect(launcher.locator('html')).toHaveCSS('color-scheme', theme.scheme)
       await audit(launcher, 'Lanceur rapide')
     } finally {
       await app.close()

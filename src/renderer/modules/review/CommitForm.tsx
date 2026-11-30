@@ -12,6 +12,7 @@ type Props = {
 export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted, onSuggestMessage }: Props) {
   const [message, setMessage] = useState('')
   const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const worktree = { projectId, worktreePath }
 
@@ -28,10 +29,12 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
   const run = async (action: () => Promise<void>) => {
     if (pending) return
     setPending(true)
+    setError('')
+    setStatus('')
     try {
       await action()
-    } catch (error) {
-      setStatus(String(error))
+    } catch (cause) {
+      setError(String(cause))
     } finally {
       setPending(false)
     }
@@ -62,6 +65,7 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
       <button type="button" disabled={pending} onClick={() => void run(push)}>
         Pousser
       </button>
+      {error && <p role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}
     </form>
   )

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { normalizeKeybinding, paletteKeybinding, panelCommandBindings } from './keybindings'
+import { themeSettingsSchema } from './theme-settings'
 import { defaultSettings, maxPanelWidth, minPanelWidth } from './layout-defaults'
 
 const width = z.number().int().min(minPanelWidth).max(maxPanelWidth)
@@ -50,6 +51,7 @@ export const settingsSchema = z.strictObject({
   layout,
   keybindings: keybindings.default({}),
   orcaImport: orcaImport.optional(),
+  theme: themeSettingsSchema.optional(),
 })
 export type Settings = z.output<typeof settingsSchema>
 export const DEFAULT_AGENT_CONCURRENCY = 3
@@ -72,6 +74,7 @@ const storedSettings = z
       .catch(defaultSettings.layout),
     keybindings: storedKeybindings.catch({}).default({}),
     orcaImport: orcaImport.optional().catch(undefined),
+    theme: themeSettingsSchema.optional().catch(undefined),
     notificationSound: z.boolean().optional().catch(undefined),
     maxConcurrentAgents: agentConcurrency.optional().catch(undefined),
   })
