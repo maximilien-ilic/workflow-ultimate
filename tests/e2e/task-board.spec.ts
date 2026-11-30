@@ -60,6 +60,13 @@ test('les colonnes sont côte à côte et le focus reste sur la carte', async ()
       await expect(column(target)).toContainText('Carte')
     }
     await expect(edit).toBeFocused()
+    const card = column('Fini').getByRole('listitem').filter({ hasText: 'Carte' })
+    await card.dragTo(column('À faire'))
+    await expect(column('À faire')).toContainText('Carte')
+    await expect(column('Fini').getByText('Aucune tâche.')).toBeVisible()
+    await page.reload()
+    await page.getByRole('treeitem', { selected: true }).press('Control+Shift+K')
+    await expect(column('À faire')).toContainText('Carte')
   } finally {
     await app.close()
     rmSync(dir, { recursive: true, force: true })

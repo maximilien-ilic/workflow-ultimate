@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { MenuItem, MenuItemConstructorOptions } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { speciesFor } from '../../../shared/agent-species'
 import type { AgentSession } from '../../../shared/ipc'
 
 const mocks = vi.hoisted(() => ({
@@ -92,6 +93,10 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
   change(session)
   change({ ...session, state: 'done' })
   expect(mocks.notifications).toHaveBeenCalledTimes(2)
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    icon: expect.stringContaining(`${speciesFor(session.id).replace('é', 'e')}-claude`),
+    title: '◐ Claude Code attend une réponse',
+  })
   expect(mocks.send.mock.calls).toEqual([
     ['agents:desktop', { type: 'play-sound' }],
     ['agents:desktop', { type: 'play-sound' }],

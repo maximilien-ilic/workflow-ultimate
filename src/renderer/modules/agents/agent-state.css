@@ -17,3 +17,18 @@
 @keyframes agent-state-pulse {
   50% { transform: scale(0.8); }
 }
+
+.agent-portrait {
+  flex: none;
+  object-fit: contain;
+  background: var(--raised);
+  border-radius: 9px;
+}
+
+.sidebar-agents .agent-sidebar-entry {
+  align-items: center;
+}
+
+.agent-sidebar-entry .agent-portrait {
+  grid-row: span 2;
+}

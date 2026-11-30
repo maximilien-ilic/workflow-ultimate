@@ -57,6 +57,25 @@ beforeEach(() => {
   )
 })
 
+it('liste les sessions reprenables sans divulguer les identifiants des CLI', async () => {
+  spawn.mockResolvedValue(1)
+  const start = (agent: 'claude-code' | 'codex', terminalId = crypto.randomUUID()) =>
+    call('agents:start', { terminalId, cwd: dir, agent, ...size }) as Promise<{ id: string }>
+  const claudeTerminal = crypto.randomUUID()
+  const codexTerminal = crypto.randomUUID()
+  const claude = await start('claude-code', claudeTerminal)
+  const codex = await start('codex', codexTerminal)
+  await start('claude-code')
+  await expect(call('agents:resumable', {})).resolves.toEqual([])
+  terminalExited(claudeTerminal, 0)
+  terminalExited(codexTerminal, 0)
+  await expect(call('agents:resumable', {})).resolves.toMatchObject([{ id: claude.id, terminalId: null }])
+  db.prepare('UPDATE agent_sessions SET external_id = ? WHERE id = ?').run('private-thread', codex.id)
+  const result = await call('agents:resumable', {})
+  expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ id: codex.id })]))
+  expect(JSON.stringify(result)).not.toContain('private-thread')
+})
+
 it('publie la transition avec le terminal associé et ignore les états répétés', async () => {
   spawn.mockResolvedValue(1)
   const terminalId = crypto.randomUUID()

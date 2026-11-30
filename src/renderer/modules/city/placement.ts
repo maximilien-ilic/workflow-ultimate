@@ -1,7 +1,6 @@
 import type { AgentState } from '../../../shared/ipc'
 
-export const species = ['renard', 'héron', 'loutre', 'ours', 'hibou'] as const
-export type Species = (typeof species)[number]
+export { species, speciesFor, type Species } from '../../../shared/agent-species'
 
 export type Point = { x: number; z: number }
 export type Place = Point & { angle: number }
@@ -23,12 +22,6 @@ const landmarkAngles: Record<Landmark, number> = {
   port: 4 * quarter,
   lighthouse: -2 * quarter,
   observatory: 0,
-}
-
-export function speciesFor(sessionId: string): Species {
-  let hash = 2166136261
-  for (const character of sessionId) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
-  return species[(hash >>> 0) % species.length]!
 }
 
 export function polar(angle: number, radius: number): Point {

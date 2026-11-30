@@ -17,7 +17,7 @@ import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
 
 import { useProjectPicker } from './modules/projects/use-project-picker'
-import { AtelierEmpty } from './modules/shell/AtelierEmpty'
+import { Home } from './modules/shell/Home'
 import { useSettings } from './modules/shell/use-settings'
 
 const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
@@ -32,11 +32,34 @@ export function App() {
   }, [selectWorktree])
   const workspace = { ...workspaceState, select: selectAndClearTaskFocus }
   const [page, setPage] = useState<WorkspacePage>('atelier')
+  const [explicitHome, setExplicitHome] = useState(false)
   const showPage = useCallback((next: WorkspacePage) => {
     if (next !== 'tasks') setTaskFocus(null)
+    setExplicitHome(false)
     setPage(next)
   }, [])
   const showAtelier = useCallback(() => showPage('atelier'), [showPage])
+  useEffect(() => registerCommand({
+    id: 'shell.home',
+    title: 'Ouvrir l’accueil',
+    run() {
+      showAtelier()
+      setExplicitHome(true)
+    },
+  }), [showAtelier])
+  const homeOpen = page === 'atelier' && explicitHome
+  useEffect(() => {
+    if (!homeOpen) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      const pane = terminalStore.activePane()
+      if (pane) terminalStore.showPane(pane)
+      else showAtelier()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [homeOpen, showAtelier])
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
@@ -97,6 +120,10 @@ export function App() {
   const boardProject = taskFocus?.projectId ?? selection?.project.id
   // Le premier ajustement du PTY doit connaître la largeur du panneau restauré.
   const terminalLayoutReady = workspace.ready && (shellSettings.ready || Boolean(shellSettings.error))
+  const home = terminalLayoutReady && page === 'atelier' && (
+    <Home picker={picker} workspace={workspace} keybindings={shellSettings.settings.keybindings}
+      explicit={homeOpen} onAtelier={showAtelier} />
+  )
   return (
     <ShellLayout
       settingsState={shellSettings}
@@ -117,10 +144,10 @@ export function App() {
       )}
     >
       <ProjectPicker workspace={workspace} />
-      <div className="atelier-workspace" hidden={page !== 'atelier'}>
-        {terminalLayoutReady && <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} emptyState={
-          <AtelierEmpty picker={picker} hasSelection={Boolean(selection)} keybindings={shellSettings.settings.keybindings} />
-        } />}
+      {homeOpen && home}
+      <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
+        {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
+          visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}

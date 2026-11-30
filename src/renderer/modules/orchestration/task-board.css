@@ -109,3 +109,41 @@
   border-radius: 9px;
   background: var(--raised);
 }
+
+.task-column-empty {
+  padding: 14px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  text-align: center;
+}
+
+.task-column-empty p { margin: 0; }
+
+.task-board-columns [data-drop-target] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+
+.task-board-columns li[draggable='true'] { cursor: grab; }
+.task-board-columns li[data-dragging] { opacity: .65; }
+
+.task-card-agent,
+.task-card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-block: 7px;
+}
+
+.task-card-labels span {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  font-size: 11px;
+}
+
+.task-card-labels [data-ci='pass'] { color: var(--ok); }
+.task-card-labels [data-ci='pending'] { color: var(--warn); }
+.task-card-labels [data-ci='fail'] { color: var(--error); }

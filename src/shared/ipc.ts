@@ -110,6 +110,7 @@ export const ipcRequestSchemas = {
     .object({ sessionId: z.uuid(), terminalId: z.uuid(), cols: dimension, rows: dimension })
     .strict(),
   'agents:list': z.object({}).strict(),
+  'agents:resumable': z.object({}).strict(),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -162,6 +163,7 @@ export const ipcRequestSchemas = {
   'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind }),
   'tasks:sessionTitles': z.object({ sessionIds: z.array(z.uuid()).max(200) }).strict(),
   'tasks:list': z.object({ projectId: z.uuid() }).strict(),
+  'tasks:cardDetails': z.object({ projectId: z.uuid() }).strict(),
   'tasks:create': z.object({ projectId: z.uuid(), ...taskDraft }).strict(),
   'tasks:update': z.object({ projectId: z.uuid(), id: taskId, ...taskDraft }).strict(),
   'tasks:move': z.object({ projectId: z.uuid(), id: taskId, status: z.enum(taskStatuses) }).strict(),
@@ -177,6 +179,17 @@ export type Task = {
   status: TaskStatus
   issueNumber: number | null // issue GitHub importée, sinon null
   issueUrl: string | null
+}
+
+export type TaskPullRequest = {
+  number: number
+  state: 'OPEN' | 'MERGED'
+  ci: 'pass' | 'fail' | 'pending' | 'cancel' | null
+}
+export type TaskCardDetails = {
+  branch: string | null
+  agent: { id: string; kind: AgentSession['agent']; state: AgentState } | null
+  pullRequest: TaskPullRequest | null
 }
 
 export type ReviewCommentSide = z.infer<typeof reviewCommentSide>
@@ -285,6 +298,7 @@ interface IpcResponses {
   'agents:start': AgentSession
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
+  'agents:resumable': AgentSession[]
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
@@ -303,6 +317,7 @@ interface IpcResponses {
   'tasks:dispatch': Task[]
   'tasks:sessionTitles': Record<string, string>
   'tasks:list': Task[]
+  'tasks:cardDetails': Record<number, TaskCardDetails>
   'tasks:create': Task[]
   'tasks:update': Task[]
   'tasks:move': Task[]
