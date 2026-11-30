@@ -104,6 +104,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const [inline, setInline] = useState(false)
   const inlineRef = useRef(inline)
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const [fileMessage, setFileMessage] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<CommentAnchor & { file: ChangedFile }>()
   const commentEditor = useRef<ReviewCommentEditor>(null)
@@ -113,6 +114,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
   const loadChanges = useCallback(async (wt: { projectId: string; worktreePath: string }, request: number) => {
     const modal = dialog.current
     if (request !== opening.current || !modal?.open) return
+    setError('')
     setMessage(MESSAGE_LOADING_CHANGES)
     try {
       const changes = await window.wu.invoke('review:comparison', wt)
@@ -123,7 +125,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       setExcluded(new Set())
       setMessage(changes.files.length === 0 ? `Aucun changement par rapport à ${changes.base}.` : '')
     } catch (e) {
-      if (request === opening.current && modal.open) setMessage(String(e))
+      if (request === opening.current && modal.open) setError(String(e))
     }
   }, [])
 
@@ -134,6 +136,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
     if (!modal) return
     if (!modal.open) modal.showModal()
     setTarget(null)
+    setError('')
     setMessage(MESSAGE_LOADING_CHANGES)
     setFileMessage(null)
     try {
@@ -143,7 +146,7 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       if (wt) await loadChanges(wt, request)
       else setMessage(MESSAGE_NO_WORKTREE)
     } catch (e) {
-      if (request === opening.current && modal.open) setMessage(String(e))
+      if (request === opening.current && modal.open) setError(String(e))
     }
   }, [loadChanges, projectId, worktreePath])
 
@@ -237,7 +240,10 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
       }
       setFileMessage(versions.binary ? MESSAGE_BINARY : '')
     })().catch((e: unknown) => {
-      if (stillSelected()) setFileMessage(String(e))
+      if (stillSelected()) {
+        setFileMessage('')
+        setError(String(e))
+      }
     })
     return () => {
       cancelled = true
@@ -279,7 +285,10 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
         if (e.key === 'ArrowDown') navigateFile(1, e.target)
         else if (e.key === 'ArrowUp') navigateFile(-1, e.target)
         else return
-        if (count > 1) setFileMessage(null)
+        if (count > 1) {
+          setFileMessage(null)
+          setError('')
+        }
         e.preventDefault()
       }}
       onClose={(event) => {
@@ -299,7 +308,8 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
         <button onClick={() => dialog.current?.close()}>Fermer</button>
       </header>
-      <div role="status">{status && <p>{status}</p>}</div>
+      <div role="status">{status && !error && <p>{status}</p>}</div>
+      {error && <p role="alert">{error}</p>}
       <div className="review-body">
         <ul ref={filesList} aria-label="Fichiers modifiés">
           {target?.files.map((f, i) => (
@@ -313,7 +323,10 @@ export function ReviewView({ projectId, worktreePath }: { projectId?: string; wo
               <button
                 aria-current={i === selected}
                 onClick={() => {
-                  if (i !== selected) setFileMessage(null)
+                  if (i !== selected) {
+                    setFileMessage(null)
+                    setError('')
+                  }
                   setSelected(i)
                 }}
                 title={statusText[f.status]}

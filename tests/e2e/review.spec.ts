@@ -68,7 +68,7 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await page.keyboard.press('Alt+ArrowUp')
   await expect(files.first().getByRole('button')).toHaveAttribute('aria-current', 'true')
   await expect(files.first().getByRole('button')).toBeFocused()
-  await expect(review.getByRole('status')).toContainText('ENOENT')
+  await expect(review.getByRole('alert')).toContainText('ENOENT')
   await expect(review.locator('.editor.modified')).not.toContainText('neuf')
   writeFileSync(join(repo, 'calc.ts'), 'export const total = 40 + 2\n')
 
@@ -89,7 +89,7 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
 
   // Sans dépôt distant, l'erreur de git s'affiche telle quelle.
   await review.getByRole('button', { name: 'Pousser' }).click()
-  await expect(review.getByRole('status').last()).toContainText('origin')
+  await expect(review.getByRole('form', { name: 'Commit' }).getByRole('alert')).toContainText('origin')
 
   await review.getByRole('button', { name: 'Demander un message à un agent' }).click()
   await expect(review).not.toBeVisible()
@@ -248,17 +248,19 @@ ForegroundNormal=${foreground}
       await expect(review).toBeVisible()
     }
 
-    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
-    await runCommand('Passer au thème clair')
-    await expectColors('rgb(247, 248, 251)', 'rgb(32, 39, 52)')
+    await expectColors('rgb(255, 250, 251)', 'rgb(51, 24, 32)')
+    await expect(review.locator('.line-insert').first()).toHaveCSS('background-color', 'rgb(217, 241, 230)')
     await runCommand('Passer au thème sombre')
-    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
+    await expectColors('rgb(25, 14, 23)', 'rgb(253, 238, 241)')
+    await expect(review.locator('.line-insert').first()).toHaveCSS('background-color', 'rgb(20, 53, 40)')
+    await runCommand('Passer au thème clair')
+    await expectColors('rgb(255, 250, 251)', 'rgb(51, 24, 32)')
     await runCommand('Suivre le thème KDE')
     await expectColors('rgb(24, 32, 48)', 'rgb(235, 238, 245)')
     writePalette('246,240,228', '25,38,50')
     await expectColors('rgb(246, 240, 228)', 'rgb(25, 38, 50)')
     await runCommand('Utiliser le thème de l’application')
-    await expectColors('rgb(15, 17, 21)', 'rgb(230, 232, 238)')
+    await expectColors('rgb(255, 250, 251)', 'rgb(51, 24, 32)')
   } finally {
     await app.close()
   }

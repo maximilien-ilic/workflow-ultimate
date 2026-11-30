@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { settingsSchema } from '../../../shared/settings'
+import { builtInThemes, defaultThemeId } from '../../../shared/theme-settings'
 import { readSettings, writeSettings } from './settings'
 
 describe('settings', () => {
@@ -59,6 +60,50 @@ describe('settings', () => {
     expect(readSettings(file)).toEqual(defaultSettings)
     writeFileSync(file, '{')
     expect(readSettings(file)).toEqual(defaultSettings)
+  })
+
+  it('conserve les thèmes validés dans le même fichier de réglages', () => {
+    const theme = { active: 'ville-de-nuit', custom: [] }
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
+    expect(settingsSchema.parse({ ...defaultSettings, theme }).theme).toEqual(theme)
+    expect(readSettings(file).theme).toEqual(theme)
+  })
+
+  it('ignore un thème de profil invalide sans perdre la disposition et les autres réglages', () => {
+    const layout = { ...defaultSettings.layout, right: { visible: false, width: 365 } }
+    const keybindings = { 'shell.toggle-left': 'Ctrl+Shift+R' }
+    const theme = { active: 'identifiant-inconnu', custom: [] }
+    const settings = { layout, keybindings, orcaImport: { seen: true } }
+    writeFileSync(file, JSON.stringify({ ...settings, theme, notificationSound: false }))
+    expect(readSettings(file)).toEqual({
+      ...settings, notificationSound: false, theme: { active: defaultThemeId, custom: [] },
+    })
+    expect(settingsSchema.safeParse({ ...settings, theme }).success).toBe(false)
+  })
+
+  it('récupère les thèmes valides avec les tokens du mode correspondant', () => {
+    const [day, night] = builtInThemes
+    const clair = { ...day, id: 'clair-personnel', colors: { ...day.colors, accent: '#913122' } }
+    const sombre = { ...night, id: 'sombre-personnel', colors: { ...night.colors, fg: '#ffeeff' } }
+    const withoutPanel = Object.fromEntries(Object.entries(sombre.colors).filter(([token]) => token !== 'panel'))
+    const invalide = { ...day, id: 'couleur-invalide', colors: { ...day.colors, fg: 'rouge' } }
+    const theme = {
+      active: invalide.id,
+      custom: [clair, invalide, { ...sombre, colors: { ...withoutPanel, obsolete: '#ffffff' } }],
+    }
+
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
+    expect(readSettings(file).theme).toEqual({ active: defaultThemeId, custom: [clair, sombre] })
+    expect(settingsSchema.safeParse({ ...defaultSettings, theme }).success).toBe(false)
+  })
+
+  it('conserve le premier thème valide pour un identifiant répété', () => {
+    const [day, night] = builtInThemes
+    const custom = { ...night, id: 'personnel' }
+    const theme = { active: custom.id, custom: [custom, { ...day, id: custom.id }, day] }
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
+    expect(readSettings(file).theme).toEqual({ active: custom.id, custom: [custom] })
+    expect(settingsSchema.safeParse({ ...defaultSettings, theme }).success).toBe(false)
   })
 
   it('conserve le choix de couper le son sans modifier le contrat IPC', () => {

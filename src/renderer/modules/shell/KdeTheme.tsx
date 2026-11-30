@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { setKdePalette } from './app-theme'
 import { registerCommand } from '../palette/commands'
 
 const storageKey = 'wu.follow-kde-theme'
@@ -45,22 +46,12 @@ export function KdeTheme({ controls = false }: { controls?: boolean }) {
     if (!enabled) return
     let cancelled = false
     let checking = false
-    const root = document.documentElement
-    const setColor = (property: string, value?: string) => {
-      if (value) root.style.setProperty(property, value)
-      else root.style.removeProperty(property)
-    }
     async function sync() {
       if (checking) return
       checking = true
       try {
-        const { background, foreground, accent, scheme } = await window.wu.invoke('shell:kdePalette', {})
-        if (cancelled) return
-        if (background || accent) root.dataset.kdeTheme = scheme ?? ''
-        else root.removeAttribute('data-kde-theme')
-        setColor('--bg', background)
-        setColor('--fg', foreground)
-        setColor('--accent', accent)
+        const palette = await window.wu.invoke('shell:kdePalette', {})
+        if (!cancelled) setKdePalette(palette)
       } catch (error) {
         console.warn('Lecture du thème KDE impossible', error)
       } finally {
@@ -72,8 +63,7 @@ export function KdeTheme({ controls = false }: { controls?: boolean }) {
     return () => {
       cancelled = true
       window.clearInterval(timer)
-      root.removeAttribute('data-kde-theme')
-      for (const property of ['--bg', '--fg', '--accent']) setColor(property)
+      setKdePalette({})
     }
   }, [enabled])
 

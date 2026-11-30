@@ -6,7 +6,7 @@ import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
 import { KdeTheme } from './KdeTheme'
-import { ThemeButton } from './ThemeButton'
+import { ThemeButton } from './ThemeEditor'
 import { useSettings } from './use-settings'
 import './layout.css'
 
@@ -209,7 +209,7 @@ export function ShellLayout({
             }))
           }
         />
-        <ThemeButton />
+        <ThemeButton enabled={ready} settingsError={error} />
         <KdeTheme controls />
       </div>
       {error && <p role="alert">{error}</p>}

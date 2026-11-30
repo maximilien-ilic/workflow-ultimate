@@ -1,10 +1,10 @@
 .command-palette {
   width: min(32rem, calc(100vw - 4rem));
-  border: 1px solid #888;
+  border: 1px solid var(--line);
 }
 
 .command-palette::backdrop {
-  background: #0005;
+  background: var(--backdrop);
 }
 
 .command-palette input[role='combobox'] {
@@ -28,8 +28,8 @@
 }
 
 .command-palette li[aria-selected='true'] {
-  background-color: Highlight;
-  color: HighlightText;
+  background-color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .palette-actions,

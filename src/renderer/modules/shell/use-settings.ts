@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultSettings } from '../../../shared/layout-defaults'
+import { defaultThemeSettings, forgetLegacyTheme, initializeTheme, readLegacyTheme } from './app-theme'
 import type { Settings } from '../../../shared/settings'
 
 export function useSettings() {
@@ -8,6 +9,21 @@ export function useSettings() {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
 
+  const update = useCallback(async (change: (previous: Settings) => Settings) => {
+    if (!current.current) return false
+    const next = change(current.current)
+    current.current = next
+    setSettings(next)
+    setError('')
+    try {
+      await window.wu.invoke('settings:set', next)
+      return true
+    } catch (cause) {
+      if (current.current === next) setError(`Impossible d’enregistrer les réglages (${String(cause)})`)
+      return false
+    }
+  }, [])
+
   useEffect(() => {
     let active = true
     window.wu.invoke('settings:get', {}).then(
@@ -15,6 +31,17 @@ export function useSettings() {
         if (!active) return
         current.current = saved
         setSettings(saved)
+        const legacy = readLegacyTheme()
+        initializeTheme({
+          read: () => saved.theme ?? legacy ?? defaultThemeSettings,
+          write: (theme) => void update((previous) => ({ ...previous, theme })),
+        })
+        if (saved.theme) forgetLegacyTheme()
+        else if (legacy) {
+          void update((previous) => ({ ...previous, theme: legacy })).then((written) => {
+            if (written) forgetLegacyTheme()
+          })
+        }
         setReady(true)
       },
       (cause: unknown) => {
@@ -24,18 +51,7 @@ export function useSettings() {
     return () => {
       active = false
     }
-  }, [])
-
-  const update = useCallback((change: (previous: Settings) => Settings) => {
-    if (!current.current) return
-    const next = change(current.current)
-    current.current = next
-    setSettings(next)
-    setError('')
-    window.wu.invoke('settings:set', next).catch((cause: unknown) => {
-      if (current.current === next) setError(`Impossible d’enregistrer les réglages (${String(cause)})`)
-    })
-  }, [])
+  }, [update])
 
   return { settings, ready, error, update }
 }

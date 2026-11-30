@@ -59,9 +59,9 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   await expect(items.first()).toContainText('Claude Code · alpha — attend une réponse')
   await expect(items.first()).toContainText('Continuer ?') // aperçu des dernières lignes
   await expect(items.nth(1)).toContainText('terminé')
-  await expect(items.first().locator('button [aria-hidden="true"]')).toHaveCSS('color', 'rgb(227, 179, 65)')
-  await expect(items.nth(1).locator('button [aria-hidden="true"]')).toHaveCSS('color', 'rgb(63, 185, 80)')
-  await expect(beta.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(63, 185, 80)')
+  await expect(items.first().locator('button [aria-hidden="true"]')).toHaveCSS('color', 'rgb(135, 83, 0)')
+  await expect(items.nth(1).locator('button [aria-hidden="true"]')).toHaveCSS('color', 'rgb(20, 107, 79)')
+  await expect(beta.locator('[aria-hidden="true"]')).toHaveCSS('color', 'rgb(20, 107, 79)')
   await overview.getByRole('button', { name: /Claude Code · alpha/ }).click()
   const focused = page.locator('.terminal-tab:not([hidden]) .xterm-helper-textarea')
   await expect(focused).toBeFocused()

@@ -52,43 +52,24 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 
 ## 4. Tokens visuels
 
-Thème sombre par défaut, thème clair complet ; option « suivre le thème KDE » (lecture de `kdeglobals`, accent compris).
+« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit » et « Ville de nuit » sont fournis.
 
-```css
-:root {
-  --bg:        #0f1115;  /* fond appli */
-  --bg-raised: #161920;  /* panneaux */
-  --bg-hover:  #1d212a;
-  --border:    #262b36;
-  --fg:        #e6e8ee;
-  --fg-muted:  #8a91a3;
-  --accent:    #3daee9;  /* bleu Breeze, remplacé par l'accent KDE si l'option est activée */
-  --ok:        #3fb950;
-  --warn:      #e3b341;
-  --danger:    #f85149;
-  --radius:    6px;
-  --space:     4px;      /* grille de 4 px */
-}
-```
+| Groupe | Tokens | Lac Rouge, jour |
+|---|---|---|
+| Surface | `panel`, `raised`, `line` | `#fffafb`, `#fbe9ed`, `#e3bcc6` |
+| Texte | `fg`, `muted` | `#331820`, `#75505b` |
+| Accent et liens | `accent`, `accent-fg`, `blue` | `#c11e42`, `#ffffff`, `#17658a` |
+| États | `warn`, `ok`, `error` | `#875300`, `#146b4f`, `#6a2fa8` |
+| Diff | `add`, `del` | `#d9f1e6`, `#fbdbe2` |
+| Paysage | `sky-top`, `sky-low`, `ridge`, `salt`, `lake`, `lake-deep`, `tree` | `#3f9fc4`, `#d3eef6`, `#8fb9cf`, `#f3eeee`, `#e43255`, `#b3142f`, `#9d1f38` |
 
-En thème clair, les valeurs suivantes remplacent les couleurs du thème sombre. Le rayon et la grille de 4 px sont communs aux deux thèmes.
+Le terminal reprend les couleurs de texte, de fond et d’état pour sa palette ANSI. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par le violet, ✕ et un libellé.
 
-| Token | Valeur claire |
-|---|---|
-| `--bg` | `#f7f8fb` |
-| `--bg-raised` | `#fff` |
-| `--bg-hover` | `#eceff5` |
-| `--border` | `#c4cbd6` |
-| `--fg` | `#202734` |
-| `--fg-muted` | `#515d70` |
-| `--accent` | `#086c9e` |
-| `--ok` | `#216c35` |
-| `--warn` | `#855200` |
-| `--danger` | `#b52624` |
+Le thème actif et les thèmes personnels sont enregistrés dans les réglages de l’application. Le choix d’un ancien profil est migré au premier lancement. À la lecture des réglages, les tokens absents prennent les valeurs du mode correspondant et les thèmes irrécupérables sont écartés individuellement. L’éditeur exporte un objet JSON avec `name`, `scheme` (`light` ou `dark`) et `colors`. Les couleurs sont au format `#RRGGBB`. Les thèmes fournis peuvent servir de base à un thème personnel. L’éditeur signale les combinaisons de texte sous 4,5:1. « Suivre le thème KDE » applique les couleurs KDE lisibles et conserve la palette de l’application comme repli.
 
-- **Typo interface** : Inter (ou police système KDE : Noto Sans), 13 px en compact, 14 px en confortable (densité réglable après la v1).
-- **Typo code/terminal** : JetBrains Mono, ligatures désactivables après la v1, taille réglable par terminal (Ctrl+= / Ctrl+-).
-- **Icônes** : adoption de Lucide après la v1 (trait de 1,5 px, 16 px).
+- **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
+- **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
+- **Icônes** : adoption de Lucide avec la disposition en tuiles.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut
@@ -127,7 +108,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 ## 6. Accessibilité
 
-- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans les deux thèmes ; on le vérifie dans les tests e2e (axe-core).
+- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans les trois thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
 
