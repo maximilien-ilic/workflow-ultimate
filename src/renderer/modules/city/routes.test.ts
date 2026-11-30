@@ -3,6 +3,11 @@ import { layoutCity } from './placement'
 import { agentSpot, planRoute, walkRoute } from './routes'
 
 describe('trajets autour du lac', () => {
+  it('rejoint une place voisine sans détour par les pavés', () => {
+    const to = { x: 11.2, z: 0 }
+    expect(planRoute({ x: 11, z: 0.8 }, to)).toEqual([to])
+  })
+
   it('prend le petit arc en franchissant la coupure des angles', () => {
     const from = { x: -11, z: 1 }
     const to = { x: -11, z: -1 }

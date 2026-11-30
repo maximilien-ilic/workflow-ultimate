@@ -17,7 +17,7 @@ const glyphs: Record<Species, string> = {
 export type ListedAgent = CityAgent & { tree: string; label: string; species: Species }
 
 export function listAgents(agents: readonly CityAgent[], worktrees: readonly CityWorktree[]) {
-  const trees = new Map(worktrees.map(({ path, label }) => [path, label]))
+  const trees = new Map(worktrees.map(({ path, label, project }) => [path, `${project} · ${label}`]))
   const names = agents.map(({ session }) => `${agentLabel[session.agent]} · ${speciesFor(session.id)}`)
   const counts = new Map<string, number>()
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)

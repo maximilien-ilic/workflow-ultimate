@@ -141,6 +141,7 @@ export function useCityData(targets: WorktreeSelection[]) {
       worktrees: [...uniqueTargets.values()].map((target) => ({
         path: target.worktree.path,
         label: worktreeLabel(target.worktree),
+        project: target.project.name,
         pullRequest: pullRequests.get(prKey(target)),
       })),
     }

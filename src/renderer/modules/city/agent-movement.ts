@@ -34,14 +34,15 @@ function snap(walker: Walker) {
 function move(walker: Walker, dt: number, still: boolean) {
   const { root } = walker.mascot
   const moving = walker.next < walker.route.length
+  let heading: number | undefined
   if (moving) {
     const step = walkRoute(root.position, walker.route, walker.next, dt * walkingSpeed)
     walker.next = step.next
     root.position.set(step.x, 0, step.z)
-    const bearing =
-      walker.next < walker.route.length ? step.heading : facing(root.position, walker.place) + Math.PI
-    root.rotation.y += angleDelta(bearing - root.rotation.y) * Math.min(1, dt * turningSpeed)
+    if (walker.next < walker.route.length) heading = step.heading
   }
+  const bearing = heading ?? facing(root.position, walker.place) + Math.PI
+  root.rotation.y += angleDelta(bearing - root.rotation.y) * Math.min(1, dt * turningSpeed)
   walker.phase += dt
   poseMascot(walker.mascot, walker.phase, walker.state, moving, still)
 }

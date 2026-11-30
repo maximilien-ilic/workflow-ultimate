@@ -8,6 +8,7 @@ export type CityAgent = {
 export type CityWorktree = {
   path: string
   label: string
+  project: string
   pullRequest?: WorktreePrState
 }
 

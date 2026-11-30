@@ -29,7 +29,8 @@ export function angleDelta(angle: number): number {
 export function planRoute(from: Point, to: Point): Point[] {
   const start = Math.atan2(from.z, from.x)
   const delta = angleDelta(Math.atan2(to.z, to.x) - start)
-  const steps = Math.max(1, Math.ceil(Math.abs(delta) / maxArcStep))
+  if (Math.abs(delta) <= maxArcStep) return [to]
+  const steps = Math.ceil(Math.abs(delta) / maxArcStep)
   return [
     ...Array.from({ length: steps + 1 }, (_, index) => polar(start + (delta * index) / steps, pathRadius)),
     to,

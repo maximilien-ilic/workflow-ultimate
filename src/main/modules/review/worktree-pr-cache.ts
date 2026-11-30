@@ -24,13 +24,14 @@ export function createWorktreePrCache(
     active++
     const entry: Entry = {
       branch,
-      expires: start + refreshInterval,
+      expires: Infinity,
       pending: true,
       result: Promise.resolve()
         .then(() => read(path, branch))
         .catch((): WorktreePrState => 'unknown')
         .finally(() => {
           entry.pending = false
+          entry.expires = now() + refreshInterval
           active--
         }),
     }
