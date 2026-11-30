@@ -25,6 +25,8 @@ const themes = [
   { name: 'Lac Rouge, jour', scheme: 'light', raised: 'rgb(251, 233, 237)', waiting: 'rgb(135, 83, 0)' },
   { name: 'Lac Rouge, nuit', scheme: 'dark', raised: 'rgb(45, 24, 37)', waiting: 'rgb(244, 193, 99)' },
   { name: 'Ville de nuit', scheme: 'dark', raised: 'rgb(20, 27, 58)', waiting: 'rgb(240, 195, 106)' },
+  { name: 'Sel', scheme: 'light', raised: 'rgb(234, 243, 250)', waiting: 'rgb(125, 82, 0)' },
+  { name: 'Crépuscule', scheme: 'dark', raised: 'rgb(46, 29, 64)', waiting: 'rgb(242, 196, 110)' },
 ]
 
 for (const theme of themes) {

@@ -14,7 +14,7 @@
 
 ## 2. Disposition
 
-La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches, Ville et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le paysage Lac Rouge est redessiné lors d’un changement de dimensions ou de palette. Ses arbres se reflètent dans le lac. Les tuiles laissent apparaître le paysage dans les interstices et derrière leurs surfaces translucides.
+La barre du haut affiche le logo de Lac Rouge, les espaces numérotés Atelier, Diff, Tâches, Ville et Thèmes, le fil projet ▸ branche et les compteurs d’agents. Le dock à gauche rassemble les commandes et les actions de l’atelier. Le fond est peint sur une petite toile puis agrandi, avec un grain léger. Les tuiles translucides laissent apparaître le fond dans les interstices et à travers leur surface.
 
 - **Atelier** : les projets, worktrees et agents occupent la colonne de gauche. Chaque worktree affiche son état Git à droite du nom avec les signes ~ (modifié), + (indexé), ? (non suivi), ↑ (avance) et ↓ (retard). Les actions destructives sont dans le menu « Plus d’actions ». Les terminaux remplissent la zone centrale. Les agents affichent leur état, leur nom et leur branche dans l’en-tête de leur volet. Le panneau de contexte conserve les contrôles de PR et de CI. Les deux panneaux se redimensionnent et se masquent avec les raccourcis existants.
 - **Diff** : la liste de fichiers réserve 250 px lorsque la largeur le permet. Monaco occupe le reste. Les commentaires et le commit restent accessibles dans la même vue.
@@ -22,7 +22,7 @@ La barre du haut affiche les espaces numérotés Atelier, Diff, Tâches, Ville e
 - **Ville** : l’île, les mascottes et leur liste occupent un espace dédié (voir §8).
 - **Thèmes** : les palettes et l’éditeur sont accessibles depuis la barre du haut.
 - Échap depuis Diff, Tâches, Ville ou Thèmes ramène à l’Atelier. Les fenêtres d’action, comme la palette, se ferment en premier.
-- La tuile active reçoit un contour dégradé de l’accent au bleu. Le flou s’applique au fond des tuiles sur un calque séparé du rendu des terminaux.
+- La tuile active reçoit un contour dégradé de l’accent au bleu. Le fond du terminal reste translucide à 74 % par défaut (70–100 %) et les panneaux à 78 % (74–100 %). Le texte reste opaque en WebGL et avec le rendu de repli.
 - **Vue d’ensemble** (Ctrl+Shift+A) : tous les agents ouverts avec un aperçu des cinq dernières lignes de leur terminal.
 - Le titre reste dans la fenêtre système. Les versions figurent dans le rapport du diagnostic.
 
@@ -40,7 +40,7 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 
 ## 4. Tokens visuels
 
-« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit » et « Ville de nuit » sont fournis.
+« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit », « Ville de nuit », « Sel » et « Crépuscule » sont fournis.
 
 | Groupe | Tokens | Lac Rouge, jour |
 |---|---|---|
@@ -51,13 +51,14 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 | Diff | `add`, `del` | `#d9f1e6`, `#fbdbe2` |
 | Paysage | `sky-top`, `sky-low`, `ridge`, `salt`, `lake`, `lake-deep`, `tree` | `#3f9fc4`, `#d3eef6`, `#8fb9cf`, `#f3eeee`, `#e43255`, `#b3142f`, `#9d1f38` |
 
-Le terminal reprend le texte, le fond et la sélection du thème. Il dérive ses 16 couleurs ANSI à partir de teintes distinctes et des tokens du thème, avec un contraste d’au moins 4,5:1 sur le fond par défaut. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par le violet, ✕ et un libellé.
+Le terminal reprend le texte, le fond et la sélection du thème. Il dérive ses 16 couleurs ANSI à partir de teintes distinctes et des tokens du thème, avec un contraste d’au moins 4,5:1 sur le fond composé des thèmes fournis, y compris à l’opacité minimale. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par la couleur d’erreur du thème, ✕ et un libellé.
 
 Le thème actif et les thèmes personnels sont enregistrés dans les réglages de l’application. Le choix d’un ancien profil est migré au premier lancement. À la lecture des réglages, les tokens absents prennent les valeurs du mode correspondant et les thèmes irrécupérables sont écartés individuellement. L’éditeur exporte un objet JSON avec `name`, `scheme` (`light` ou `dark`) et `colors`. Les couleurs sont au format `#RRGGBB`. Les thèmes fournis peuvent servir de base à un thème personnel. L’éditeur signale les combinaisons de texte sous 4,5:1. « Suivre le thème KDE » applique les couleurs KDE lisibles et conserve la palette de l’application comme repli.
 
 - **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
 - **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
 - **Icônes** : Lucide, trait de 1,5 px. Les actions avec une icône seule gardent un libellé accessible.
+- **Fond** : Dérive, Lac, Brume et Paysage flou utilisent les tokens du paysage. Le Lac évolue à 10 images/s au plus et la neige à 30 images/s au plus. La neige se place derrière les tuiles et devant la scène 3D. Les deux animations s’arrêtent quand la fenêtre est masquée ou quand le mouvement est réduit.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut
@@ -98,7 +99,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 ## 6. Accessibilité
 
-- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans les trois thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
+- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans les cinq thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
 

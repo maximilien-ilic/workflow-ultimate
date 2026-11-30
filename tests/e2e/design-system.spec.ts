@@ -12,6 +12,8 @@ test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clav
     const page = await app.firstWindow()
     const root = page.locator('html')
     await expect(root).toHaveAttribute('data-theme', 'lac-rouge-jour')
+    await expect(page.getByRole('img', { name: 'Workflow Ultimate' })).toHaveJSProperty('complete', true)
+    await expect(page.getByRole('img', { name: 'Workflow Ultimate' })).not.toHaveJSProperty('naturalWidth', 0)
     await expect(root).toHaveCSS('background-color', 'rgb(255, 250, 251)')
     const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
     await page.getByRole('button', { name: 'Tâches', exact: true }).focus()
@@ -137,7 +139,7 @@ test('un changement de disposition préserve les thèmes récupérés sur disque
 })
 
 
-test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', async ({ profileDir }) => {
+test('les 16 couleurs ANSI du terminal restent lisibles sur le fond réellement composé', async ({ profileDir }) => {
   const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', repo])
   const app = await _electron.launch(electronOptions(profileDir))
@@ -145,6 +147,7 @@ test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', 
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
     await page.reload()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.evaluate(() => {
       // Le rendu DOM expose les couleurs effectivement appliquées aux cellules SGR.
       const getContext = HTMLCanvasElement.prototype.getContext
@@ -175,17 +178,78 @@ test('le terminal déjà ouvert affiche les 16 couleurs ANSI de chaque thème', 
       await expect(terminal.locator('.xterm-screen')).toBeVisible()
       const cells = terminal.locator('.xterm-rows span').filter({ hasText: /^X\d+$/ })
       await expect(cells).toHaveCount(16)
-      const palette = await cells.evaluateAll((elements) => elements.map((cell) => {
-        const channels = getComputedStyle(cell).color.match(/\d+/g)!
-        return '#' + channels.map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')
-      }))
-      expect(new Set(palette).size, theme.name).toBe(16)
-      expect(palette).not.toEqual(previous)
+      let palette: string[] = []
+      await expect.poll(async () => {
+        palette = await cells.evaluateAll((elements) => elements.flatMap((cell) => {
+          // xterm peut remplacer des cellules pendant le premier redimensionnement de l’onglet.
+          const channels = getComputedStyle(cell).color.match(/^rgb\((\d+), (\d+), (\d+)\)$/)?.slice(1)
+          return channels ? ['#' + channels.map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')] : []
+        }))
+        return { colors: new Set(palette).size, updated: palette.join() !== previous.join() }
+      }, { message: theme.name }).toEqual({ colors: 16, updated: true })
       previous = palette
-      for (const color of palette) {
-        expect(contrast(color, theme.colors.panel)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_CONTRAST)
+      const png = (await terminal.screenshot()).toString('base64')
+      const backgrounds = await app.evaluate(({ nativeImage }, png) => {
+        const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'))
+        const { width, height } = image.getSize()
+        const bitmap = image.toBitmap()
+        const samples = [0.4, 0.6, 0.9].map((fraction) => {
+          const offset = (Math.floor(height * fraction) * width + Math.floor(width * 0.8)) * 4
+          return '#' + [2, 1, 0].map((channel) => bitmap[offset + channel]!.toString(16).padStart(2, '0')).join('')
+        })
+        return samples
+      }, png)
+      expect(new Set(backgrounds).size, 'le dégradé reste visible dans le terminal').toBeGreaterThan(1)
+      for (const background of backgrounds) {
+        for (const color of [...palette, theme.colors.fg]) {
+          expect(contrast(color, background), `${theme.name} ${color} sur ${background}`)
+            .toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT_CONTRAST)
+        }
       }
     }
+  } finally {
+    await app.close()
+  }
+})
+
+test('règle le fond, les opacités et la neige et retrouve ces choix à la relance', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
+    const appearance = page.getByRole('region', { name: 'Fond et tuiles' })
+    await themes.click()
+    await expect(appearance.getByRole('button', { name: 'Lac', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(appearance.getByRole('slider', { name: 'Opacité des terminaux' })).toHaveValue('74')
+    const panels = appearance.getByRole('slider', { name: 'Opacité des panneaux' })
+    await expect(panels).toHaveValue('78')
+    await appearance.getByRole('button', { name: 'Brume', exact: true }).click()
+    await panels.press('End')
+    await appearance.getByRole('checkbox', { name: 'Fond vivant' }).uncheck()
+    const snow = appearance.getByRole('combobox', { name: 'Neige' })
+    await expect(snow).toHaveValue('auto')
+    await snow.selectOption('always')
+    await expect(page.locator('.shell-snow')).toHaveCount(1)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(page.locator('.shell-snow')).toHaveCount(0)
+    await page.reload()
+    await themes.click()
+    await expect(appearance.getByRole('button', { name: 'Brume', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(panels).toHaveValue('100')
+    await expect(appearance.getByRole('checkbox', { name: 'Fond vivant' })).not.toBeChecked()
+    await expect(snow).toHaveValue('always')
+
+    await page.evaluate(async () => {
+      const settings = await window.wu.invoke('settings:get', {})
+      await window.wu.invoke('settings:set', {
+        ...settings, appearance: { background: 'derive', panelOpacity: -1 },
+      })
+    })
+    await page.reload()
+    await themes.click()
+    await expect(appearance.getByRole('button', { name: 'Dérive', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(panels).toHaveValue('100')
+    await expect(snow).toHaveValue('always')
   } finally {
     await app.close()
   }

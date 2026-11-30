@@ -41,18 +41,20 @@ function Panes({
   tree,
   visible,
   focusRequest,
+  opacity,
 }: {
   tab: Tab
   branch?: string
   tree: PaneTree
   visible: boolean
   focusRequest: number
+  opacity: number
 }) {
   if (tree.type === 'split')
     return (
       <div className="terminal-split" data-dir={tree.dir}>
-        <Panes tab={tab} branch={branch} tree={tree.a} visible={visible} focusRequest={focusRequest} />
-        <Panes tab={tab} branch={branch} tree={tree.b} visible={visible} focusRequest={focusRequest} />
+        <Panes tab={tab} branch={branch} tree={tree.a} visible={visible} focusRequest={focusRequest} opacity={opacity} />
+        <Panes tab={tab} branch={branch} tree={tree.b} visible={visible} focusRequest={focusRequest} opacity={opacity} />
       </div>
     )
   const info = agentStore.get(tree.id)
@@ -71,6 +73,7 @@ function Panes({
       cwd={tab.cwd}
       active={visible && tab.activePane === tree.id}
       focusRequest={focusRequest}
+      opacity={opacity}
       onFocus={() => terminalStore.focusPane(tab.id, tree.id)}
     />
   )
@@ -94,10 +97,11 @@ function tabTitle(tab: Tab) {
 export const newTerminalShortcut = 'Ctrl+Shift+T'
 const tabShortcutsCount = 9
 
-export function TerminalArea({ selection, groups, visible, emptyState }: {
+export function TerminalArea({ selection, groups, visible, opacity, emptyState }: {
   selection: WorktreeSelection | undefined
   groups: ProjectGroup[]
   visible: boolean
+  opacity: number
   emptyState: ReactNode
 }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
@@ -186,7 +190,7 @@ export function TerminalArea({ selection, groups, visible, emptyState }: {
         {tabs.map((tab) => (
           <Tabs.Content key={tab.id} value={tab.id} forceMount className="terminal-tab" hidden={tab.id !== activeTab}>
             <Suspense fallback={null}>
-              <Panes tab={tab} branch={branches.get(tab.cwd)} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} />
+              <Panes tab={tab} branch={branches.get(tab.cwd)} tree={tab.tree} visible={visible && tab.id === activeTab} focusRequest={focusRequest} opacity={opacity} />
             </Suspense>
           </Tabs.Content>
         ))}

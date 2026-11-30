@@ -4,6 +4,8 @@ export const themeIds = {
   day: 'lac-rouge-jour',
   night: 'lac-rouge-nuit',
   city: 'ville-de-nuit',
+  salt: 'sel',
+  dusk: 'crepuscule',
 } as const
 
 export const colorTokens = [
@@ -66,7 +68,28 @@ const city: AppTheme = {
   },
 }
 
-export const builtInThemes = [day, night, city] as const
+const salt: AppTheme = {
+  id: themeIds.salt, name: 'Sel', scheme: 'light',
+  colors: {
+    'sky-top': '#4f9fd0', 'sky-low': '#dff1fb', ridge: '#a9c9de', salt: '#f7f9fb',
+    lake: '#6fa8d6', 'lake-deep': '#2f6ea8', tree: '#3b6f99', panel: '#fcfeff',
+    raised: '#eaf3fa', line: '#c4d8e8', fg: '#152a3c', muted: '#4a6479',
+    accent: '#1a629c', 'accent-fg': '#ffffff', blue: '#1a629c', warn: '#7d5200',
+    ok: '#12694d', error: '#6b35a5', add: '#dbf1e5', del: '#f9dde1',
+  },
+}
+const dusk: AppTheme = {
+  id: themeIds.dusk, name: 'Crépuscule', scheme: 'dark',
+  colors: {
+    'sky-top': '#2b1a4f', 'sky-low': '#d98bb8', ridge: '#5b3a78', salt: '#6d4a72',
+    lake: '#d9478f', 'lake-deep': '#4a1148', tree: '#ff8fc4', panel: '#1c1229',
+    raised: '#2e1d40', line: '#553a6b', fg: '#fbeffc', muted: '#cdb0d8',
+    accent: '#ff8cc6', 'accent-fg': '#2b0619', blue: '#a9b8ff', warn: '#f2c46e',
+    ok: '#84dcb8', error: '#ffb08f', add: '#173629', del: '#4b1a3c',
+  },
+}
+
+export const builtInThemes = [day, night, city, salt, dusk] as const
 export const defaultThemeId = day.id
 
 export const WCAG_AA_NORMAL_TEXT_CONTRAST = 4.5

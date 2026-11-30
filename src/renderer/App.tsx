@@ -118,7 +118,7 @@ export function App() {
     >
       <ProjectPicker workspace={workspace} />
       <div className="atelier-workspace" hidden={page !== 'atelier'}>
-        {terminalLayoutReady && <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} emptyState={
+        {terminalLayoutReady && <TerminalArea selection={selection} groups={groups} opacity={shellSettings.appearance.terminalOpacity} visible={page === 'atelier'} emptyState={
           <AtelierEmpty picker={picker} hasSelection={Boolean(selection)} keybindings={shellSettings.settings.keybindings} />
         } />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
@@ -129,10 +129,11 @@ export function App() {
         focusRequest={taskFocus} onClose={showAtelier} />
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
-          <CityWorkspace targets={workspace.targets} />
+          <CityWorkspace targets={workspace.targets} snow={shellSettings.appearance.snow} />
         </Suspense>
       )}
-      <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} />
+      <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
+        onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>

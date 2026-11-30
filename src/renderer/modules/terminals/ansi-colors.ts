@@ -1,38 +1,11 @@
 import { WCAG_AA_NORMAL_TEXT_CONTRAST, type ThemeColors } from '../../../shared/theme-settings'
+import { black, mix, readable, surfaceContrast, white } from '../shell/surface-contrast'
 import { contrast } from '../shell/theme'
 
-const black = '#000000'
-const white = '#ffffff'
-const rgbOffsets = [1, 3, 5]
 const maxChannel = 255
-const contrastSteps = 10
 const themeTint = 0.35
 const brightTint = 0.24
 const hexChannel = (value: number) => value.toString(16).padStart(2, '0')
-
-function mix(from: string, to: string, fraction: number): string {
-  const channel = (color: string, offset: number) => Number.parseInt(color.slice(offset, offset + 2), 16)
-  return '#' + rgbOffsets.map((offset) => {
-    const value = channel(from, offset) * (1 - fraction) + channel(to, offset) * fraction
-    return hexChannel(Math.round(value))
-  }).join('')
-}
-
-function readable(color: string, background: string, ink: string): string {
-  const backgroundContrast = contrast(background, ink)
-  // Rester du côté de l’encre pour que les variantes mélangées avec elle restent lisibles.
-  const fits = (candidate: string) => contrast(candidate, ink) < backgroundContrast &&
-    contrast(candidate, background) >= WCAG_AA_NORMAL_TEXT_CONTRAST
-  if (fits(color)) return color
-  let low = 0
-  let high = 1
-  for (let step = 0; step < contrastSteps; step++) {
-    const fraction = (low + high) / 2
-    if (fits(mix(color, ink, fraction))) high = fraction
-    else low = fraction
-  }
-  return mix(color, ink, high)
-}
 
 function distinctColor(color: string, background: string, ink: string, used: Set<string>): string {
   if (!used.has(color)) return color
@@ -51,22 +24,22 @@ function distinctColor(color: string, background: string, ink: string, used: Set
   throw new Error('Palette ANSI épuisée')
 }
 
-export function ansiColors({ panel, accent, ok, warn, blue, error }: ThemeColors) {
-  const light = contrast(panel, black) >= contrast(panel, white)
-  const ink = light ? black : white
-  const gray = readable(light ? white : black, panel, ink)
+export function ansiColors({ panel, accent, ok, warn, blue, error }: ThemeColors, opacity = 100) {
+  const { background, ink } = surfaceContrast(panel, opacity)
+  const light = ink === black
+  const gray = readable(light ? white : black, background, ink)
   const midGray = mix(gray, ink, 0.25)
   const strongGray = mix(gray, ink, 0.5)
 
   const used = new Set<string>()
   const unique = (color: string) => {
-    const candidate = distinctColor(color, panel, ink, used)
+    const candidate = distinctColor(color, background, ink, used)
     used.add(candidate)
     return candidate
   }
 
   // Les teintes ANSI gardent leur sens même quand l’accent du thème est bleu.
-  const tone = (hue: string, token: string) => readable(mix(hue, token, themeTint), panel, ink)
+  const tone = (hue: string, token: string) => readable(mix(hue, token, themeTint), background, ink)
   const bright = (color: string) => mix(color, ink, brightTint)
   const red = tone('#d93143', accent)
   const green = tone('#279853', ok)

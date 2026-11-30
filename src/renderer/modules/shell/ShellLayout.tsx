@@ -9,7 +9,11 @@ import { Diagnostics } from './Diagnostics'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import type { useSettings } from './use-settings'
-import { LacRougeLandscape } from './LacRougeLandscape'
+import { BackgroundCanvas, BackgroundGrain } from './LacRougeLandscape'
+import { Snow } from './Snow'
+import { getThemeColors, subscribeTheme } from './app-theme'
+import { readable, surfaceContrast } from './surface-contrast'
+import logo from '../../../../build/logo.svg?no-inline'
 import './layout.css'
 
 const DesignSystemDemo = import.meta.env.DEV ? lazy(() => import('./DesignSystemDemo')) : null
@@ -35,6 +39,7 @@ const dockActions = [
 ] as const
 
 type Side = keyof Settings['layout']
+const tileTextTokens = ['fg', 'muted', 'blue', 'warn', 'ok', 'error'] as const
 const panelNames = { left: 'Barre latérale', right: 'Contexte' }
 const panelIds = { left: 'shell-left', right: 'shell-right' }
 const clampWidth = (width: number) => Math.min(maxPanelWidth, Math.max(minPanelWidth, Math.round(width)))
@@ -157,7 +162,23 @@ export function ShellLayout({
   showAtelier: () => void
   discoverCommands?: () => Promise<readonly Command[]>
 }) {
-  const { settings, ready, error, update } = settingsState
+  const { settings, ready, error, update, appearance } = settingsState
+  const { background, liveBackground, snow, panelOpacity } = appearance
+  const shell = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const style = shell.current?.style
+    if (!style) return
+    style.setProperty('--panel-opacity', `${panelOpacity}%`)
+    function recolor() {
+      const colors = getThemeColors()
+      const { background, ink } = surfaceContrast(colors.panel, panelOpacity)
+      for (const token of tileTextTokens) {
+        style?.setProperty(`--tile-ink-${token}`, readable(colors[token], background, ink))
+      }
+    }
+    recolor()
+    return subscribeTheme(recolor)
+  }, [panelOpacity])
   const atelierButton = useRef<HTMLButtonElement>(null)
   const previousPage = useRef(page)
   const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })
@@ -241,10 +262,13 @@ export function ShellLayout({
   )
 
   return (
-    <div className="shell">
-      <LacRougeLandscape />
+    <div className="shell" ref={shell}>
+      <BackgroundCanvas kind={background} live={liveBackground && page !== 'city'} />
+      <BackgroundGrain />
+      {page !== 'city' && <Snow mode={snow} />}
       <header className="shell-tile shell-bar">
         <nav aria-label="Espaces de travail" className="shell-spaces">
+          <img className="shell-logo" src={logo} alt="Workflow Ultimate" width={30} height={30} />
           {pages.map(({ id, label, command }, index) => (
             <button key={id} type="button" ref={id === 'atelier' ? atelierButton : undefined}
               aria-current={id === page ? 'page' : undefined}

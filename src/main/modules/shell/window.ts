@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import appIconPath from '../../../../build/icons/512x512.png?asset'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -43,6 +44,7 @@ export function createRendererWindow(options: Electron.BrowserWindowConstructorO
   const url = new URL(rendererUrl())
   url.hash = fragment
   const win = new BrowserWindow({
+    icon: appIconPath,
     ...options,
     show: false,
     webPreferences: {

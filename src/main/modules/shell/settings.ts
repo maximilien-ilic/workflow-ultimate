@@ -32,8 +32,8 @@ export function writeSettings(file: string, settings: StoredSettings): void {
 const settingsFile = () => join(appDirectory('config'), 'settings.json')
 
 export function readAppSettings(): Settings {
-  const { layout, keybindings, orcaImport, theme } = readSettings(settingsFile())
-  return { layout, keybindings, orcaImport, theme }
+  const { layout, keybindings, orcaImport, theme, appearance } = readSettings(settingsFile())
+  return { layout, keybindings, orcaImport, theme, appearance }
 }
 
 export function notificationSound(): boolean {
@@ -64,10 +64,14 @@ export function saveOrcaImport(workspaces?: string): void {
 
 export function registerSettings(): void {
   handle('settings:get', readAppSettings)
-  handle('settings:set', ({ layout, keybindings, theme }) => {
+  handle('settings:set', ({ layout, keybindings, theme, appearance }) => {
     // L'import Orca peut avoir mis à jour son dossier depuis le dernier chargement du renderer.
     const file = settingsFile()
-    writeSettings(file, { ...readSettings(file), layout, keybindings, ...(theme && { theme }) })
+    const saved = readSettings(file)
+    writeSettings(file, {
+      ...saved, layout, keybindings, ...(theme && { theme }),
+      ...(appearance && { appearance: { ...saved.appearance, ...appearance } }),
+    })
     return null
   })
 }

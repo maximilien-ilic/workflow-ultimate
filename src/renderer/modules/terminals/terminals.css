@@ -32,7 +32,7 @@
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  background: var(--panel-surface);
 }
 
 .terminal-area [role='tab'] {
@@ -67,14 +67,27 @@
   padding: 6px;
   border: 2px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) var(--terminal-opacity), transparent) padding-box;
   overflow: hidden; }
 .terminal-pane[data-active='true'] {
-  border-color: transparent;
-  background:
-    linear-gradient(var(--panel), var(--panel)) padding-box,
-    var(--tile-outline) border-box;
+  border: 0;
+  padding: 8px;
+}
+.terminal-pane[data-active='true']::before {
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: var(--tile-outline);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  content: '';
 }
 .terminal-host { flex: 1; min-width: 0; min-height: 0; }
+/* xterm garde un viewport noir au-dessous du canvas WebGL et du rendu DOM. */
+.terminal-host .xterm .xterm-viewport {
+  background-color: transparent;
+  scrollbar-color: var(--muted) transparent;
+}
 .terminal-search { align-self: end; margin-block-end: 4px; }
 .agent-overview pre { margin: 2px 0 10px; font-size: 11px; max-height: 6em; overflow: hidden; }

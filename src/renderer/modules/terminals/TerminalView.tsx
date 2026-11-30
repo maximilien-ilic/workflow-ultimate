@@ -5,7 +5,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { readable, surfaceContrast } from '../shell/surface-contrast'
 import { getThemeColors, subscribeTheme } from '../shell/app-theme'
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { HISTORY_LINES } from '../../../shared/terminal-history'
@@ -20,6 +21,7 @@ type Props = {
   id: string
   cwd: string
   active: boolean
+  opacity: number
   header?: ReactNode
   focusRequest: number
   onFocus: () => void
@@ -70,27 +72,30 @@ const openOnCtrlClick = (event: MouseEvent, url: string) => {
   if (event.ctrlKey) void window.wu.invoke('shell:openUrl', { url })
 }
 
-function terminalTheme(): ITheme {
+function terminalTheme(opacity: number): ITheme {
   const palette = getThemeColors()
   const { panel, fg, accent, muted } = palette
+  const { background, ink } = surfaceContrast(panel, opacity)
   return {
-    background: panel, foreground: fg, cursor: accent, cursorAccent: palette['accent-fg'],
+    // La teinte est portée par le volet à travers le fond transparent de xterm.
+    background: panel + '00', foreground: readable(fg, background, ink), cursor: accent, cursorAccent: palette['accent-fg'],
     selectionBackground: accent, selectionForeground: palette['accent-fg'],
     selectionInactiveBackground: palette.raised,
     scrollbarSliderBackground: muted + '44',
     scrollbarSliderHoverBackground: muted + '66',
     scrollbarSliderActiveBackground: muted + '88',
-    ...ansiColors(palette),
+    ...ansiColors(palette, opacity),
   }
 }
 
-export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }: Props) {
+export function TerminalView({ id, cwd, active, opacity, header, focusRequest, onFocus }: Props) {
   const pane = useRef<HTMLDivElement>(null)
   const lastFocusRequest = useRef(focusRequest)
   const container = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
   const [searching, setSearching] = useState(false)
+  const currentTheme = useEffectEvent(() => terminalTheme(opacity))
 
   useEffect(() => {
     const el = container.current
@@ -98,13 +103,14 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", "Noto Sans Mono", monospace',
       fontSize: 13,
-      theme: terminalTheme(),
+      theme: currentTheme(),
+      allowTransparency: true,
       minimumContrastRatio: WCAG_AA_NORMAL_TEXT_CONTRAST,
       scrollback: HISTORY_LINES,
       allowProposedApi: true, // requis par l'addon image
       linkHandler: { activate: openOnCtrlClick }, // liens OSC 8 émis par les programmes
     })
-    const unsubscribeTheme = subscribeTheme(() => { term.options.theme = terminalTheme() })
+    const unsubscribeTheme = subscribeTheme(() => { term.options.theme = currentTheme() })
     mountedTerminals.set(id, term)
     termRef.current = term
     const fit = new FitAddon()
@@ -287,6 +293,10 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
   }, [id])
 
   useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = terminalTheme(opacity)
+  }, [opacity])
+
+  useEffect(() => {
     const requested = lastFocusRequest.current !== focusRequest
     lastFocusRequest.current = focusRequest
     if (active && (requested || !pane.current?.contains(document.activeElement))) {
@@ -295,7 +305,8 @@ export function TerminalView({ id, cwd, active, header, focusRequest, onFocus }:
   }, [active, focusRequest])
 
   return (
-    <div ref={pane} className="terminal-pane" data-active={active} onFocus={onFocus}>
+    <div ref={pane} className="terminal-pane" data-active={active} onFocus={onFocus}
+      style={{ '--terminal-opacity': `${opacity}%` } as CSSProperties}>
       {header}
       {searching && (
         <input

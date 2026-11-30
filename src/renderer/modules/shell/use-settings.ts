@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { defaultThemeSettings, forgetLegacyTheme, initializeTheme, readLegacyTheme } from './app-theme'
+import { defaultAppearance, type Appearance } from '../../../shared/appearance-settings'
 import type { Settings } from '../../../shared/settings'
 
 export function useSettings() {
@@ -53,5 +54,10 @@ export function useSettings() {
     }
   }, [update])
 
-  return { settings, ready, error, update }
+  const updateAppearance = useCallback((appearance: Appearance) => {
+    void update((previous) => ({ ...previous, appearance: { ...previous.appearance, ...appearance } }))
+  }, [update])
+  const appearance = { ...defaultAppearance, ...settings.appearance }
+
+  return { settings, ready, error, update, appearance, updateAppearance }
 }
