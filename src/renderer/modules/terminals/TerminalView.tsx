@@ -6,12 +6,13 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { getThemeColors, getThemeScheme, subscribeTheme } from '../shell/app-theme'
+import { getThemeColors, subscribeTheme } from '../shell/app-theme'
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
 import { HISTORY_LINES } from '../../../shared/terminal-history'
 import { terminalStore } from './terminal-store'
 import { mountedTerminals } from './terminal-instances'
 import { RESTORED_SEPARATOR, trackTerminalHistory } from './terminal-history'
+import { ansiColors } from './ansi-colors'
 import { chunksForWrite } from './chunks'
 import { unseen } from './unseen'
 
@@ -71,8 +72,7 @@ const openOnCtrlClick = (event: MouseEvent, url: string) => {
 
 function terminalTheme(): ITheme {
   const palette = getThemeColors()
-  const { panel, fg, accent, blue, muted, warn, ok, error } = palette
-  const light = getThemeScheme() === 'light'
+  const { panel, fg, accent, muted } = palette
   return {
     background: panel, foreground: fg, cursor: accent, cursorAccent: palette['accent-fg'],
     selectionBackground: accent, selectionForeground: palette['accent-fg'],
@@ -80,11 +80,7 @@ function terminalTheme(): ITheme {
     scrollbarSliderBackground: muted + '44',
     scrollbarSliderHoverBackground: muted + '66',
     scrollbarSliderActiveBackground: muted + '88',
-    black: light ? fg : panel, brightBlack: muted,
-    white: light ? panel : fg, brightWhite: light ? panel : fg,
-    red: accent, brightRed: accent, green: ok, brightGreen: ok,
-    yellow: warn, brightYellow: warn, blue, brightBlue: blue,
-    magenta: error, brightMagenta: error, cyan: blue, brightCyan: blue,
+    ...ansiColors(palette),
   }
 }
 
