@@ -3,6 +3,7 @@ import { AgentHeader } from '../agents/AgentHeader'
 import { agentStore, stateLabel } from '../agents/agent-store'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { registerCommand, type Command } from '../palette/commands'
+import { Button } from '../shell/design-primitives'
 import { paneIds } from './pane-tree'
 import type { PaneTree } from './pane-tree'
 import { terminalStore, type Tab } from './terminal-store'
@@ -76,7 +77,6 @@ function Panes({
   )
 }
 
-// Titre d'onglet : état de l'agent (icône + texte pour les lecteurs d'écran), s'il y en a un.
 function tabTitle(tab: Tab) {
   const state = paneIds(tab.tree)
     .map((id) => agentStore.stateOf(id))
@@ -85,7 +85,7 @@ function tabTitle(tab: Tab) {
   const { text } = stateLabel[state]
   return (
     <>
-      <AgentStateIcon state={state} /> {tab.title} <span className="visually-hidden">({text})</span>
+      <AgentStateIcon state={state} /> {tab.title} <span>({text})</span>
     </>
   )
 }
@@ -104,14 +104,14 @@ export function TerminalArea() {
     <section className="terminal-area" aria-label="Terminaux">
       <div role="tablist" aria-label="Onglets de terminaux">
         {tabs.map((tab, i) => (
-          <button
+          <Button
             key={tab.id}
             role="tab"
             aria-selected={tab.id === activeTab}
             onClick={() => terminalStore.selectTab(i)}
           >
             {tabTitle(tab)}
-          </button>
+          </Button>
         ))}
       </div>
       {/* Les onglets inactifs restent montés (masqués) : leurs terminaux continuent d'afficher la sortie. */}

@@ -59,7 +59,14 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByRole('region', { name: 'Pull request' })).toBeVisible()
       await audit(page, 'Projet, barre latérale et panneau de contexte')
       await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
-      await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('attend une réponse')
+      const agentTab = page.getByRole('tab', { name: 'Claude Code · projet (attend une réponse)', exact: true })
+      const stateLabel = agentTab.getByText('(attend une réponse)', { exact: true })
+      const raisedBackground = theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(22, 25, 32)'
+      const waitingColor = theme === 'light' ? 'rgb(133, 82, 0)' : 'rgb(227, 179, 65)'
+      await expect(stateLabel).toBeVisible()
+      await expect.soft(stateLabel).toHaveCSS('clip-path', 'none')
+      await expect.soft(agentTab).toHaveCSS('background-color', raisedBackground)
+      await expect(agentTab.locator('.agent-state-icon')).toHaveCSS('color', waitingColor)
       await audit(page, 'Onglets, agent et terminal')
 
       async function checkDialog(name: string, open: () => Promise<void>, ready?: () => Promise<unknown>) {
@@ -82,7 +89,11 @@ for (const theme of ['dark', 'light'] as const) {
 
       await checkDialog('Palette de commandes', press('Control+Shift+P'))
       await checkDialog('Projets et worktrees', press('Control+Shift+O'))
-      await checkDialog('Vue d’ensemble des agents', press('Control+Shift+A'))
+      await checkDialog('Vue d’ensemble des agents', press('Control+Shift+A'), async () => {
+        const agent = page.getByRole('button', { name: 'Claude Code · projet : attend une réponse', exact: true })
+        await expect.soft(agent).toHaveCSS('background-color', raisedBackground)
+        await expect(agent.locator('.agent-state-icon')).toHaveCSS('color', waitingColor)
+      })
       await checkDialog('Diff du worktree', press('Control+Shift+G'), async () => {
         await expect(page.getByRole('textbox', { name: 'Commentaire', exact: true })).toBeVisible()
         await audit(page, 'Diff côte à côte', 'dialog[open]')
