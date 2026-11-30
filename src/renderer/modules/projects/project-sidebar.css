@@ -28,7 +28,7 @@
 
 .project-tree [role='treeitem'] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(44%);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   text-align: left;
   border: 0;
@@ -39,14 +39,18 @@
 
 .project-tree [aria-level='2'] { margin-inline-start: 10px; }
 
-.project-tree [role='treeitem'] > * {
+.project-tree [role='treeitem'] > :is(span, strong) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.project-tree small { color: var(--muted); text-align: end; }
+.project-tree small {
+  color: var(--muted);
+  text-align: end;
+  white-space: nowrap;
+}
 .project-tree [role='treeitem']:hover,
 .project-tree [aria-selected='true'] { background: var(--raised); }
 .project-tree [aria-selected='true'] { font-weight: 700; }

@@ -26,6 +26,14 @@ test('les colonnes sont côte à côte et le focus reste sur la carte', async ()
     const board = page.getByRole('region', { name: 'Tableau de tâches' })
     const column = (name: string) => board.getByRole('region', { name, exact: true })
     await page.keyboard.press('Control+Shift+K')
+    const queue = board.locator('summary').filter({ hasText: 'File d’attente' })
+    await expect(queue).toBeVisible()
+    await expect(board.getByRole('spinbutton', { name: 'Agents simultanés' })).toBeHidden()
+    await expect(column('Fini').getByText('Aucune tâche.')).toBeVisible()
+    const columnBottom = await column('Fini').evaluate((element) => element.getBoundingClientRect().bottom)
+    const boardBottom = await board.evaluate((element) => element.getBoundingClientRect().bottom)
+    expect(boardBottom - columnBottom).toBeLessThan(20)
+
     await page.keyboard.type('Carte')
     await page.keyboard.press('Enter')
     const [todo, done] = await Promise.all([column('À faire').boundingBox(), column('Fini').boundingBox()])
@@ -78,6 +86,8 @@ test('créer, éditer et déplacer une tâche sans la souris', async () => {
 
     await page.keyboard.press('Tab') // Ajouter
     await page.keyboard.press('Tab') // Importer les issues GitHub
+    await page.keyboard.press('Tab')
+    await expect(board.locator('summary').filter({ hasText: 'File d’attente' })).toBeFocused()
     await page.keyboard.press('Tab') // Fermer, sur la même barre
     await expect(board.getByRole('button', { name: 'Fermer', exact: true })).toBeFocused()
     await page.keyboard.press('Tab') // Éditer

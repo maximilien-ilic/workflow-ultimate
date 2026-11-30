@@ -15,15 +15,21 @@ type Row = {
   descriptionId?: string
 }
 
-function statusText(status: WorktreeSelection['worktree']['status']): string {
-  if (!status) return 'État Git indisponible'
-  const counts = [
-    status.modified && `${status.modified} modifié${status.modified > 1 ? 's' : ''}`,
-    status.staged && `${status.staged} indexé${status.staged > 1 ? 's' : ''}`,
-    status.untracked && `${status.untracked} non suivi${status.untracked > 1 ? 's' : ''}`,
-  ].filter(Boolean)
-  const upstream = status.ahead === null ? '' : ` · ↑${status.ahead} ↓${status.behind}`
-  return `${counts.join(', ') || 'Propre'}${upstream}`
+function gitStatusLabels(status: WorktreeSelection['worktree']['status']) {
+  if (!status) return { compact: '—', description: 'État Git indisponible' }
+  const { modified, staged, untracked, ahead, behind } = status
+  const changes = [
+    modified && [`~${modified}`, `${modified} modifié${modified > 1 ? 's' : ''}`],
+    staged && [`+${staged}`, `${staged} indexé${staged > 1 ? 's' : ''}`],
+    untracked && [`?${untracked}`, `${untracked} non suivi${untracked > 1 ? 's' : ''}`],
+  ].filter((change) => change !== 0)
+  const counts = changes.length > 0 ? changes : [['Propre', 'Propre']]
+  if (ahead !== null) counts.push([`↑${ahead}`, `${ahead} commit${ahead === 1 ? '' : 's'} d’avance`])
+  if (behind !== null) counts.push([`↓${behind}`, `${behind} commit${behind === 1 ? '' : 's'} de retard`])
+  return {
+    compact: counts.map(([sign]) => sign).join(' '),
+    description: counts.map(([, label]) => label).join(', '),
+  }
 }
 
 export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
@@ -228,8 +234,9 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
         </div>
       )}
       <div role="tree" aria-label="Projets et worktrees" className="project-tree" onKeyDown={navigate}>
-        {rows.map(({ key, project, worktree, descriptionId }) => (
-          <button
+        {rows.map(({ key, project, worktree, descriptionId }) => {
+          const status = worktree && gitStatusLabels(worktree.status)
+          return <button
             key={key}
             type="button"
             role="treeitem"
@@ -243,10 +250,11 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
             onFocus={() => setFocusKey(key)}
             onClick={() => (worktree ? select(worktree.path) : expand(project.id, collapsed.has(project.id)))}
           >
-            {worktree ? (
+            {worktree && status ? (
               <>
                 <span>{worktreeLabel(worktree)}</span>
-                <small id={descriptionId} title={statusText(worktree.status)} aria-hidden="true">{statusText(worktree.status)}</small>
+                <small title={status.description} aria-hidden="true">{status.compact}</small>
+                <span id={descriptionId} hidden>{status.description}</span>
               </>
             ) : (
               <strong>
@@ -254,7 +262,7 @@ export function ProjectSidebar({ workspace }: { workspace: Workspace }) {
               </strong>
             )}
           </button>
-        ))}
+        })}
       </div>
       {!rows.length && (
         <>

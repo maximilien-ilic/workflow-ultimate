@@ -310,30 +310,39 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
       {error && projectId && worktreePath && <p role="alert">{error}</p>}
       <div className="review-body">
         <ul ref={filesList} aria-label="Fichiers modifiés">
-          {target?.files.map((f, i) => (
-            <li key={f.path}>
-              <input
-                type="checkbox"
-                aria-label={`Inclure ${f.path} dans le commit`}
-                checked={!excluded.has(f.path)}
-                onChange={() => toggleIncluded(f.path)}
-              />
-              <button
-                aria-current={i === selected}
-                onClick={() => {
-                  if (i !== selected) {
-                    setFileMessage(null)
-                    setError('')
-                  }
-                  setSelected(i)
-                }}
-                title={statusText[f.status]}
-              >
-                <span aria-hidden="true">{statusLetter[f.status]}</span> {f.oldPath ? `${f.oldPath} → ` : ''}
-                {f.path}
-              </button>
-            </li>
-          ))}
+          {target?.files.map((file, i) => {
+            const separator = file.path.lastIndexOf('/')
+            const name = file.path.slice(separator + 1)
+            const folder = separator < 0 ? '' : file.path.slice(0, separator)
+            return (
+              <li key={file.path}>
+                <input
+                  type="checkbox"
+                  aria-label={`Inclure ${file.path} dans le commit`}
+                  checked={!excluded.has(file.path)}
+                  onChange={() => toggleIncluded(file.path)}
+                />
+                <button
+                  aria-current={i === selected}
+                  onClick={() => {
+                    if (i !== selected) {
+                      setFileMessage(null)
+                      setError('')
+                    }
+                    setSelected(i)
+                  }}
+                  title={`${file.oldPath ? `${file.oldPath} → ` : ''}${file.path} · ${statusText[file.status]}`}
+                >
+                  <span aria-hidden="true" data-file-status={file.status}>{statusLetter[file.status]}</span>{' '}
+                  <span className="review-file-name">
+                    {name}
+                    {folder && <small>{folder}</small>}
+                    {file.oldPath && <small>Ancien chemin {file.oldPath}</small>}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
         </ul>
         <div ref={host} className="review-editor" />
       </div>

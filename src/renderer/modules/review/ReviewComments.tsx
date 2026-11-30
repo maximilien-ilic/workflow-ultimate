@@ -91,7 +91,7 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref 
               aria-describedby="review-comment-side"
               value={draft.line} onChange={(event) => editDraft(filePath, draft, { line: event.target.value })} />
           </label>
-          <label>
+          <label className="review-comment-body">
             Commentaire <textarea name="body" maxLength={4000} required disabled={busy}
               value={draft.body} onChange={(event) => editDraft(filePath, draft, { body: event.target.value })} />
           </label>
