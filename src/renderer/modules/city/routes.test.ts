@@ -1,24 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { layoutCity } from './placement'
+import { layoutCity, type Point } from './placement'
 import { agentSpot, planRoute, walkRoute } from './routes'
+
+function distanceToSegment(point: Point, from: Point, to: Point) {
+  const dx = to.x - from.x
+  const dz = to.z - from.z
+  const lengthSquared = dx * dx + dz * dz
+  const projection = lengthSquared === 0 ? 0 : ((point.x - from.x) * dx + (point.z - from.z) * dz) / lengthSquared
+  const fraction = Math.max(0, Math.min(1, projection))
+  return Math.hypot(from.x + fraction * dx - point.x, from.z + fraction * dz - point.z)
+}
 
 describe('trajets autour du lac', () => {
   it('rejoint une place voisine sans détour par les pavés', () => {
     const to = { x: 11.2, z: 0 }
-    expect(planRoute({ x: 11, z: 0.8 }, to)).toEqual([to])
+    expect(planRoute({ x: 11, z: 0.8 }, to, [])).toEqual([to])
   })
 
   it('prend le petit arc en franchissant la coupure des angles', () => {
     const from = { x: -11, z: 1 }
     const to = { x: -11, z: -1 }
-    const route = planRoute(from, to)
+    const route = planRoute(from, to, [])
     expect(route.at(-1)).toEqual(to)
     expect(route.every(({ x }) => x < -7)).toBe(true)
   })
 
   it('garde chaque segment hors du lac même entre des points diamétralement opposés', () => {
     const from = { x: 10, z: 0 }
-    const route = planRoute(from, { x: -10, z: 0 })
+    const route = planRoute(from, { x: -10, z: 0 }, [])
     for (const [index, point] of route.entries()) {
       const previous = route[index - 1] ?? from
       for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
@@ -45,6 +54,20 @@ describe('trajets autour du lac', () => {
       expect(spot.x + spot.z).toBeGreaterThan(worktree.x + worktree.z)
     }
     expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(2)
+  })
+
+  it.each(['aller', 'retour'])('contourne le premier chantier entre le chantier et la place (%s)', (direction) => {
+    const layout = layoutCity(['chantier'])
+    const site = layout.sites.get('chantier')!
+    const siteSpot = agentSpot(site, 0, 1)
+    const squareSpot = agentSpot(layout.landmarks.square, 0, 1)
+    const [from, to] = direction === 'aller' ? [siteSpot, squareSpot] : [squareSpot, siteSpot]
+    const route = planRoute(from, to, [site, ...Object.values(layout.landmarks)])
+    expect(route.at(-1)).toEqual(to)
+    for (const [index, point] of route.entries()) {
+      // L’emprise inclut le socle de la grue, décalé par rapport au bâtiment.
+      expect(distanceToSegment(site, route[index - 1] ?? from, point)).toBeGreaterThan(3.2)
+    }
   })
 
   it('consomme la distance restante au passage d’un point intermédiaire', () => {

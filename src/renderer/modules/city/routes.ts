@@ -2,6 +2,8 @@ import { cityHome, citySceneScale, polar, type Place, type Point } from './place
 
 const pathRadius = 8
 const maxArcStep = 0.16
+const buildingFootprint = 3.2
+const fullTurn = 2 * Math.PI
 const rowCapacity = 4
 const frontClearance = 3.6
 const rowDepth = 2.4
@@ -32,13 +34,62 @@ export function angleDelta(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
 }
 
-export function planRoute(from: Point, to: Point): Point[] {
-  const start = Math.atan2(from.z, from.x)
-  const delta = angleDelta(Math.atan2(to.z, to.x) - start)
-  if (Math.abs(delta) <= maxArcStep) return [to]
-  const steps = Math.ceil(Math.abs(delta) / maxArcStep)
+const bearing = ({ x, z }: Point) => Math.atan2(z, x)
+
+function arc(start: number, delta: number, radius: number): Point[] {
+  const steps = Math.max(1, Math.ceil(Math.abs(delta) / maxArcStep))
+  return Array.from({ length: steps + 1 }, (_, index) => polar(start + (delta * index) / steps, radius))
+}
+
+function crossesBuilding(from: Point, to: Point, building: Place): boolean {
+  const dx = to.x - from.x
+  const dz = to.z - from.z
+  const lengthSquared = dx * dx + dz * dz
+  if (lengthSquared === 0) return false
+  const projection = ((building.x - from.x) * dx + (building.z - from.z) * dz) / lengthSquared
+  const fraction = Math.max(0, Math.min(1, projection))
+  return Math.hypot(from.x + fraction * dx - building.x, from.z + fraction * dz - building.z) < buildingFootprint
+}
+
+function gapOffset(angle: number, buildings: readonly Place[]): number {
+  let before = -fullTurn
+  let after = fullTurn
+  for (const building of buildings) {
+    const forward = (building.angle - angle + fullTurn) % fullTurn
+    before = Math.max(before, forward - fullTurn)
+    after = Math.min(after, forward)
+  }
+  return (before + after) / 2
+}
+
+function pathApproach(point: Point, buildings: readonly Place[]): { angle: number; detour: Point[] } {
+  const angle = bearing(point)
+  const entry = polar(angle, pathRadius)
+  const obstacle = buildings.find((building) => crossesBuilding(point, entry, building))
+  if (!obstacle) return { angle, detour: [] }
+  const radius = Math.hypot(point.x, point.z)
+  const buildingRadius = Math.hypot(obstacle.x, obstacle.z)
+  if (radius <= buildingRadius) return { angle, detour: [] }
+  // shortcut: le passage suppose une largeur libre à mi-angle, utiliser les empreintes orientées si les bâtiments s’élargissent.
+  const offset = gapOffset(angle, buildings)
+  return {
+    angle: angle + offset,
+    detour: arc(angle, offset, Math.max(radius, buildingRadius + frontClearance)),
+  }
+}
+
+export function planRoute(from: Point, to: Point, buildings: readonly Place[]): Point[] {
+  const directDelta = angleDelta(bearing(to) - bearing(from))
+  if (Math.abs(directDelta) <= maxArcStep && !buildings.some((building) => crossesBuilding(from, to, building))) {
+    return [to]
+  }
+  const departure = pathApproach(from, buildings)
+  const arrival = pathApproach(to, buildings)
+  const delta = angleDelta(arrival.angle - departure.angle)
   return [
-    ...Array.from({ length: steps + 1 }, (_, index) => polar(start + (delta * index) / steps, pathRadius)),
+    ...departure.detour,
+    ...arc(departure.angle, delta, pathRadius),
+    ...arrival.detour.reverse(),
     to,
   ]
 }
