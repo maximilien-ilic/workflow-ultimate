@@ -45,7 +45,11 @@ export function App() {
   const { refresh } = workspace
   useEffect(() => window.wu.onTaskAgentStarted(() => void refresh()), [refresh])
   const selection = workspace.selected
-  const { expand, groups, select } = workspace
+  const { expand, groups, select: selectWorktree } = workspace
+  const select = useCallback((path: string, key?: string) => {
+    selectWorktree(path, key)
+    setTaskFocus(null)
+  }, [selectWorktree])
   const discoverCommands = useCallback(async () => {
     const targets = workspaceChoices(groups).map(({ key, path, projectId, title }) => ({
       id: encodeURIComponent(key),
@@ -85,7 +89,7 @@ export function App() {
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
-      leftPanel={<><ProjectSidebar workspace={workspace} /><AgentSidebar /></>}
+      leftPanel={<><ProjectSidebar workspace={{ ...workspace, select }} /><AgentSidebar /></>}
       rightPanel={page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}
@@ -95,7 +99,7 @@ export function App() {
         />
       )}
     >
-      <ProjectPicker workspace={workspace} />
+      <ProjectPicker workspace={{ ...workspace, select }} />
       <div className="atelier-workspace" hidden={page !== 'atelier'}>
         <TerminalArea selection={selection} groups={groups} visible={page === 'atelier'} />
         <AgentLaunchCommands selection={selection} refresh={refresh} />
@@ -111,7 +115,7 @@ export function App() {
       )}
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} />
       <AgentOverview />
-      <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
+      <OrcaImportDialog select={select} refresh={workspace.refresh} />
     </ShellLayout>
   )
 }
