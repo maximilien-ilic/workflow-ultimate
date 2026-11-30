@@ -1,0 +1,1 @@
+export const WORKTREE_PR_READ_CONCURRENCY = 2
