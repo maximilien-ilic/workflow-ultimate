@@ -20,26 +20,46 @@ import { startPtyHost } from './modules/terminals/pty-host'
 import { registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
+import { startupSandboxError } from './modules/shell/startup-sandbox'
 import { createMainWindow } from './modules/shell/window'
 
-if (!registerSingleInstance()) app.exit(0)
+// Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
+const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
+if (sandboxError) {
+  console.error(sandboxError)
+  // Sous Linux, le dialogue natif s’affiche seulement quand Electron est prêt.
+  void app.whenReady().then(() => {
+    dialog.showErrorBox('Workflow Ultimate : démarrage refusé', sandboxError)
+    app.exit(1)
+  })
+} else if (registerSingleInstance()) {
+  start()
+} else {
+  app.exit(0)
+}
 
-installMainLogging()
-handle('diagnostics:report', buildDiagnosticsReport)
+function start(): void {
+  installMainLogging()
+  handle('diagnostics:report', buildDiagnosticsReport)
 
-handle('app:info', () => ({
-  name: app.getName(),
-  version: app.getVersion(),
-  electron: process.versions.electron,
-  node: process.versions.node,
-}))
+  handle('app:info', () => ({
+    name: app.getName(),
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    node: process.versions.node,
+  }))
 
-// Liens des terminaux : github.com (tickets et PR du projet) s'ouvre directement, le reste après confirmation.
-registerExternalLinks(['https://github.com'])
+  // Liens des terminaux : github.com (tickets et PR du projet) s'ouvre directement, le reste après confirmation.
+  registerExternalLinks(['https://github.com'])
 
-registerSettings()
-registerKdePalette()
-void app.whenReady().then(async () => {
+  registerSettings()
+  registerKdePalette()
+  void app.whenReady().then(startWhenReady)
+  void app.whenReady().then(registerGlobalShortcuts)
+  app.on('window-all-closed', () => app.quit())
+}
+
+async function startWhenReady(): Promise<void> {
   let db
   try {
     db = openDatabase(join(dataDir(), 'app.db'), migrations)
@@ -98,6 +118,4 @@ void app.whenReady().then(async () => {
   const onAgentStateChange = registerAgentDesktop(window)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
-})
-void app.whenReady().then(registerGlobalShortcuts)
-app.on('window-all-closed', () => app.quit())
+}
