@@ -123,23 +123,21 @@ export async function readBranchPullRequest(
 }
 
 const worktreeRequest = pullRequest.pick({ state: true, headRepository: true }).extend({
-  closedAt: z.iso.datetime().nullish(),
+  headRefOid: z.string().nullish(),
 })
 
-export async function readWorktreePrState(repo: string, branch: string): Promise<WorktreePrState> {
+export async function readWorktreePrState(repo: string, branch: string, commit: string): Promise<WorktreePrState> {
   if (!await runGit(repo, ['remote'])) return 'none'
   const { head, pushUrls } = await pushBranchTarget(repo, branch)
   const repository = githubRepository(pushUrls[0] ?? '')
   if (!repository || pushUrls.some((url) => githubRepository(url)?.toLowerCase() !== repository.toLowerCase()))
     return 'unknown'
-  const tip = Number(await runGit(repo, ['log', '-1', '--format=%ct'])) * 1000
   const result = await listBranchPullRequests(repo, { repository, head }, [
-    '--state=all', `--limit=${PR_HISTORY_LIMIT}`, '--json', 'state,headRepository,closedAt',
+    '--state=all', `--limit=${PR_HISTORY_LIMIT}`, '--json', 'state,headRepository,headRefOid',
   ])
   const matching = worktreeRequest.array().parse(result).filter((pr) => sameRepository(pr, repository))
   if (matching.some(({ state }) => state === 'OPEN')) return 'open'
-  // Une PR fermée avant le dernier commit peut appartenir à une utilisation précédente de la branche.
-  const ended = matching.find(({ closedAt }) => closedAt && Date.parse(closedAt) >= tip)
+  const ended = matching.find(({ headRefOid }) => headRefOid === commit)
   return ended?.state === 'MERGED' ? 'merged' : ended ? 'closed' : 'none'
 }
 
