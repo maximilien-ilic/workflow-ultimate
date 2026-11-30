@@ -54,7 +54,8 @@ test('créer un worktree, refuser sa suppression avec des changements, puis le s
 
   writeFileSync(join(path, 'travail.txt'), 'x')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(linked).toContainText('1 non suivi')
+  await expect(linked).toContainText('?1')
+  await expect(linked).toHaveAccessibleDescription('1 non suivi')
   const refused = await page.evaluate(
     ({ projectId, path }) => window.wu.invoke('worktrees:remove', { projectId, path, force: false }),
     { projectId: project.id, path },
@@ -114,15 +115,18 @@ test('la barre latérale suit les changements Git depuis le terminal intégré',
 
     await page.keyboard.type('touch travail.txt\n')
     await expect.poll(() => existsSync(join(repo, 'travail.txt'))).toBe(true)
-    await expect(main).toContainText('1 non suivi')
+    await expect(main).toContainText('?1')
+    await expect(main).toHaveAccessibleDescription('1 non suivi')
 
     await page.keyboard.type('git switch -c nouvelle-branche\n')
     const branch = tree.getByRole('treeitem', { name: 'nouvelle-branche', exact: true })
-    await expect(branch).toContainText('1 non suivi')
+    await expect(branch).toContainText('?1')
+    await expect(branch).toHaveAccessibleDescription('1 non suivi')
 
     await page.keyboard.type('git switch --detach\n')
     const detached = tree.getByRole('treeitem', { name: `HEAD ${git('rev-parse', '--short=7', 'HEAD')}` })
-    await expect(detached).toContainText('1 non suivi')
+    await expect(detached).toContainText('?1')
+    await expect(detached).toHaveAccessibleDescription('1 non suivi')
 
     await page.keyboard.type('git worktree add -b temporaire ../lié-temporaire\n')
     const linked = tree.getByRole('treeitem', { name: 'temporaire', exact: true })

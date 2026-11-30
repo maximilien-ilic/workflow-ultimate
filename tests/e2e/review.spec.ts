@@ -53,6 +53,9 @@ test('Ctrl+Shift+G affiche les fichiers modifiés et leur diff, Alt+↓ passe au
   await expect(review.getByRole('list', { name: 'Fichiers modifiés' })).toHaveCSS('width', '250px')
   const files = review.getByRole('list', { name: 'Fichiers modifiés' }).getByRole('listitem')
   await expect(files).toHaveText(['M calc.ts', 'A nouveau.ts', 'D vieux.md'])
+  await expect(files.first().locator('[data-file-status]')).toHaveAttribute('data-file-status', 'modified')
+  const comment = review.getByRole('textbox', { name: 'Commentaire', exact: true })
+  await expect.poll(async () => (await comment.boundingBox())?.width ?? 0).toBeGreaterThan(220)
 
   // Monaco rend du texte dans le DOM : avant à gauche, après à droite .
   await expect(review.locator('.editor.original')).toContainText('1 + 1')

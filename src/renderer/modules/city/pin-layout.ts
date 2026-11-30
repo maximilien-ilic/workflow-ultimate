@@ -6,8 +6,8 @@ function overlapsAt(top: number, height: number, box: Bounds) {
   return top < box.top + box.height + gap && top + height + gap > box.top
 }
 
-export function placeAgentPins(pins: readonly Pin[], width: number, height: number) {
-  const placed: Bounds[] = []
+export function placeAgentPins(pins: readonly Pin[], width: number, height: number, buildings: readonly Bounds[] = []) {
+  const placed = [...buildings]
   return pins.map((pin) => {
     const left = Math.max(0, Math.min(width - pin.width, pin.x - pin.width / 2))
     const top = Math.max(0, Math.min(height - pin.height, pin.y - pin.height))

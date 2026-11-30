@@ -74,10 +74,15 @@ export function createCityScene(
     if (!element) return
     const point = projectPin(x, 0.2, z, width, height)
     element.style.visibility = point ? 'visible' : 'hidden'
-    if (point) element.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`
+    if (!point) return
+    const labelWidth = element.offsetWidth
+    const labelHeight = element.offsetHeight
+    const bounds = { left: point.x - labelWidth / 2, top: point.y - labelHeight, width: labelWidth, height: labelHeight }
+    element.style.transform = `translate(${bounds.left}px, ${bounds.top}px)`
+    return bounds
   }
 
-  function pinAgents(width: number, height: number) {
+  function pinAgents(width: number, height: number, buildings: NonNullable<ReturnType<typeof pinPlace>>[]) {
     const candidates: { element: HTMLElement; x: number; y: number; width: number; height: number }[] = []
     const hidden: HTMLElement[] = []
     walkers.forEach((id, { root }) => {
@@ -87,7 +92,7 @@ export function createCityScene(
       if (point) candidates.push({ element, ...point, width: element.offsetWidth, height: element.offsetHeight })
       else hidden.push(element)
     })
-    const layout = placeAgentPins(candidates, width, height)
+    const layout = placeAgentPins(candidates, width, height, buildings)
     for (const [index, { element }] of candidates.entries()) {
       const box = layout[index]
       element.style.visibility = box ? 'visible' : 'hidden'
@@ -109,13 +114,12 @@ export function createCityScene(
     town?.pose(media.matches ? 0 : time)
     renderer.render(scene, camera)
     const { clientWidth: width, clientHeight: height } = host
-    pinAgents(width, height)
-    for (const [id, place] of Object.entries(layout.landmarks)) {
-      pinPlace(pins.places.get(id), place.x, place.z, width, height)
+    const buildings = []
+    for (const [id, place] of [...Object.entries(layout.landmarks), ...layout.sites]) {
+      const bounds = pinPlace(pins.places.get(id), place.x, place.z, width, height)
+      if (bounds) buildings.push(bounds)
     }
-    for (const [id, place] of layout.sites) {
-      pinPlace(pins.places.get(id), place.x, place.z, width, height)
-    }
+    pinAgents(width, height, buildings)
     if (animate) invalidate()
   }
 

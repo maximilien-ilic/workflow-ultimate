@@ -236,6 +236,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
             Importer les issues GitHub
           </button>
         )}
+        {queue && <TaskQueuePanel queue={queue} update={updateQueue} />}
         <button type="button" onClick={onClose}>Fermer</button>
       </header>
       {!projectId && <p>Aucun projet sélectionné.</p>}
@@ -246,20 +247,27 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
           {dispatchFailures.map(({ id, message }) => <li key={id}>{message}</li>)}
         </ul>
       </div>}
-      {projectId && <div className="task-board-columns">{taskStatuses.map((status) => (
-        <section key={status} aria-label={columnTitles[status]}>
-          <h3>{columnTitles[status]}</h3>
-          <ul>
-            {tasks.filter((task) => task.status === status).map((task) => (
-              <TaskCard key={task.id} task={task}
-                queued={queue?.pending.some(({ id }) => id === task.id) ?? false} onMove={(direction, button) => move(task, direction, button)}
-                onSend={(agent) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent }))}
-                onSave={(draft) => apply(window.wu.invoke('tasks:update', { projectId, id: task.id, ...draft }))} />
-            ))}
-          </ul>
-        </section>
-      ))}</div>}
-      {queue && <TaskQueuePanel queue={queue} update={updateQueue} />}
+      <div className="task-board-columns">
+        {taskStatuses.map((status) => {
+          const cards = tasks.filter((task) => task.status === status)
+          return (
+            <section key={status} aria-label={columnTitles[status]}>
+              <h3>{columnTitles[status]}</h3>
+              {projectId && cards.length > 0 ? (
+                <ul>
+                  {cards.map((task) => (
+                    <TaskCard key={task.id} task={task}
+                      queued={queue?.pending.some(({ id }) => id === task.id) ?? false}
+                      onMove={(direction, button) => move(task, direction, button)}
+                      onSend={(agent) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent }))}
+                      onSave={(draft) => apply(window.wu.invoke('tasks:update', { projectId, id: task.id, ...draft }))} />
+                  ))}
+                </ul>
+              ) : <p className="task-column-empty">Aucune tâche.</p>}
+            </section>
+          )
+        })}
+      </div>
     </section>
   )
 }

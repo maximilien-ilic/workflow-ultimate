@@ -120,6 +120,8 @@ test('limite quatre agents, réordonne les envois au clavier et reprend la file'
       { projectId, titles },
     )
     const board = await openBoard(page)
+    const disclosure = board.locator('summary').filter({ hasText: 'File d’attente' })
+    await disclosure.press('Enter')
     const queue = board.getByRole('region', { name: 'File d’attente' })
     const limit = queue.getByRole('spinbutton', { name: 'Agents simultanés' })
     const doing = board.getByRole('region', { name: 'En cours' })
