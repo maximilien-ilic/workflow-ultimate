@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react'
 import type { AgentSession, WorktreePrState } from '../../../shared/ipc'
-import { agentStore } from '../agents/agent-store'
+import { agentActivities, agentStore } from '../agents/agent-store'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import { paneIds } from '../terminals/pane-tree'
 import { terminalStore } from '../terminals/terminal-store'
@@ -84,7 +84,7 @@ function useCityAgents() {
     const stop = [
       agentStore.subscribe(request),
       terminalStore.subscribe(request),
-      window.wu.onAgentEvent(request),
+      window.wu.onAgentEvent((event) => { if (event.type !== 'activity') request() }),
       window.wu.onTasksChanged(request),
     ]
     document.addEventListener('visibilitychange', request)
@@ -162,11 +162,17 @@ function useCityPullRequests(targets: WorktreeSelection[]) {
 
 export function useCityData(targets: WorktreeSelection[]) {
   const agents = useCityAgents()
+  const activities = useSyncExternalStore(agentActivities.subscribe, agentActivities.get)
+  const agentsWithActivity = useMemo(() => agents.map((agent) => {
+    const { session } = agent
+    const activity = session.state === 'working' && session.terminalId ? activities.get(session.terminalId) : undefined
+    return activity ? { ...agent, activity } : agent
+  }), [agents, activities])
   const pullRequests = useCityPullRequests(targets)
   return useMemo(() => {
     const uniqueTargets = new Map(targets.map((target) => [target.worktree.path, target]))
     return {
-      agents,
+      agents: agentsWithActivity,
       worktrees: [...uniqueTargets.values()].map((target) => ({
         path: target.worktree.path,
         label: worktreeLabel(target.worktree),
@@ -174,5 +180,5 @@ export function useCityData(targets: WorktreeSelection[]) {
         pullRequest: pullRequests.get(prKey(target)),
       })),
     }
-  }, [agents, targets, pullRequests])
+  }, [agentsWithActivity, targets, pullRequests])
 }

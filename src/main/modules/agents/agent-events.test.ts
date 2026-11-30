@@ -78,6 +78,51 @@ describe('agent events socket', () => {
     }
   })
 
+  async function notifyTool(tool_name: string, tool_input: unknown, agent = 'claude-code') {
+    const child = spawn(notify, [agent, 'activity'], { env: hookEnv(), stdio: 'pipe' })
+    let output = ''
+    child.stdout.on('data', (data: Buffer) => { output += data.toString() })
+    child.stderr.on('data', (data: Buffer) => { output += data.toString() })
+    child.stdin.on('error', () => {}) // Codex ignore cet événement et peut fermer le pipe.
+    child.stdin.end(JSON.stringify({
+      hook_event_name: 'PreToolUse', tool_name, tool_input,
+      cwd: '/privé', transcript_path: '/transcription',
+    }))
+    expect(await once(child, 'close')).toEqual([0, null])
+    expect(output).toBe('')
+  }
+
+  it.each([
+    ['Bash', { command: 'npm test' }, 'tests'],
+    ['Bash', { command: 'npm run test:e2e' }, 'tests'],
+    ['Bash', { command: '  go test ./...  ' }, 'tests'],
+    ['Bash', { command: 'npm test && touch /privé' }, 'other'],
+    ['Bash', { command: 'npm run test:custom' }, 'other'],
+    ['Bash', { command: 'npm test > /privé' }, 'other'],
+    ['Bash', { command: 'echo "npm test"' }, 'other'],
+    ['Grep', { pattern: 'contenu privé' }, 'review'],
+    ['Glob', { pattern: '/privé' }, 'review'],
+    ['Read', { file_path: '/privé' }, 'review'],
+    ['Edit', { file_path: '/privé', new_string: 'contenu privé' }, 'code'],
+    ['Write', { file_path: '/privé', content: 'contenu privé' }, 'code'],
+    ['WebFetch', { prompt: 'contenu privé' }, 'other'],
+  ])('classe %s avec %j en %s et transmet uniquement la catégorie', async (name, input, activity) => {
+    server = await start()
+    await notifyTool(name, input)
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId, agent: 'claude-code', ts: expect.any(Number), event: { type: 'activity', activity },
+    }))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('reste silencieux si le socket manque ou si Codex invoque le hook d’outil', async () => {
+    await notifyTool('Read', { file_path: '/privé' })
+    server = await start()
+    await notifyTool('Read', { file_path: '/privé' }, 'codex')
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('ne remplace jamais un socket en écoute', async () => {
     server = await start()
     const live = statSync(path)

@@ -235,7 +235,11 @@ export type TaskQueueItem = { id: number; projectId: string; title: string; agen
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }
 export type TaskAgentStarted = { session: AgentSession; terminalId: string; branch: string }
-export type AgentEvent = { sessionId: string; terminalId: string; state: AgentState }
+export type AgentActivity = 'code' | 'tests' | 'review' | 'other'
+export type AgentEvent = { sessionId: string; terminalId: string } & (
+  | { state: AgentState; type?: never }
+  | { state: 'working'; type: 'activity'; activity: AgentActivity | null }
+)
 export type ChangedFile = {
   status: 'added' | 'modified' | 'deleted' | 'renamed'
   path: string

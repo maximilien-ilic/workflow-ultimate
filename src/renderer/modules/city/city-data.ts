@@ -1,8 +1,9 @@
-import type { AgentSession, WorktreePrState } from '../../../shared/ipc'
+import type { AgentActivity, AgentSession, WorktreePrState } from '../../../shared/ipc'
 
 export type CityAgent = {
   session: AgentSession
   task?: string
+  activity?: AgentActivity
 }
 
 export type CityWorktree = {

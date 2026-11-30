@@ -39,10 +39,20 @@ export function buildObservatory(g: THREE.Group, kit: TownKit) {
   mesh(cyl(0.3, 0.34, 1.5), gold, tube, 0, 0.5, 0)
   mesh(cyl(0.38, 0.36, 0.9), metal, tube, 0, 1.6, 0)
   mesh(cyl(0.43, 0.43, 0.12), gold, tube, 0, 2.05, 0)
-  mesh(cyl(0.34, 0.34, 0.05), sky, tube, 0, 2.1, 0, true)
+  const lens = sky.clone()
+  mesh(cyl(0.34, 0.34, 0.05), lens, tube, 0, 2.1, 0, true)
   mesh(cyl(0.4, 0.4, 0.1), woodDark, tube, 0, 0.9, 0)
   mesh(ball(0.14), gold, d, 0, 2.05, 0)
   bake(d)
   bush(g, -2.4, 1.6, 1)
   bush(g, 2.4, 1.6, 1)
+  return {
+    pose(active: boolean, time: number) {
+      d.rotation.y = active ? time * 0.55 : 0
+      lens.color.copy(sky.color)
+      lens.emissive.copy(sky.color)
+      lens.emissiveIntensity = active ? 0.55 + 0.2 * Math.sin(time * 2) : 0
+    },
+    dispose: () => lens.dispose(),
+  }
 }

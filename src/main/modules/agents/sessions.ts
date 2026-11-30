@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
-import type { AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
@@ -13,7 +13,26 @@ import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
 type Identity = { id: string; agent: AgentKind; cwd: string; external_id: string | null }
 type Row = Identity & { state: AgentState; updated_at: number }
-type Live = { terminalId: string; owner: WebContents }
+type Live = {
+  terminalId: string
+  owner: WebContents
+  activitySince?: number
+  activity?: { ts: number; timer: ReturnType<typeof setTimeout> }
+}
+
+const activityTimeout = 20_000
+
+function clearActivity(session: Live) {
+  clearTimeout(session.activity?.timer)
+  session.activity = undefined
+}
+
+function publishActivity(sessionId: string, session: Live, activity: AgentActivity | null) {
+  if (!session.owner.isDestroyed())
+    session.owner.send('agent:event', {
+      sessionId, terminalId: session.terminalId, state: 'working', type: 'activity', activity,
+    } satisfies AgentEvent)
+}
 
 export type AgentSessions = {
   isOpen(id: string): boolean
@@ -53,6 +72,23 @@ export function registerAgentHandlers(
     updatedAt: r.updated_at,
   })
 
+  function reportActivity(sessionId: string, activity: AgentActivity, ts: number) {
+    const session = live.get(sessionId)
+    const current = row(sessionId)
+    const now = Date.now()
+    if (!session || current?.agent !== 'claude-code' || current.state !== 'working') return
+    // Un hook asynchrone peut terminer après un changement d’état ou après un appel plus récent.
+    const since = session.activity?.ts ?? session.activitySince ?? current.updated_at
+    if (ts < since || ts > now || now - ts >= activityTimeout) return
+    clearActivity(session)
+    const timer = setTimeout(() => {
+      session.activity = undefined
+      publishActivity(sessionId, session, null)
+    }, activityTimeout - (now - ts)).unref()
+    session.activity = { ts, timer }
+    publishActivity(sessionId, session, activity)
+  }
+
   function apply(
     sessionId: string,
     event: StateEvent,
@@ -61,11 +97,22 @@ export function registerAgentHandlers(
     const current = row(sessionId)
     const session = live.get(sessionId)
     if (!current || !session) return
+    // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
+    if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
+      session.activitySince = Date.now()
+      if (session.activity) {
+        clearActivity(session)
+        publishActivity(sessionId, session, null)
+      }
+      return
+    }
     if (current.agent === 'codex' && current.state === 'done' && event.type === 'turn-finished') return
     const { state, ignoredReason } = transitionAgent(current.state, event)
     if (ignoredReason) return console.warn(`agents : ${ignoredReason}`)
     if (state === current.state) return
+    clearActivity(session)
     const updatedAt = Date.now()
+    session.activitySince = undefined
     db.prepare('UPDATE agent_sessions SET state = ?, updated_at = ? WHERE id = ?').run(
       state,
       updatedAt,
@@ -139,6 +186,8 @@ export function registerAgentHandlers(
         rows: req.rows,
       })
     } catch (error) {
+      const active = live.get(id)
+      if (active) clearActivity(active)
       live.delete(id)
       byTerminal.delete(req.terminalId)
       pendingCodexIds.delete(id)
@@ -212,7 +261,11 @@ export function registerAgentHandlers(
       }
     },
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
-    onSocketEvent({ agent, sessionId, event, externalId }) {
+    onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+      if (event.type === 'activity') {
+        if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
+        return
+      }
       if (
         agent === 'codex' &&
         event.type === 'turn-finished' &&
