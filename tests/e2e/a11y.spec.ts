@@ -64,7 +64,8 @@ for (const theme of themes) {
       await page.keyboard.press('Escape')
       await page.getByRole('treeitem', { name: 'main', exact: true }).click()
       await expect(page.getByRole('region', { name: 'Pull request' })).toBeVisible()
-      await audit(page, 'Projet, barre latérale et panneau de contexte')
+      await expect(page.getByRole('region', { name: 'Accueil', exact: true })).toBeVisible()
+      await audit(page, 'Accueil, barre latérale et panneau de contexte')
       await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
       const agentTab = page.getByRole('tab', { name: 'Claude Code · projet (attend une réponse)', exact: true })
       const stateLabel = agentTab.getByText('(attend une réponse)', { exact: true })
@@ -108,9 +109,9 @@ for (const theme of themes) {
       await checkDialog('Palette de commandes', press('Control+Shift+P'))
       await checkDialog('Projets et worktrees', press('Control+Shift+O'))
       await checkDialog('Vue d’ensemble des agents', press('Control+Shift+A'), async () => {
-        const agent = page.getByRole('button', { name: 'Claude Code · projet : attend une réponse', exact: true })
-        await expect.soft(agent).toHaveCSS('background-color', theme.raised)
-        await expect(agent.locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
+        const agent = page.getByRole('button', { name: 'Répondre à Claude Code · projet', exact: true })
+        await expect(agent).toBeVisible()
+        await expect(page.getByRole('dialog', { name: 'Vue d’ensemble des agents' }).locator('.agent-state-icon')).toHaveCSS('color', theme.waiting)
       })
       await checkWorkspace('Diff du worktree', press('Control+Shift+G'), async () => {
         await expect(page.getByRole('textbox', { name: 'Commentaire', exact: true })).toBeVisible()

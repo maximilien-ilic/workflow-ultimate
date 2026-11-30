@@ -40,6 +40,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### shell
 - « Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit » et « Ville de nuit » sont fournis. L’éditeur permet de créer, dupliquer, modifier en direct, renommer, supprimer, importer et exporter des thèmes JSON. Le choix et les thèmes personnels sont conservés. Un import invalide laisse le thème actif intact. Les thèmes fournis respectent le contraste AA du texte. Un thème personnel peu contrasté déclenche un avertissement.
+- L’accueil s’affiche dans l’Atelier sans terminal. La commande « Ouvrir l’accueil » y donne aussi accès depuis un terminal ou un autre espace. Il présente les agents en attente, les sessions reprenables, les projets récemment sélectionnés et les actions de démarrage avec leurs raccourcis actifs. « Répondre » ouvre le terminal où l’utilisateur saisit sa réponse.
 - L'appli démarre en moins de 1,5 s (démarrage à froid, mesuré) et restaure la dernière disposition (projet, onglets, tailles des panneaux).
 - L’application empaquetée refuse de démarrer si Chromium reçoit `--no-sandbox`. Elle explique la cause avant de charger un renderer, y compris quand le lanceur AppImage ajoute cette option faute d’espaces de noms utilisateur ou de commande `unshare`.
 - Avec « Suivre le thème KDE », l’appli garde le texte et le fond de son propre thème si la paire KDE a un contraste inférieur à 4,5:1. L’accent KDE peut toujours s’appliquer.
@@ -67,7 +68,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Meta+Shift+N ouvre le lancement rapide dans le projet actif. Entrée envoie le prompt à Claude Code ou Codex dans le worktree actif ou dans une nouvelle branche. Au démarrage à froid, le lanceur reprend la dernière sélection enregistrée. Si elle n’a plus de worktree, le lanceur demande de choisir parmi les worktrees disponibles. Échap ferme la fenêtre. Si Plasma demande une confirmation, accepter l’attribution du raccourci. Repli : `workflow-ultimate --action agents.quick-launch`.
 - État de chaque agent : `démarrage`, `travaille`, `attend une réponse`, `terminé`, `erreur`. Il vient des hooks des CLI (Claude Code : `Notification`/`Stop` ; Codex : `notify`), qui écrivent sur un socket local de l'appli. Lire la sortie du terminal sert seulement de repli.
 - Reprendre une session existante (`claude --resume`, `codex resume`).
-- Vue d'ensemble : tous les agents de tous les projets sur un seul écran, triés par « attend une réponse » d'abord.
+- Vue d’ensemble : les agents aux volets ouverts apparaissent dans des cartes avec leur portrait, leur état et leur durée depuis le lancement, les cinq dernières lignes du terminal et un accès à celui-ci. Les agents en attente apparaissent en premier. Échap ferme la vue et rend le focus au contrôle précédent.
 
 ### review
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.

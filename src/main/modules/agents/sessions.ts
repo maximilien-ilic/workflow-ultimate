@@ -185,6 +185,14 @@ export function registerAgentHandlers(
     ),
   )
 
+  handle('agents:resumable', () =>
+    (db.prepare(`
+      SELECT * FROM agent_sessions
+      WHERE agent = 'claude-code' OR external_id IS NOT NULL
+      ORDER BY updated_at DESC LIMIT 200
+    `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
+  )
+
   return {
     start,
     isOpen: (id) => live.has(id),
