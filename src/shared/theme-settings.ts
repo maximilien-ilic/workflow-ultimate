@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { backgrounds, effects } from './appearance-settings'
+import { effectThemeIds, effectThemes } from './effect-themes'
 
 export const themeIds = {
   day: 'lac-rouge-jour',
@@ -6,6 +8,7 @@ export const themeIds = {
   city: 'ville-de-nuit',
   salt: 'sel',
   dusk: 'crepuscule',
+  ...effectThemeIds,
 } as const
 
 export const colorTokens = [
@@ -16,10 +19,22 @@ export const colorTokens = [
 
 export type ColorToken = (typeof colorTokens)[number]
 
+export const skins = ['soft', 'neon', 'crt', 'tube', 'glass', 'blueprint', 'hud'] as const
+export const radii = [0, 2, 6, 8, 12, 14, 16, 20, 22, 26] as const
+
+// Une valeur inconnue est ignorée : le thème reste utilisable et ne peut pas injecter de CSS.
+const lookFields = {
+  background: z.enum(backgrounds).optional().catch(undefined),
+  effect: z.enum(effects).optional().catch(undefined),
+  radius: z.literal(radii).optional().catch(undefined),
+  skin: z.enum(skins).optional().catch(undefined),
+}
+
 export const themeSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   scheme: z.enum(['light', 'dark']),
   colors: z.record(z.enum(colorTokens), z.string().regex(/^#[\da-f]{6}$/i)),
+  ...lookFields,
 })
 
 export type ThemeDocument = z.infer<typeof themeSchema>
@@ -89,7 +104,7 @@ const dusk: AppTheme = {
   },
 }
 
-export const builtInThemes = [day, night, city, salt, dusk] as const
+export const builtInThemes = [day, night, city, salt, dusk, ...effectThemes] as const
 export const defaultThemeId = day.id
 
 export const WCAG_AA_NORMAL_TEXT_CONTRAST = 4.5

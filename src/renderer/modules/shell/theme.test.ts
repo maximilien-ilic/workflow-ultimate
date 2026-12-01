@@ -3,11 +3,27 @@ import { themeSettingsSchema } from '../../../shared/theme-settings'
 import { builtInThemes, hasLowContrast, parseTheme } from './theme'
 
 describe('thèmes Lac Rouge', () => {
-  it('fournit cinq thèmes dont le texte respecte le seuil AA', () => {
+  it('fournit des thèmes dont le texte respecte le seuil AA', () => {
     expect(builtInThemes.map(({ name }) => name)).toEqual([
       'Lac Rouge, jour', 'Lac Rouge, nuit', 'Ville de nuit', 'Sel', 'Crépuscule',
+      'Sakura', 'Aurore', 'Synthwave', 'Phosphore', 'Abysses', 'Braises', 'Pluie néon', 'Automne',
+      'Néon', 'Verre', 'Plan d’architecte', 'HUD',
     ])
     for (const { colors } of builtInThemes) expect(hasLowContrast(colors)).toBe(false)
+  })
+
+  it('accepte fond, effet, arrondi et habillage choisis dans les listes fermées', () => {
+    const { name, scheme, colors } = builtInThemes[0]
+    const custom = { name, scheme, colors, background: 'horizon', effect: 'rain', radius: 6, skin: 'neon' }
+    expect(parseTheme(JSON.stringify(custom))).toEqual(custom)
+  })
+
+  it('ignore les champs facultatifs inconnus sans refuser le thème', () => {
+    const { name, scheme, colors } = builtInThemes[0]
+    const custom = {
+      name, scheme, colors, background: 'url(/image)', effect: '*{display:none}', radius: 9999, skin: 'neon"] *',
+    }
+    expect(JSON.parse(JSON.stringify(parseTheme(JSON.stringify(custom))))).toEqual({ name, scheme, colors })
   })
 
   it('accepte un thème peu contrasté et le signale', () => {

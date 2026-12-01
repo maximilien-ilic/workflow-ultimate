@@ -27,8 +27,12 @@ function selectTheme(id: string) {
   setThemeSettings({ ...getThemeSettings(), active: id })
 }
 
-function exportTheme({ name, scheme, colors }: ThemeDocument) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ name, scheme, colors }, null, 2)], {
+function themeDocument({ name, scheme, background, effect, radius, skin, colors }: ThemeDocument): ThemeDocument {
+  return { name, scheme, background, effect, radius, skin, colors }
+}
+
+function exportTheme(theme: ThemeDocument) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(themeDocument(theme), null, 2)], {
     type: 'application/json',
   }))
   const link = document.createElement('a')
@@ -159,8 +163,7 @@ function ThemeEditor({ appearanceControls }: { appearanceControls: ReactNode }) 
         <div className="theme-actions">
           <Button disabled={full} onClick={() => {
             clearFeedback()
-            const { name, scheme, colors } = theme
-            addTheme({ name: (name + ' (copie)').slice(0, 80), scheme, colors })
+            addTheme({ ...themeDocument(theme), name: (theme.name + ' (copie)').slice(0, 80) })
           }}>Dupliquer</Button>
           <Button onClick={() => exportTheme(theme)}>Exporter en JSON</Button>
           {custom && <Button onClick={removeTheme}>Supprimer</Button>}

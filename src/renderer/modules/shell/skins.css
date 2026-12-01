@@ -1,0 +1,93 @@
+/* Habillages : la forme change, pas la structure. Pas de clip-path ni de transform sur une
+   tuile, car ils couperaient le focus, les menus et les ombres de son contenu. */
+
+/* Les lueurs dépassent des tuiles sans rendre la zone centrale défilable. */
+:root:is([data-skin='soft'], [data-skin='neon'], [data-skin='tube'], [data-skin='glass']) .shell-center {
+  overflow: clip;
+  overflow-clip-margin: 24px;
+}
+
+:root[data-skin='soft'] :is(.shell-tile, .terminal-pane) {
+  box-shadow: 0 10px 34px color-mix(in srgb, var(--lake) 18%, transparent);
+}
+
+:root[data-skin='neon'] :is(.shell-tile, .terminal-pane) {
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--accent) 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent);
+}
+
+:root[data-skin='crt'] .shell { text-shadow: 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent); }
+:root[data-skin='crt'] :is(.terminal-host, .review-editor, .monaco-editor) { text-shadow: none; }
+/* Les lignes restent derrière les tuiles pour ne pas assombrir le texte. */
+:root[data-skin='crt'] .shell-grain {
+  background: repeating-linear-gradient(rgb(0 0 0 / 30%) 0 1px, transparent 1px 3px);
+}
+
+:root[data-skin='tube'] :is(.shell-tile, .terminal-pane) {
+  --tube: var(--accent);
+  border: 2px solid color-mix(in srgb, var(--tube) 70%, var(--fg));
+  box-shadow:
+    0 0 6px var(--tube),
+    0 0 24px color-mix(in srgb, var(--tube) 45%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--tube) 20%, transparent);
+}
+:root[data-skin='tube'] :is(.shell-dock, .terminal-pane) { --tube: var(--blue); }
+:root[data-skin='tube'] .terminal-pane[data-active='true'] { border: 0; }
+:root[data-skin='tube'] .shell :is(.shell-spaces button, h1, h2, h3) { text-shadow: 0 0 8px var(--accent); }
+:root[data-skin='tube'] .shell-spaces button[aria-current='page'] {
+  background: none;
+  color: var(--fg);
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 14px var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* shortcut: l’allumage ne clignote qu’à l’arrivée du thème ; en boucle, il relancerait le rendu sans fin. */
+  :root[data-skin='tube'] .shell-bar { animation: tube-start 1.4s ease-out; }
+}
+@keyframes tube-start {
+  0%, 40%, 70%, 100% { opacity: 1; }
+  20%, 55% { opacity: 0.82; }
+}
+
+/* Les voiles reprennent la couleur du panneau : ils ne peuvent que renforcer le contraste du texte. */
+:root[data-skin='glass'] .shell-tile {
+  border-color: color-mix(in srgb, var(--panel) 65%, transparent);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--panel) 50%, transparent), transparent 45%,
+      color-mix(in srgb, var(--panel) 30%, transparent)),
+    var(--panel-surface);
+}
+:root[data-skin='glass'] :is(.shell-tile, .terminal-pane) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    inset 0 -14px 30px rgb(255 255 255 / 12%),
+    0 18px 46px rgb(30 60 110 / 20%);
+}
+
+:root[data-skin='blueprint'] :is(.shell-tile, .terminal-pane) {
+  --mark: linear-gradient(var(--blue) 0 0) no-repeat;
+  border-color: var(--blue);
+}
+:root[data-skin='blueprint'] .shell-tile {
+  background:
+    var(--mark) 0 0 / 18px 3px, var(--mark) 0 0 / 3px 18px,
+    var(--mark) 100% 0 / 18px 3px, var(--mark) 100% 0 / 3px 18px,
+    var(--mark) 0 100% / 18px 3px, var(--mark) 0 100% / 3px 18px,
+    var(--mark) 100% 100% / 18px 3px, var(--mark) 100% 100% / 3px 18px,
+    var(--panel-surface);
+}
+:root[data-skin='blueprint'] :is(.sidebar-agents, .shell-panel-left) h2::after { content: ' ────' / ''; opacity: 0.5; }
+
+:root[data-skin='hud'] :is(.shell-tile, .terminal-pane) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 16px 0;
+  corner-shape: bevel;
+  box-shadow: inset 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+:root[data-skin='hud'] .terminal-pane::before { corner-shape: inherit; }
+:root[data-skin='hud'] .shell :is(.shell-spaces button, .sidebar-agents h2, .shell-panel-left h2) {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
