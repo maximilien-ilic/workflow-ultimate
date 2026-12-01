@@ -3,6 +3,7 @@ import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardE
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
+import { LaunchSizeSelect, resolveLaunchChoice, type LaunchSize } from '../prompts/launch-size'
 import { terminalStore } from '../terminals/terminal-store'
 import { ProjectActionsMenu } from './ProjectActionsMenu'
 import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
@@ -42,6 +43,7 @@ export function ProjectSidebar({ workspace, picker }: {
   const [focusKey, setFocusKey] = useState<string>()
   const [messages, setMessages] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
+  const [launchSize, setLaunchSize] = useState<LaunchSize>('')
   const [busy, setBusy] = useState(false)
   const [removal, setRemoval] = useState<{ target: WorktreeSelection; files: number }>()
   const confirmation = useRef<HTMLDialogElement>(null)
@@ -211,7 +213,7 @@ export function ProjectSidebar({ workspace, picker }: {
     if (!selected || !label) return
     const cwd = selected.worktree.path
     void run(async () => {
-      await startAgentTab(cwd, label, agent)
+      await startAgentTab(cwd, label, agent, await resolveLaunchChoice(agent, launchSize))
       await refresh()
     })
   }
@@ -311,6 +313,7 @@ export function ProjectSidebar({ workspace, picker }: {
             onClick={() => launch('codex')}>
             <Boxes size={16} aria-hidden="true" />
           </button>
+          <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
           {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>

@@ -108,6 +108,37 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
   }
 })
 
+test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec la session', async () => {
+  const { app, page, projectId } = await launchTaskProject()
+  try {
+    const [task] = await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', {
+        projectId: id, title: 'Refonte de l’architecture', body: 'Sans perte de données',
+      }),
+      projectId,
+    )
+    if (!task) throw new Error('Tâche de test introuvable')
+    const board = await openBoard(page)
+    const card = board.getByRole('listitem').filter({ hasText: task.title })
+    await card.getByRole('button', { name: 'Envoyer à un agent' }).click()
+    await card.getByRole('combobox', { name: 'Agent' }).selectOption('codex')
+    await expect(card.getByText('Tâche grande', { exact: true })).toBeVisible()
+    await expect(card.getByText('Pourquoi : conception, risque élevé.', { exact: true })).toBeVisible()
+    await card.getByRole('combobox', { name: 'Effort' }).selectOption('max')
+    await card.getByRole('button', { name: 'Mémoriser pour grande' }).click()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { codex: { large: { effort: 'max' } } },
+    })
+    await card.getByRole('button', { name: 'Envoyer', exact: true }).click()
+    await expect(board.getByRole('region', { name: 'En cours' }).getByText(task.title)).toBeVisible()
+    using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })
+    expect(db.prepare('SELECT model, effort, size, retries FROM agent_sessions').get())
+      .toEqual({ model: null, effort: 'max', size: 'large', retries: 0 })
+  } finally {
+    await app.close()
+  }
+})
+
 test('la carte affiche la PR et la CI déjà lues par la vérification de la tâche', async () => {
   const bin = join(dir, 'bin')
   const log = join(dir, 'gh.log')

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { maxAgentPromptLength, maxWorktreeBranchLength, type AgentSession } from '../../../shared/ipc'
+import type { LaunchChoice } from '../../../shared/model-routing'
+import { ModelChoicePanel } from '../prompts/ModelChoicePanel'
 import { useWorkspace, worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import { requestAgentStart } from './agent-store'
 import './quick-launch.css'
@@ -9,6 +11,8 @@ export function QuickLaunch() {
   const { selected, targets } = useWorkspace({ followSelection: true })
   const [agent, setAgent] = useState<AgentSession['agent']>('claude-code')
   const [destination, setDestination] = useState('active')
+  const [text, setText] = useState('')
+  const [choice, setChoice] = useState<LaunchChoice>()
   const explicitTarget = selected ? undefined : targets.find(({ worktree }) => worktree.path === destination)
   const target = selected ?? explicitTarget
   const newWorktree = !!selected && destination === 'new'
@@ -57,7 +61,7 @@ export function QuickLaunch() {
     setError('')
     try {
       const cwd = await targetWorktree(target, branch)
-      await requestAgentStart(crypto.randomUUID(), cwd, agent, text)
+      await requestAgentStart(crypto.randomUUID(), cwd, agent, text, choice)
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -77,7 +81,8 @@ export function QuickLaunch() {
     >
       <label>
         Prompt
-        <input name="prompt" ref={prompt} required maxLength={maxAgentPromptLength} />
+        <input name="prompt" ref={prompt} required maxLength={maxAgentPromptLength} value={text}
+          onChange={(event) => setText(event.target.value)} />
       </label>
       <div className="quick-launch-options">
         <label>
@@ -112,6 +117,7 @@ export function QuickLaunch() {
           </select>
         </label>
       </div>
+      <ModelChoicePanel agent={agent} text={text} onAgentChange={setAgent} onChange={setChoice} />
       {newWorktree && (
         <label>
           Nom de la branche

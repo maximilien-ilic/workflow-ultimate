@@ -1,0 +1,49 @@
+.model-choice {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.model-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.model-choice-row label {
+  display: grid;
+  gap: 2px;
+}
+
+.model-choice-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.model-choice-bars {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.model-choice-bars i {
+  inline-size: 18px;
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.model-choice-bars i[data-on] {
+  background: var(--accent);
+}
+
+.model-choice-note {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

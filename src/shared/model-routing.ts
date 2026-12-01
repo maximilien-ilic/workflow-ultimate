@@ -46,6 +46,13 @@ export function defaultRoute(agent: RoutedAgent, size: TaskSize, codex: readonly
   return { model: codexModelFor(codex, family), effort }
 }
 
+// Ce que le lancement envoie au main : le modèle est omis quand le CLI doit choisir le sien.
+export type LaunchChoice = { model?: string; effort: Effort; size: TaskSize }
+
+export function toLaunchChoice(route: ModelChoice, size: TaskSize): LaunchChoice {
+  return { ...(route.model && { model: route.model }), effort: route.effort, size }
+}
+
 export function routeFor(
   agent: RoutedAgent,
   size: TaskSize,

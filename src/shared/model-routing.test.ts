@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creditSuggestion, defaultRoute, routeFor, type CodexModel } from './model-routing'
+import { creditSuggestion, defaultRoute, routeFor, toLaunchChoice, type CodexModel } from './model-routing'
 
 const listed = (...names: string[]): CodexModel[] =>
   names.map((model, index) => ({ model, isDefault: index === 0 }))
@@ -69,5 +69,14 @@ describe('creditSuggestion', () => {
   it('ne propose rien pour une petite tâche ou des crédits connus suffisants', () => {
     expect(creditSuggestion('claude-code', 'small', { 'claude-code': 'low' })).toBeNull()
     expect(creditSuggestion('claude-code', 'large', {})).toBeNull()
+  })
+})
+
+describe('toLaunchChoice', () => {
+  it('omet le modèle quand le CLI choisit le sien', () => {
+    expect(toLaunchChoice({ model: null, effort: 'high' }, 'large')).toEqual({ effort: 'high', size: 'large' })
+    expect(toLaunchChoice({ model: 'opus', effort: 'high' }, 'large')).toEqual({
+      model: 'opus', effort: 'high', size: 'large',
+    })
   })
 })

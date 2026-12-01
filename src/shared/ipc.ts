@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { efforts, type CodexModel } from './model-routing'
+import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
@@ -45,8 +46,6 @@ export type TerminalHistory = z.infer<typeof terminalHistorySchema>
 export const taskStatuses = ['todo', 'doing', 'review', 'done'] as const
 // Partagée avec l'import des issues GitHub : une tâche importée doit rester éditable.
 const agentKind = z.enum(['claude-code', 'codex'])
-// Le nom du modèle devient un argument du CLI : il ne peut jamais ressembler à une option.
-const modelName = z.string().regex(/^[A-Za-z0-9][\w.:-]{0,79}$/)
 const launchChoice = {
   model: modelName.optional(),
   effort: z.enum(efforts).optional(),
@@ -123,6 +122,8 @@ export const ipcRequestSchemas = {
     .strict(),
   'agents:list': z.object({}).strict(),
   'prompts:models': z.object({}).strict(),
+  'prompts:routing': z.object({}).strict(),
+  'prompts:saveRouting': modelRoutingSchema,
   'agents:resumable': z.object({}).strict(),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -320,6 +321,8 @@ interface IpcResponses {
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
   'prompts:models': CodexModel[]
+  'prompts:routing': ModelRouting
+  'prompts:saveRouting': ModelRouting
   'agents:resumable': AgentSession[]
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
