@@ -57,8 +57,26 @@ test('opens the palette, runs commands and restores custom shortcuts', async ({ 
   const second = await launch()
   try {
     const page = await second.firstWindow()
+    // La première frappe peut arriver dès que le dock passe à l’état actif.
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        const button = document.querySelector('button[aria-label="Barre latérale"]:not(:disabled)')
+        if (!button) return
+        observer.disconnect()
+        button.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'j', code: 'KeyJ', ctrlKey: true, bubbles: true, cancelable: true,
+        }))
+      })
+      observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+    })
+    await page.reload()
     const left = page.getByRole('complementary', { name: 'Barre latérale' })
-    await expect(page.getByRole('button', { name: 'Barre latérale' })).toBeEnabled()
+    const toggle = page.getByRole('button', { name: 'Barre latérale' })
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(left).toBeHidden()
+    await page.keyboard.press('Control+j')
+    await expect(left).toBeVisible()
     await page.keyboard.press('Control+Shift+b')
     await expect(left).toBeVisible()
     await page.keyboard.press('Control+j')
