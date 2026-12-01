@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { taskStatuses, type IpcResponse, type Task, type TaskQueue, type TaskStatus } from '../../../shared/ipc'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent } from 'react'
+import { taskStatuses, type AgentState, type IpcResponse, type Task, type TaskCardDetails, type TaskQueue, type TaskQueueItem, type TaskStatus } from '../../../shared/ipc'
+import { agentStore } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
+import { TaskCardMetadata } from './TaskCardMetadata'
 import { TaskDispatchForm, type SendTask } from './TaskDispatchForm'
 import { TaskQueuePanel } from './TaskQueuePanel'
 import './task-board.css'
@@ -59,9 +61,20 @@ function TaskForm({ task, onSave, onClose }: { task?: Task; onSave: SaveDraft; o
   )
 }
 
-type CardProps = { task: Task; onMove: (direction: Direction, button: HTMLButtonElement) => void; onSave: SaveDraft; onSend: SendTask; queued: boolean }
+type CardProps = {
+  task: Task
+  onMove: (direction: Direction, button: HTMLButtonElement) => void
+  onSave: SaveDraft
+  onSend: SendTask
+  queued?: TaskQueueItem
+  detail?: TaskCardDetails
+  currentState?: AgentState
+  dragging: boolean
+  onDragStart: (event: DragEvent<HTMLLIElement>) => void
+  onDragEnd: () => void
+}
 
-function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
+function TaskCard({ task, onMove, onSave, onSend, queued, detail, currentState, dragging, onDragStart, onDragEnd }: CardProps) {
   const [editing, setEditing] = useState(false)
   const [editorCloseFocus, setEditorCloseFocus] = useState<boolean | null>(null)
   const closeEditor = (restoreFocus: boolean) => {
@@ -81,10 +94,10 @@ function TaskCard({ task, onMove, onSave, onSend, queued }: CardProps) {
     )
   }
   return (
-    <li>
-      {task.issueNumber && <span>#{task.issueNumber} </span>}
+    <li draggable={!queued} data-dragging={dragging || undefined} onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <strong>{task.title}</strong>
       {task.body && <p>{task.body}</p>}
+      <TaskCardMetadata detail={detail} queued={queued} currentState={currentState} issue={task.issueNumber} />
       <div className="task-card-actions">
         {moveButton(-1)}
         <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
@@ -107,7 +120,11 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
 }) {
   const board = useRef<HTMLElement>(null)
   const focused = useRef<TaskFocus>(null)
+  useSyncExternalStore(agentStore.subscribe, agentStore.version)
   const [tasks, setTasks] = useState<Task[]>([])
+  const [details, setDetails] = useState<Record<number, TaskCardDetails>>({})
+  const [dragging, setDragging] = useState<Task | null>(null)
+  const [dropColumn, setDropColumn] = useState<TaskStatus | null>(null)
   const [queue, setQueue] = useState<TaskQueue | null>(null)
   const [error, setError] = useState('')
   const [dispatchFailures, setDispatchFailures] = useState<IpcResponse<'tasks:dispatchFailures'>>([])
@@ -144,6 +161,24 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
     void window.wu.invoke('tasks:dispatchFailures', { projectId })
       .then(setDispatchFailures, (reason: unknown) => setError(String(reason)))
   }, [])
+
+  useEffect(() => {
+    if (!active || !projectId) return
+    let revision = 0
+    const refreshDetails = () => {
+      const current = ++revision
+      void window.wu.invoke('tasks:cardDetails', { projectId }).then((result) => {
+        if (current === revision) setDetails(result)
+      }).catch(() => {
+        // Une lecture temporairement indisponible ne bloque pas les actions du tableau.
+      })
+    }
+    refreshDetails()
+    const unsubscribe = window.wu.onTasksChanged((change) => {
+      if (change.projectId === projectId) refreshDetails()
+    })
+    return () => { revision++; unsubscribe() }
+  }, [active, projectId])
 
   useEffect(() => window.wu.onTasksChanged((change) => {
     setQueue(change.queue)
@@ -216,15 +251,35 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
     target?.focus()
   }, [active, tasks])
 
-  const move = (task: Task, direction: Direction, from: HTMLButtonElement) => {
-    const status = neighbour(task.status, direction)
-    if (!projectId || !status) return
-    const focus = document.activeElement === from ? { id: task.id, status, direction, from } : null
+  function moveTo(task: Task, status: TaskStatus, focus: MoveFocus | null = null) {
+    if (!projectId || task.status === status) return
     moveFocus.current = focus
     void apply(window.wu.invoke('tasks:move', { projectId, id: task.id, status })).then((saved) => {
       if (!saved && moveFocus.current === focus) moveFocus.current = null
     })
   }
+
+  function move(task: Task, direction: Direction, from: HTMLButtonElement) {
+    const status = neighbour(task.status, direction)
+    if (!status) return
+    const focus = document.activeElement === from ? { id: task.id, status, direction, from } : null
+    moveTo(task, status, focus)
+  }
+
+  function clearDrag() {
+    setDragging(null)
+    setDropColumn(null)
+  }
+
+  function drop(event: DragEvent, status: TaskStatus) {
+    if (!dragging) return
+    event.preventDefault()
+    const task = tasks.find(({ id }) => id === dragging.id)
+    if (task) moveTo(task, status)
+    clearDrag()
+  }
+
+  const liveStates = new Map(active ? agentStore.openPanes().map(([, info]) => [info.sessionId, info.state]) : [])
 
   return (
     <section ref={board} className="task-workspace shell-tile" aria-label="Tableau de tâches" hidden={!active}>
@@ -251,19 +306,45 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
         {taskStatuses.map((status) => {
           const cards = tasks.filter((task) => task.status === status)
           return (
-            <section key={status} aria-label={columnTitles[status]}>
+            <section key={status} aria-label={columnTitles[status]}
+              data-drop-target={dragging && dropColumn === status ? true : undefined}
+              onDragOver={(event) => {
+                if (!dragging || dragging.status === status) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropColumn(status)
+              }}
+              onDragLeave={(event) => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+                setDropColumn((current) => current === status ? null : current)
+              }}
+              onDrop={(event) => drop(event, status)}>
               <h3>{columnTitles[status]}</h3>
               {projectId && cards.length > 0 ? (
                 <ul>
                   {cards.map((task) => (
                     <TaskCard key={task.id} task={task}
-                      queued={queue?.pending.some(({ id }) => id === task.id) ?? false}
+                      queued={queue?.pending.find(({ id }) => id === task.id)}
+                      detail={details[task.id]}
+                      currentState={liveStates.get(details[task.id]?.agent?.id ?? '')}
+                      dragging={dragging?.id === task.id}
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('application/x-wu-task', String(task.id))
+                        setDragging(task)
+                      }}
+                      onDragEnd={clearDrag}
                       onMove={(direction, button) => move(task, direction, button)}
                       onSend={(agent) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent }))}
                       onSave={(draft) => apply(window.wu.invoke('tasks:update', { projectId, id: task.id, ...draft }))} />
                   ))}
                 </ul>
-              ) : <p className="task-column-empty">Aucune tâche.</p>}
+              ) : (
+                <div className="task-column-empty">
+                  <p>Aucune tâche.</p>
+                  {projectId && <p>Déposez une carte ici.</p>}
+                </div>
+              )}
             </section>
           )
         })}

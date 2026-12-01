@@ -63,7 +63,7 @@
 }
 
 .shell-spaces { flex-wrap: wrap; }
-.shell-logo { flex: none; display: block; }
+.shell-spaces .shell-logo { flex: none; display: grid; place-items: center; padding: 0; }
 
 .shell-spaces button,
 .shell-dock > button {

@@ -268,7 +268,10 @@ export function ShellLayout({
       {page !== 'city' && <Snow mode={snow} />}
       <header className="shell-tile shell-bar">
         <nav aria-label="Espaces de travail" className="shell-spaces">
-          <img className="shell-logo" src={logo} alt="Workflow Ultimate" width={30} height={30} />
+          <button className="shell-logo" type="button" aria-label="Ouvrir l’accueil"
+            onClick={() => runCommand('shell.home')}>
+            <img src={logo} alt="" width={30} height={30} />
+          </button>
           {pages.map(({ id, label, command }, index) => (
             <button key={id} type="button" ref={id === 'atelier' ? atelierButton : undefined}
               aria-current={id === page ? 'page' : undefined}

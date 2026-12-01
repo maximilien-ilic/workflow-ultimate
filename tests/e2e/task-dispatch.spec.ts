@@ -12,7 +12,7 @@ test.beforeEach(() => {
 })
 test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-async function launchTaskProject(setupRepo?: (repo: string) => void) {
+async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS.ProcessEnv = {}) {
   const repo = join(dir, 'projet')
   const config = join(dir, 'config', 'workflow-ultimate')
   const workspaces = join(dir, 'worktrees')
@@ -44,6 +44,7 @@ async function launchTaskProject(setupRepo?: (repo: string) => void) {
     WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
     WU_TEST_PROMPT: promptFile,
     FAKE_AGENT_SCENARIO: 'question',
+    ...env,
   }))
   const page = await app.firstWindow()
   const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -78,9 +79,12 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
     if (!task) throw new Error('Tâche de test introuvable')
     const board = await openBoard(page)
     await sendToCodex(board)
-    await expect(board.getByRole('region', { name: 'En cours' })).toContainText(task.title)
-    await board.getByRole('button', { name: 'Fermer' }).click()
     const branch = `feat/task-${task.id}-tester-l-envoi`
+    const card = board.getByRole('region', { name: 'En cours' }).getByRole('listitem').filter({ hasText: task.title })
+    await expect(card.getByText(branch, { exact: true })).toBeVisible()
+    await expect(card.getByText('Codex', { exact: true })).toBeVisible()
+    await expect(card.getByText('attend une réponse', { exact: true })).toBeVisible()
+    await board.getByRole('button', { name: 'Fermer' }).click()
     await expect(page.getByRole('tab', { name: `Codex · ${branch}` })).toBeVisible()
     await expect.poll(() => readFileSync(promptFile, 'utf8')).toContain('AGENTS.md')
     const prompt = readFileSync(promptFile, 'utf8')
@@ -99,6 +103,56 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
       agent_branch: branch,
       cwd: join(workspaces, 'projet', branch.replace('/', '-')),
     })
+  } finally {
+    await app.close()
+  }
+})
+
+test('la carte affiche la PR et la CI déjà lues par la vérification de la tâche', async () => {
+  const bin = join(dir, 'bin')
+  const log = join(dir, 'gh.log')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+printf '%s\n' "$*" >> "$GH_TEST_LOG"
+case "$1 $2" in
+  'repo view') echo '{"url":"https://github.com/example/projet"}' ;;
+  'pr list')
+    case "$*" in
+      *--state=all*statusCheckRollup*)
+        echo '[{"number":24,"title":"PR de test","url":"https://github.com/example/projet/pull/24","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}]'
+        ;;
+      *) echo '[]' ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 })
+  const { app, page, projectId } = await launchTaskProject(
+    (repo) => execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/example/projet.git']),
+    { PATH: `${bin}:${process.env.PATH}`, GH_TEST_LOG: log },
+  )
+  try {
+    await page.evaluate((projectId) => window.wu.invoke('tasks:create', {
+      projectId, title: 'Vérifier la PR', body: '',
+    }), projectId)
+    const board = await openBoard(page)
+    await sendToCodex(board)
+    await expect.poll(async () => {
+      const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+      return session?.state
+    }).toBe('waiting')
+    await page.evaluate(async () => {
+      const [session] = await window.wu.invoke('agents:list', {})
+      await window.wu.invoke('terminal:write', { id: session!.terminalId!, data: 'oui\r' })
+    })
+    const review = board.getByRole('region', { name: 'En revue' })
+    await expect(review.getByText('PR #24', { exact: true })).toBeVisible()
+    await expect(review.getByText('CI réussie', { exact: true })).toBeVisible()
+    await board.getByRole('button', { name: 'Fermer' }).click()
+    await openBoard(page)
+    await expect(review.getByText('CI réussie', { exact: true })).toBeVisible()
+    const transitionReads = readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('--state=all'))
+    expect(transitionReads).toHaveLength(1)
+    expect(readFileSync(log, 'utf8')).not.toContain('pr checks')
   } finally {
     await app.close()
   }

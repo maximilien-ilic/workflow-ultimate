@@ -57,6 +57,25 @@ beforeEach(() => {
   )
 })
 
+it('liste les sessions reprenables sans divulguer les identifiants des CLI', async () => {
+  spawn.mockResolvedValue(1)
+  const start = (agent: 'claude-code' | 'codex', terminalId = crypto.randomUUID()) =>
+    call('agents:start', { terminalId, cwd: dir, agent, ...size }) as Promise<{ id: string }>
+  const claudeTerminal = crypto.randomUUID()
+  const codexTerminal = crypto.randomUUID()
+  const claude = await start('claude-code', claudeTerminal)
+  const codex = await start('codex', codexTerminal)
+  await start('claude-code')
+  await expect(call('agents:resumable', {})).resolves.toEqual([])
+  terminalExited(claudeTerminal, 0)
+  terminalExited(codexTerminal, 0)
+  await expect(call('agents:resumable', {})).resolves.toMatchObject([{ id: claude.id, terminalId: null }])
+  db.prepare('UPDATE agent_sessions SET external_id = ? WHERE id = ?').run('private-thread', codex.id)
+  const result = await call('agents:resumable', {})
+  expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ id: codex.id })]))
+  expect(JSON.stringify(result)).not.toContain('private-thread')
+})
+
 it('publie la transition avec le terminal associé et ignore les états répétés', async () => {
   spawn.mockResolvedValue(1)
   const terminalId = crypto.randomUUID()
@@ -237,3 +256,110 @@ describe('envoi de commentaires à Codex', () => {
     await expect(agents.writeReview(id, dir, owner, 'Premier lot')).resolves.toBeUndefined()
   })
 })
+
+it.each(['needs-input', 'turn-finished', 'error', 'expiration'] as const)(
+  'oublie l’activité Claude après %s sans la persister ni annoncer un changement d’état',
+  async (ending) => {
+    vi.useFakeTimers()
+    try {
+      spawn.mockResolvedValue(1)
+      const terminalId = crypto.randomUUID()
+      const { id } = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size }) as { id: string }
+      const hook = { agent: 'claude-code' as const, sessionId: id }
+      const activity = () => agents.onSocketEvent({
+        ...hook, ts: Date.now(), event: { type: 'activity', activity: 'tests' },
+      })
+
+      event.sender.send.mockClear()
+      activity()
+      expect(event.sender.send).not.toHaveBeenCalled()
+      agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'prompt-submitted' } })
+      const durable = await call('agents:list', {})
+      activity()
+      expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', {
+        sessionId: id, terminalId, state: 'working', type: 'activity', activity: 'tests',
+      })
+      expect(await call('agents:list', {})).toEqual(durable)
+      expect(onStateChange).toHaveBeenCalledTimes(1)
+
+      if (ending === 'expiration') {
+        vi.advanceTimersByTime(599_000)
+        activity()
+        vi.advanceTimersByTime(599_999)
+        expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity: 'tests' }))
+        vi.advanceTimersByTime(1)
+        expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', {
+          sessionId: id, terminalId, state: 'working', type: 'activity', activity: null,
+        })
+      } else {
+        agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: ending } })
+        expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', {
+          sessionId: id, terminalId, state: { 'needs-input': 'waiting', 'turn-finished': 'done', error: 'error' }[ending],
+        })
+        event.sender.send.mockClear()
+        activity()
+        vi.advanceTimersByTime(600_000)
+        expect(event.sender.send).not.toHaveBeenCalled()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('ignore les activités asynchrones plus anciennes et efface le dernier outil quand un nouveau prompt arrive', async () => {
+  vi.useFakeTimers()
+  try {
+    spawn.mockResolvedValue(1)
+    const terminalId = crypto.randomUUID()
+    const { id } = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size }) as { id: string }
+    const hook = { agent: 'claude-code' as const, sessionId: id }
+    const prompt = () => agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'prompt-submitted' } })
+    prompt()
+    const old = Date.now()
+    vi.advanceTimersByTime(10)
+    agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'activity', activity: 'tests' } })
+    event.sender.send.mockClear()
+    agents.onSocketEvent({ ...hook, ts: old, event: { type: 'activity', activity: 'review' } })
+    expect(event.sender.send).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10)
+    prompt()
+    expect(event.sender.send).toHaveBeenCalledExactlyOnceWith('agent:event', {
+      sessionId: id, terminalId, state: 'working', type: 'activity', activity: null,
+    })
+    event.sender.send.mockClear()
+    agents.onSocketEvent({ ...hook, ts: old + 15, event: { type: 'activity', activity: 'review' } })
+    expect(event.sender.send).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+
+it.each(['code', 'review', 'other'] as const)(
+  'expire %s après une minute et ne réactive pas un ancien test',
+  async (activity) => {
+    vi.useFakeTimers()
+    try {
+      spawn.mockResolvedValue(1)
+      const terminalId = crypto.randomUUID()
+      const { id } = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size }) as { id: string }
+      const hook = { agent: 'claude-code' as const, sessionId: id }
+      agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'prompt-submitted' } })
+      const oldTest = { ...hook, ts: Date.now(), event: { type: 'activity', activity: 'tests' } as const }
+      agents.onSocketEvent(oldTest)
+      vi.advanceTimersByTime(100)
+      agents.onSocketEvent({ ...hook, ts: Date.now(), event: { type: 'activity', activity } })
+      vi.advanceTimersByTime(59_999)
+      expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity }))
+      vi.advanceTimersByTime(1)
+      expect(event.sender.send).toHaveBeenLastCalledWith('agent:event', expect.objectContaining({ activity: null }))
+      event.sender.send.mockClear()
+      agents.onSocketEvent(oldTest)
+      vi.advanceTimersByTime(540_000)
+      expect(event.sender.send).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)

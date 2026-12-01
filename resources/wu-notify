@@ -5,6 +5,18 @@ const [agent, type, argument] = process.argv.slice(2)
 const sessionId = process.env.WU_SESSION_ID
 const path = process.env.WU_AGENT_SOCKET
 const hookEvents = ['prompt-submitted', 'needs-input', 'turn-finished', 'error']
+const timestamp = Date.now()
+const maxToolPayloadBytes = 1024 * 1024
+const editingTools = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
+const readingTools = new Set(['Read', 'Grep', 'Glob'])
+const testCommands = [
+  'npm test', 'npm run test', 'npm run test:unit', 'npm run test:e2e',
+  'pnpm test', 'pnpm run test', 'pnpm run test:unit', 'pnpm run test:e2e',
+  'yarn test', 'yarn test:unit', 'yarn test:e2e', 'bun test',
+  'vitest', 'vitest run', 'npx vitest run', 'npx playwright test',
+  'pytest', 'python -m pytest', 'python3 -m pytest', 'node --test',
+  'go test', 'go test ./...', 'cargo test', 'cargo test --workspace',
+]
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function codexThreadId(payload) {
@@ -17,7 +29,33 @@ function codexThreadId(payload) {
   }
 }
 
-function notify() {
+function isTestCommand(command) {
+  // Limite volontaire aux mots simples : aucune expansion ni syntaxe shell.
+  if (typeof command !== 'string' || /[^a-zA-Z0-9_./@:=%+, \t-]/.test(command)) return false
+  const normalized = command.trim().replace(/[ \t]+/g, ' ')
+  return testCommands.some((prefix) => normalized === prefix || normalized.startsWith(prefix + ' '))
+}
+
+async function toolActivity() {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length
+    if (bytes <= maxToolPayloadBytes) chunks.push(chunk)
+  }
+  if (bytes > maxToolPayloadBytes) return 'other'
+
+  const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (payload?.hook_event_name !== 'PreToolUse' || typeof payload.tool_name !== 'string') return
+  if (editingTools.has(payload.tool_name)) return 'code'
+  if (readingTools.has(payload.tool_name)) return 'review'
+  if (payload.tool_name === 'Bash' && isTestCommand(payload.tool_input?.command)) {
+    return 'tests'
+  }
+  return 'other'
+}
+
+async function notify() {
   if (!sessionId || sessionId.length > 64 || !path?.startsWith('/') || Buffer.byteLength(path) > 107) return
   if (agent !== 'claude-code' && agent !== 'codex') return
 
@@ -26,6 +64,11 @@ function notify() {
     const code = argument === 'null' ? null : Number(argument)
     if (code !== null && (!argument || !Number.isSafeInteger(code))) return
     event.code = code
+  } else if (type === 'activity') {
+    if (agent !== 'claude-code') return
+    const activity = await toolActivity()
+    if (!activity) return
+    event.activity = activity
   } else if (!hookEvents.includes(type)) {
     return
   }
@@ -36,8 +79,9 @@ function notify() {
   client.once('error', () => client.destroy())
   client.once('close', () => clearTimeout(timeout))
   client.once('connect', () => {
-    client.end(JSON.stringify({ sessionId, agent, event, ts: Date.now(), externalId }) + '\n', () => client.destroy())
+    client.end(JSON.stringify({ sessionId, agent, event, ts: timestamp, externalId }) + '\n', () => client.destroy())
   })
 }
 
-notify()
+// Le hook est purement informatif. Un payload invalide ou une lecture interrompue reste silencieux.
+notify().catch(() => {})

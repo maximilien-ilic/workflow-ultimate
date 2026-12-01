@@ -51,6 +51,10 @@
   white-space: nowrap;
 }
 
+.terminal-area [role='tab']:has(.agent-portrait) .terminal-tab-title {
+  max-inline-size: 24ch;
+}
+
 .terminal-tab-state {
   flex: none;
   color: var(--muted);
@@ -90,4 +94,3 @@
   scrollbar-color: var(--muted) transparent;
 }
 .terminal-search { align-self: end; margin-block-end: 4px; }
-.agent-overview pre { margin: 2px 0 10px; font-size: 11px; max-height: 6em; overflow: hidden; }

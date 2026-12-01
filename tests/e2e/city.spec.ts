@@ -99,3 +99,50 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
     await app.close()
   }
 })
+
+test('la fiche et la liste suivent l’activité Claude jusqu’à la fin du tour', async () => {
+  using sandbox = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-activity-'))
+  const repo = join(sandbox.path, 'projet')
+  execFileSync('git', ['init', '-qb', 'main', repo])
+  execFileSync('git', [
+    '-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.test',
+    'commit', '--allow-empty', '-qm', 'Base',
+  ])
+  const fakeClaude = join(sandbox.path, 'claude')
+  writeFileSync(fakeClaude, `#!/usr/bin/env node
+const { execSync } = require('node:child_process')
+const { createInterface } = require('node:readline')
+const { hooks } = JSON.parse(process.argv[process.argv.indexOf('--settings') + 1])
+function run(event, payload) {
+  execSync(hooks[event][0].hooks[0].command, { input: JSON.stringify(payload) })
+}
+run('UserPromptSubmit', {})
+run('PreToolUse', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' } })
+createInterface({ input: process.stdin }).once('line', () => run('Stop', {}))
+`, { mode: 0o700 })
+
+  const app = await _electron.launch(electronOptions(sandbox.path, { WU_CLAUDE_BIN: fakeClaude }))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+    await page.getByRole('button', { name: 'Ville', exact: true }).click()
+
+    const city = page.getByRole('region', { name: 'Ville', exact: true })
+    const list = city.getByRole('region', { name: 'Liste des agents' })
+    const sheet = city.getByRole('region', { name: 'Fiche de l’agent' })
+    const activity = (region: typeof list) => region.getByRole('definition').filter({ hasText: /^Tests$/ })
+    await expect(activity(list)).toBeVisible()
+    await expect(activity(sheet)).toBeVisible()
+
+    const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+    await page.evaluate((id) => window.wu.invoke('terminal:write', { id, data: '\n' }), session!.terminalId!)
+    await expect(sheet.getByRole('definition').filter({ hasText: /terminé$/ })).toBeVisible()
+    await expect(activity(list)).toHaveCount(0)
+    await expect(activity(sheet)).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})

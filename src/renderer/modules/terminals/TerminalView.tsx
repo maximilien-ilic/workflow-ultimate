@@ -225,10 +225,16 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
       })
     }
     const resized = term.onResize(() => syncSize())
+    let wasVisible = Boolean(el.clientWidth && el.clientHeight)
     const observer = new ResizeObserver(() => {
-      if (restoring) return
+      const visible = Boolean(el.clientWidth && el.clientHeight)
+      const revealed = visible && !wasVisible
+      wasVisible = visible
+      if (restoring || !visible) return
       fit.fit()
       syncSize() // Un volet qui redevient visible peut avoir déjà cette taille côté xterm.
+      // Le canvas peut encore afficher le thème précédent si aucun octet n'arrive après le retour.
+      if (revealed) term.refresh(0, term.rows - 1)
     })
     observer.observe(el)
     const stopSaving = trackTerminalHistory(id, term, () => ready)

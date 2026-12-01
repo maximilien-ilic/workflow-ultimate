@@ -3,8 +3,29 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
 import { contrast } from '../../src/renderer/modules/shell/theme'
-import { _electron, expect } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Locator } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
+
+async function sampleTerminal(app: ElectronApplication, terminal: Locator, ink?: string) {
+  const png = (await terminal.screenshot({ animations: 'disabled' })).toString('base64')
+  return app.evaluate(({ nativeImage }, { png, ink }) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'))
+    const { width, height } = image.getSize()
+    const bitmap = image.toBitmap()
+    const backgrounds = [0.4, 0.6, 0.9].map((fraction) => {
+      const offset = (Math.floor(height * fraction) * width + Math.floor(width * 0.8)) * 4
+      return '#' + [2, 1, 0].map((channel) => bitmap[offset + channel]!.toString(16).padStart(2, '0')).join('')
+    })
+    if (!ink) return { backgrounds }
+    const rgb = Number.parseInt(ink.slice(1), 16)
+    // La sortie des commandes de ce test occupe le haut de l’écran.
+    const glyphs = bitmap.subarray(0, width * Math.min(height, 180) * 4)
+    for (let offset = 0; offset < glyphs.length; offset += 4) {
+      if ((glyphs.readUInt32LE(offset) & 0xffffff) === rgb) return { backgrounds, paintedInk: true }
+    }
+    return { backgrounds, paintedInk: false }
+  }, { png, ink })
+}
 
 test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async ({ profileDir }) => {
   const app = await _electron.launch(electronOptions(profileDir))
@@ -12,8 +33,9 @@ test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clav
     const page = await app.firstWindow()
     const root = page.locator('html')
     await expect(root).toHaveAttribute('data-theme', 'lac-rouge-jour')
-    await expect(page.getByRole('img', { name: 'Workflow Ultimate' })).toHaveJSProperty('complete', true)
-    await expect(page.getByRole('img', { name: 'Workflow Ultimate' })).not.toHaveJSProperty('naturalWidth', 0)
+    const logo = page.getByRole('button', { name: 'Ouvrir l’accueil' }).locator('img')
+    await expect(logo).toHaveJSProperty('complete', true)
+    await expect(logo).not.toHaveJSProperty('naturalWidth', 0)
     await expect(root).toHaveCSS('background-color', 'rgb(255, 250, 251)')
     const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
     await page.getByRole('button', { name: 'Tâches', exact: true }).focus()
@@ -188,17 +210,7 @@ test('les 16 couleurs ANSI du terminal restent lisibles sur le fond réellement 
         return { colors: new Set(palette).size, updated: palette.join() !== previous.join() }
       }, { message: theme.name }).toEqual({ colors: 16, updated: true })
       previous = palette
-      const png = (await terminal.screenshot()).toString('base64')
-      const backgrounds = await app.evaluate(({ nativeImage }, png) => {
-        const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'))
-        const { width, height } = image.getSize()
-        const bitmap = image.toBitmap()
-        const samples = [0.4, 0.6, 0.9].map((fraction) => {
-          const offset = (Math.floor(height * fraction) * width + Math.floor(width * 0.8)) * 4
-          return '#' + [2, 1, 0].map((channel) => bitmap[offset + channel]!.toString(16).padStart(2, '0')).join('')
-        })
-        return samples
-      }, png)
+      const { backgrounds } = await sampleTerminal(app, terminal)
       expect(new Set(backgrounds).size, 'le dégradé reste visible dans le terminal').toBeGreaterThan(1)
       for (const background of backgrounds) {
         for (const color of [...palette, theme.colors.fg]) {
@@ -250,6 +262,77 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
     await expect(appearance.getByRole('button', { name: 'Dérive', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(panels).toHaveValue('100')
     await expect(snow).toHaveValue('always')
+  } finally {
+    await app.close()
+  }
+})
+
+test('le terminal WebGL garde le fond translucide au changement de thème à chaud', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    const open = page.getByRole('button', { name: 'Terminal dans projet', exact: true })
+    await open.click()
+    const live = page.locator('.terminal-host').nth(0)
+    await expect(live.locator('.xterm-screen canvas')).toHaveCount(2)
+    const liveId = (await live.getAttribute('data-terminal-id'))!
+    await open.click()
+    const ended = page.locator('.terminal-host').nth(1)
+    await expect(ended.locator('.xterm-screen canvas')).toHaveCount(2)
+    const endedId = (await ended.getAttribute('data-terminal-id'))!
+    const write = (id: string, data: string) => page.evaluate(
+      ({ id, data }) => window.wu.invoke('terminal:write', { id, data }), { id, data },
+    )
+    const screen = (id: string) => page.evaluate((id) =>
+      (window as unknown as { __wuTerminalText: (id: string) => string }).__wuTerminalText(id), id)
+    const marker = '██████'
+    await write(liveId, `printf '%s\\n' '${marker}'\n`)
+    await write(endedId, `printf '%s\\n' '${marker}'; exit\n`)
+    await expect.poll(() => screen(liveId)).toContain(marker)
+    await expect.poll(() => screen(endedId)).toContain('[processus terminé, code 0]')
+
+    const check = async (terminal: Locator, dark: boolean) => {
+      await expect(terminal).toBeVisible()
+      const ink = dark ? '#fdeef1' : '#331820'
+      const { backgrounds, paintedInk } = await sampleTerminal(app, terminal, ink)
+      expect(backgrounds.every((color) => contrast(ink, color) >= WCAG_AA_NORMAL_TEXT_CONTRAST),
+        backgrounds.join(', ')).toBe(true)
+      expect(paintedInk, `le WebGL affiche le texte en ${ink}`).toBe(true)
+      return backgrounds
+    }
+    const switchTheme = async (scheme: string) => {
+      await page.keyboard.press('Control+Shift+P')
+      const search = page.getByRole('combobox', { name: 'Rechercher une commande' })
+      await search.fill('Passer au thème ' + scheme)
+      await search.press('Enter')
+      await expect(page.locator('html')).toHaveCSS('color-scheme', scheme === 'sombre' ? 'dark' : 'light')
+    }
+    const tabs = page.getByRole('tab', { name: 'projet', exact: true })
+    await check(ended, false)
+    await switchTheme('sombre') // Le terminal terminé est visible, le vivant est masqué.
+    const darkSurface = await check(ended, true)
+    await tabs.nth(0).click()
+    await check(live, true)
+
+    await switchTheme('clair') // Le vivant est visible, le terminal terminé est masqué.
+    await check(live, false)
+    await tabs.nth(1).click()
+    await check(ended, false)
+
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await page.getByRole('button', { name: 'Lac Rouge, nuit', exact: true }).click()
+    await page.keyboard.press('Escape') // Le changement a lieu pendant que les deux terminaux sont masqués.
+    await check(ended, true)
+    await tabs.nth(0).click()
+    await check(live, true)
+    await write(liveId, "printf 'encore-%s\\n' vivant\n")
+    await expect.poll(() => screen(liveId)).toContain('encore-vivant')
+    expect(new Set(darkSurface).size, 'le terminal laisse voir le dégradé').toBeGreaterThan(1)
   } finally {
     await app.close()
   }

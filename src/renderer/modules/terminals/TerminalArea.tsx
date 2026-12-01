@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { AgentHeader } from '../agents/AgentHeader'
+import { AgentPortrait } from '../agents/AgentPortrait'
 import { agentStore, stateLabel } from '../agents/agent-store'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { registerCommand, type Command } from '../palette/commands'
@@ -80,14 +81,14 @@ function Panes({
 }
 
 function tabTitle(tab: Tab) {
-  const state = paneIds(tab.tree)
-    .map((id) => agentStore.stateOf(id))
-    .find(Boolean)
+  const info = paneIds(tab.tree).map((id) => agentStore.get(id)).find((pane) => pane !== undefined)
   const title = <span className="terminal-tab-title">{tab.title}</span>
-  if (!state) return title
+  if (!info) return title
+  const { state } = info
   const { text } = stateLabel[state]
   return (
     <>
+      <AgentPortrait {...info} size={20} />
       {title}
       <span className="terminal-tab-state"><AgentStateIcon state={state} /> <span>({text})</span></span>
     </>

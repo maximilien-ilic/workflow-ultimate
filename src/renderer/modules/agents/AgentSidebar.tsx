@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { terminalStore } from '../terminals/terminal-store'
 import { agentStore, stateLabel } from './agent-store'
+import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
 import { sortForOverview } from './overview'
 
@@ -16,9 +17,9 @@ export function AgentSidebar() {
       <ul>
         {agents.map(([id, info]) => (
           <li key={id}>
-            <button type="button" onClick={() => terminalStore.showPane(id)}>
-              <AgentStateIcon state={info.state} />
-              <strong>{info.title}</strong>
+            <button type="button" className="agent-sidebar-entry" onClick={() => terminalStore.showPane(id)}>
+              <AgentPortrait {...info} size={30} />
+              <strong><AgentStateIcon state={info.state} /> {info.title}</strong>
               <small>{stateLabel[info.state].text}</small>
             </button>
           </li>
