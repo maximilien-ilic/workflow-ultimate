@@ -1,6 +1,7 @@
 .shell {
   position: relative;
   isolation: isolate;
+  --panel-surface: color-mix(in srgb, var(--panel) var(--panel-opacity), transparent);
   display: grid;
   grid-template: auto minmax(0, 1fr) / 48px minmax(0, 1fr);
   gap: var(--gap);
@@ -12,22 +13,32 @@
 
 .shell [hidden] { display: none; }
 
-.shell-landscape {
+:is(.shell-landscape, .shell-grain, .shell-snow) {
   position: absolute;
-  z-index: -2;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: var(--sky-low);
   pointer-events: none;
 }
 
+.shell-landscape { z-index: -3; background: var(--sky-low); }
+.shell-grain { z-index: -2; }
+.shell > .shell-snow { z-index: -1; }
+
 .shell-tile {
+  --fg: var(--tile-ink-fg);
+  --muted: var(--tile-ink-muted);
+  --fg-muted: var(--tile-ink-muted);
+  --blue: var(--tile-ink-blue);
+  --warn: var(--tile-ink-warn);
+  --ok: var(--tile-ink-ok);
+  --error: var(--tile-ink-error);
+  --danger: var(--tile-ink-error);
+  color: var(--fg);
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--panel-surface);
 }
 
 .shell-bar {
@@ -52,6 +63,7 @@
 }
 
 .shell-spaces { flex-wrap: wrap; }
+.shell-spaces .shell-logo { flex: none; display: grid; place-items: center; padding: 0; }
 
 .shell-spaces button,
 .shell-dock > button {

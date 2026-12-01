@@ -1,134 +1,73 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import type { Background } from '../../../shared/appearance-settings'
 import { getThemeColors, subscribeTheme } from './app-theme'
-import type { ThemeColors } from './theme'
+import { paintBackground } from './background'
+import { animateWhileVisible, prefersReducedMotion, subscribeReducedMotion } from './background-motion'
 
-const sceneWidth = 1000
-const sceneHeight = 700
-const trees = [
-  { x: 95, scale: 1.06 },
-  { x: 211, scale: -0.70 },
-  { x: 475, scale: 1.20 },
-  { x: 559, scale: -0.84 },
-  { x: 738, scale: 0.68 },
-  { x: 892, scale: -1.08 },
-]
+const groundFps = 10
+const groundWidth = 256
+const groundHeight = 160
+const textureSize = 128
 
-const branches = [
-  [0, 0, 10, -52, -3, -103, 8],
-  [-3, -103, -11, -135, -39, -154, 4],
-  [-3, -96, 11, -135, 39, -160, 3.5],
-  [2, -70, 24, -93, 53, -108, 2.8],
-  [-10, -121, -8, -154, -19, -177, 2],
-  [-21, -139, -42, -139, -63, -155, 1.6],
-  [-35, -151, -40, -166, -52, -171, 1.1],
-  [-48, -146, -56, -163, -67, -168, 0.8],
-  [-29, -145, -45, -138, -61, -141, 0.7],
-  [13, -124, 17, -148, 9, -166, 1.2],
-  [24, -144, 31, -167, 28, -183, 1.2],
-  [34, -155, 48, -159, 55, -172, 0.9],
-  [43, -158, 52, -155, 63, -160, 0.7],
-  [29, -166, 33, -179, 42, -188, 0.65],
-  [26, -91, 34, -105, 33, -121, 1.4],
-  [40, -101, 53, -100, 65, -107, 0.9],
-  [47, -104, 51, -115, 66, -120, 0.8],
-  [-10, -150, -24, -160, -29, -174, 0.8],
-  [-15, -169, -10, -185, -14, -193, 0.6],
-] as const
-
-function shore(x: number) {
-  return 521 + 7 * Math.sin(x / 82) + 4 * Math.sin(x / 29)
+export function BackgroundCanvas({ kind, live = false, preview = false }: {
+  kind: Background
+  live?: boolean
+  preview?: boolean
+}) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d', { alpha: false })
+    if (!ctx) return
+    let phase = 0
+    const paint = () => paintBackground(ctx, getThemeColors(), kind, phase)
+    paint()
+    const unsubscribe = subscribeTheme(paint)
+    const stop = live && kind === 'lac' && !reduced
+      ? animateWhileVisible(groundFps, (elapsed) => { phase += elapsed; paint() })
+      : undefined
+    return () => { unsubscribe(); stop?.() }
+  }, [kind, live, reduced])
+  return (
+    <canvas ref={ref} width={preview ? groundWidth / 2 : groundWidth} height={preview ? groundHeight / 2 : groundHeight}
+      className={preview ? 'background-preview' : 'shell-landscape'} aria-hidden="true" />
+  )
 }
 
-function drawTree(ctx: CanvasRenderingContext2D, x: number, scale: number, reflection: boolean) {
-  const size = Math.abs(scale)
-  ctx.save()
-  ctx.translate(x, shore(x) - (reflection ? 0 : 2))
-  ctx.scale(scale, reflection ? -0.54 * size : size)
-  ctx.lineCap = 'round'
-  for (const [fromX, fromY, controlX, controlY, toX, toY, width] of branches) {
-    ctx.lineWidth = width
-    ctx.beginPath()
-    ctx.moveTo(fromX, fromY)
-    ctx.quadraticCurveTo(controlX, controlY, toX, toY)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function draw(ctx: CanvasRenderingContext2D, colors: ThemeColors) {
-  const sky = ctx.createLinearGradient(0, 0, 0, 490)
-  sky.addColorStop(0, colors['sky-top'])
-  sky.addColorStop(1, colors['sky-low'])
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, sceneWidth, sceneHeight)
-
-  ctx.fillStyle = colors.ridge
-  ctx.beginPath()
-  ctx.moveTo(0, 382)
-  ctx.bezierCurveTo(205, 329, 309, 408, 477, 418)
-  ctx.bezierCurveTo(668, 429, 780, 340, 1000, 382)
-  ctx.lineTo(sceneWidth, sceneHeight)
-  ctx.lineTo(0, sceneHeight)
-  ctx.fill()
-
-  ctx.fillStyle = colors.salt
-  ctx.fillRect(0, 420, sceneWidth, sceneHeight - 420)
-
-  ctx.save()
-  ctx.beginPath()
-  ctx.moveTo(0, shore(0))
-  for (let x = 5; x <= sceneWidth; x += 5) ctx.lineTo(x, shore(x))
-  ctx.lineTo(sceneWidth, sceneHeight)
-  ctx.lineTo(0, sceneHeight)
-  ctx.closePath()
-  ctx.clip()
-
-  const lake = ctx.createLinearGradient(0, 510, 0, sceneHeight)
-  lake.addColorStop(0, colors.lake)
-  lake.addColorStop(1, colors['lake-deep'])
-  ctx.fillStyle = lake
-  ctx.fillRect(0, 0, sceneWidth, sceneHeight)
-
-  ctx.globalAlpha = 0.18
-  ctx.strokeStyle = colors.tree
-  for (const { x, scale } of trees) drawTree(ctx, x, scale, true)
-  ctx.restore()
-
-  ctx.strokeStyle = colors.tree
-  for (const { x, scale } of trees) drawTree(ctx, x, scale, false)
-}
-
-export function LacRougeLandscape() {
+export function BackgroundGrain() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    let previous = ''
-
-    const paint = () => {
-      const ratio = window.devicePixelRatio
-      const width = Math.round(canvas.clientWidth * ratio)
-      const height = Math.round(canvas.clientHeight * ratio)
-      const colors = getThemeColors()
-      const key = [width, height, colors['sky-top'], colors['sky-low'], colors.ridge,
-        colors.salt, colors.lake, colors['lake-deep'], colors.tree].join(' ')
-      if (!width || !height || key === previous) return
-      previous = key
-      canvas.width = width
-      canvas.height = height
-      ctx.setTransform(width / sceneWidth, 0, 0, height / sceneHeight, 0, 0)
-      draw(ctx, colors)
-    }
-
-    const observer = new ResizeObserver(paint)
-    observer.observe(canvas, { box: 'device-pixel-content-box' })
-    const unsubscribe = subscribeTheme(paint)
-    paint()
+    if (!canvas) return
+    let observer: ResizeObserver | undefined
+    // Le grain est décoratif, il peut attendre que la fenêtre ait affiché le fond.
+    const idle = requestIdleCallback(() => {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      const texture = new OffscreenCanvas(textureSize, textureSize)
+      const grain = texture.getContext('2d')
+      if (!grain) return
+      const pixels = grain.createImageData(textureSize, textureSize)
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const gray = Math.random() < 0.5 ? 0 : 255
+        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = gray
+        pixels.data[i + 3] = 6
+      }
+      grain.putImageData(pixels, 0, 0)
+      const pattern = ctx.createPattern(texture, 'repeat')
+      if (!pattern) return
+      observer = new ResizeObserver(() => {
+        canvas.width = canvas.clientWidth
+        canvas.height = canvas.clientHeight
+        ctx.fillStyle = pattern
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+      })
+      observer.observe(canvas)
+    })
     return () => {
-      observer.disconnect()
-      unsubscribe()
+      cancelIdleCallback(idle)
+      observer?.disconnect()
     }
   }, [])
-  return <canvas ref={ref} className="shell-landscape" aria-hidden="true" />
+  return <canvas ref={ref} className="shell-grain" aria-hidden="true" />
 }

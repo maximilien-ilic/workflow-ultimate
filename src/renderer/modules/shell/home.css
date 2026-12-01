@@ -23,6 +23,8 @@
   font-weight: 400;
 }
 
+#home-title:focus { outline: none; }
+
 .home-hero p { margin: 0 0 10px; color: var(--muted); }
 
 .home-hero-actions,

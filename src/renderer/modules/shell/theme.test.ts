@@ -3,9 +3,9 @@ import { themeSettingsSchema } from '../../../shared/theme-settings'
 import { builtInThemes, hasLowContrast, parseTheme } from './theme'
 
 describe('thèmes Lac Rouge', () => {
-  it('fournit trois thèmes dont le texte respecte le seuil AA', () => {
+  it('fournit cinq thèmes dont le texte respecte le seuil AA', () => {
     expect(builtInThemes.map(({ name }) => name)).toEqual([
-      'Lac Rouge, jour', 'Lac Rouge, nuit', 'Ville de nuit',
+      'Lac Rouge, jour', 'Lac Rouge, nuit', 'Ville de nuit', 'Sel', 'Crépuscule',
     ])
     for (const { colors } of builtInThemes) expect(hasLowContrast(colors)).toBe(false)
   })

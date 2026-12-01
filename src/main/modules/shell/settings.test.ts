@@ -62,6 +62,19 @@ describe('settings', () => {
     expect(readSettings(file)).toEqual(defaultSettings)
   })
 
+  it('ignore les préférences d’apparence invalides individuellement dans le profil et sur IPC', () => {
+    const appearance = {
+      background: 'brume', terminalOpacity: 1, panelOpacity: 84,
+      liveBackground: 'false', snow: 'always', obsolete: true,
+    }
+    const settings = { ...defaultSettings, appearance, orcaImport: { seen: true } }
+    const valid = { background: 'brume', panelOpacity: 84, snow: 'always' }
+    writeFileSync(file, JSON.stringify(settings))
+    expect(readSettings(file)).toEqual({ ...settings, appearance: valid })
+    expect(settingsSchema.parse(settings).appearance).toEqual(valid)
+    expect(settingsSchema.parse({ ...settings, appearance: false }).appearance).toBeUndefined()
+  })
+
   it('conserve les thèmes validés dans le même fichier de réglages', () => {
     const theme = { active: 'ville-de-nuit', custom: [] }
     writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))

@@ -4,6 +4,7 @@ import { agentPortraitFile } from '../../../shared/agent-species'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
+import trayIconPath from '../../../../build/icons/32x32.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
 import { notificationSound, setNotificationSound } from './settings'
 import { showMainWindow } from './single-instance'
@@ -68,7 +69,7 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, sou
 }
 
 export function registerAgentDesktop(window: BrowserWindow): (session: AgentSession) => void {
-  const appIcon = nativeImage.createFromPath(appIconPath).resize({ width: 32, height: 32 })
+  const appIcon = nativeImage.createFromPath(trayIconPath)
   const waitingIcon = nativeImage.createFromPath(waitingIconPath)
   const tray = new Tray(appIcon)
   tray.setToolTip(appTitle)

@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
+import type { Appearance } from '../../../shared/appearance-settings'
+import { AppearanceControls } from './AppearanceControls'
 import { registerCommand } from '../palette/commands'
 import { getThemeSettings, setThemeSettings, subscribeTheme } from './app-theme'
 import { KdeTheme } from './KdeTheme'
@@ -36,7 +38,7 @@ function exportTheme({ name, scheme, colors }: ThemeDocument) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function ThemeEditor() {
+function ThemeEditor({ appearanceControls }: { appearanceControls: ReactNode }) {
   const settings = useSyncExternalStore(subscribeTheme, getThemeSettings)
   const theme = activeTheme(settings)
   const custom = settings.custom.some(({ id }) => id === theme.id)
@@ -83,7 +85,7 @@ export function ThemeEditor() {
 
   return (
     <div className="theme-editor">
-      <section aria-label="Choisir un thème">
+      <section className="shell-tile theme-catalog" aria-label="Choisir un thème">
         <div className="theme-presets">
           {[...builtInThemes, ...settings.custom].map((preset) => (
             <Button key={preset.id} ref={preset.id === defaultThemeId ? defaultPreset : undefined}
@@ -113,7 +115,8 @@ export function ThemeEditor() {
             }} />
         </div>
       </section>
-      <section aria-label="Modifier le thème">
+      {appearanceControls}
+      <section className="shell-tile" aria-label="Modifier le thème">
         <h3>{theme.name}</h3>
         {custom && (
           <form className="theme-actions" key={theme.id} onSubmit={(event) => {
@@ -169,7 +172,12 @@ export function ThemeEditor() {
   )
 }
 
-export function ThemeWorkspace({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+export function ThemeWorkspace({ active, onOpen, appearance, onAppearanceChange }: {
+  active: boolean
+  onOpen: () => void
+  appearance: Required<Appearance>
+  onAppearanceChange: (appearance: Appearance) => void
+}) {
   const heading = useRef<HTMLHeadingElement>(null)
   const settings = useSyncExternalStore(subscribeTheme, getThemeSettings)
   const light = activeTheme(settings).scheme === 'light'
@@ -196,7 +204,9 @@ export function ThemeWorkspace({ active, onOpen }: { active: boolean; onOpen: ()
         <h2 ref={heading} tabIndex={-1}>Thèmes</h2>
         <KdeTheme controls />
       </header>
-      <ThemeEditor />
+      <ThemeEditor appearanceControls={active && (
+        <AppearanceControls appearance={appearance} onChange={onAppearanceChange} />
+      )} />
     </section>
   )
 }

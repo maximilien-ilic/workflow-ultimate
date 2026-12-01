@@ -147,7 +147,7 @@ export function App() {
       {homeOpen && home}
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
-          visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
+          opacity={shellSettings.appearance.terminalOpacity} visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
@@ -156,10 +156,11 @@ export function App() {
         focusRequest={taskFocus} onClose={showAtelier} />
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
-          <CityWorkspace targets={workspace.targets} />
+          <CityWorkspace targets={workspace.targets} snow={shellSettings.appearance.snow} />
         </Suspense>
       )}
-      <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} />
+      <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
+        onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>
