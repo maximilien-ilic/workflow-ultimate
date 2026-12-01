@@ -32,11 +32,16 @@ export function claudeArgs(opts: {
   resume: boolean
   prompt?: string
   notify: NotifyTarget
+  model?: string
+  effort?: string
 }): string[] {
   // Notre id de session devient celui de Claude : la reprise est un simple --resume <id>.
   const session = opts.resume ? ['--resume', opts.sessionId] : ['--session-id', opts.sessionId]
   const settings = ['--settings', JSON.stringify(claudeHookSettings(opts.notify))]
+  // Une session existante garde son modèle : le choix ne vaut que pour un lancement neuf.
+  const model = opts.resume || !opts.model ? [] : ['--model', opts.model]
+  const effort = opts.resume || !opts.effort ? [] : ['--effort', opts.effort]
   // `--` : un prompt qui commence par un tiret reste un prompt, jamais une option.
   const prompt = !opts.resume && opts.prompt ? ['--', opts.prompt] : []
-  return [...session, ...settings, ...prompt]
+  return [...session, ...settings, ...model, ...effort, ...prompt]
 }

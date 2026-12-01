@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { creditSuggestion, defaultRoute, routeFor, type CodexModel } from './model-routing'
+
+const listed = (...names: string[]): CodexModel[] =>
+  names.map((model, index) => ({ model, isDefault: index === 0 }))
+
+describe('table par défaut de Claude Code', () => {
+  it('suit la taille de la tâche', () => {
+    expect(defaultRoute('claude-code', 'small', [])).toEqual({ model: 'sonnet', effort: 'low' })
+    expect(defaultRoute('claude-code', 'medium', [])).toEqual({ model: 'sonnet', effort: 'high' })
+    expect(defaultRoute('claude-code', 'large', [])).toEqual({ model: 'opus', effort: 'high' })
+    expect(defaultRoute('claude-code', 'critical', [])).toEqual({ model: 'opus', effort: 'xhigh' })
+  })
+})
+
+describe('table par défaut de Codex', () => {
+  const models = listed('gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6.1-luna')
+
+  it('choisit la dernière version de chaque famille listée', () => {
+    expect(defaultRoute('codex', 'small', models)).toEqual({ model: 'gpt-6.1-luna', effort: 'medium' })
+    expect(defaultRoute('codex', 'medium', models)).toEqual({ model: 'gpt-6.2-sol', effort: 'medium' })
+    expect(defaultRoute('codex', 'large', models)).toEqual({ model: 'gpt-6.2-astra', effort: 'high' })
+    expect(defaultRoute('codex', 'critical', models)).toEqual({ model: 'gpt-6.2-astra', effort: 'xhigh' })
+  })
+
+  it('compare les versions comme des nombres', () => {
+    const route = defaultRoute('codex', 'small', listed('gpt-6.9-luna', 'gpt-6.10-luna'))
+    expect(route.model).toBe('gpt-6.10-luna')
+  })
+
+  it('retombe sur le modèle par défaut quand la famille n’existe pas', () => {
+    expect(defaultRoute('codex', 'large', listed('gpt-7-sol', 'gpt-7-luna')).model).toBe('gpt-7-sol')
+  })
+
+  it('n’invente aucun nom quand la liste est indisponible', () => {
+    expect(defaultRoute('codex', 'large', [])).toEqual({ model: null, effort: 'high' })
+  })
+})
+
+describe('routeFor', () => {
+  it('préfère le choix enregistré à la table par défaut', () => {
+    const overrides = { 'claude-code': { small: { model: 'opus', effort: 'max' as const } } }
+    expect(routeFor('claude-code', 'small', overrides, [])).toEqual({ model: 'opus', effort: 'max' })
+    expect(routeFor('claude-code', 'medium', overrides, [])).toEqual({ model: 'sonnet', effort: 'high' })
+  })
+})
+
+describe('creditSuggestion', () => {
+  it('propose l’autre agent quand celui-ci est à court', () => {
+    expect(creditSuggestion('codex', 'large', { codex: 'out' })).toEqual({
+      agent: 'claude-code',
+      size: 'large',
+      reason: 'Codex est à court de crédits, Claude Code est proposé',
+    })
+  })
+
+  it('ne propose rien quand les deux agents sont à court', () => {
+    expect(creditSuggestion('codex', 'large', { codex: 'out', 'claude-code': 'out' })).toBeNull()
+  })
+
+  it('propose un cran plus bas quand les crédits sont bas', () => {
+    expect(creditSuggestion('claude-code', 'critical', { 'claude-code': 'low' })).toEqual({
+      agent: 'claude-code',
+      size: 'large',
+      reason: 'Crédits de Claude Code bas : un cran plus bas est proposé',
+    })
+  })
+
+  it('ne propose rien pour une petite tâche ou des crédits connus suffisants', () => {
+    expect(creditSuggestion('claude-code', 'small', { 'claude-code': 'low' })).toBeNull()
+    expect(creditSuggestion('claude-code', 'large', {})).toBeNull()
+  })
+})

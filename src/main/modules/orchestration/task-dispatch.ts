@@ -102,6 +102,12 @@ function linkSession(db: DatabaseSync, { id, projectId }: DispatchRequest, sessi
   )
 }
 
+function countRetry(db: DatabaseSync, previousId: string, sessionId: string): void {
+  db.prepare(
+    'UPDATE agent_sessions SET retries = COALESCE((SELECT retries FROM agent_sessions WHERE id = ?), 0) + 1 WHERE id = ?',
+  ).run(previousId, sessionId)
+}
+
 export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions, 'start' | 'isOpen'>) {
   return async (request: DispatchRequest, owner: WebContents, hasSlot: () => boolean): Promise<boolean> => {
     const task = readDispatchTask(db, request, agents.isOpen)
@@ -120,13 +126,15 @@ export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions,
     if (previous && !setSession.run(null, request.id, request.projectId, previous).changes)
       throw new Error('La session de la tâche a changé pendant la préparation.')
     const terminalId = randomUUID()
+    const { agent, model, effort, size } = request
     const session = await agents.start(
-      { cwd, agent: request.agent, terminalId, prompt: buildPrompt(current), ...terminalSize },
+      { cwd, agent, terminalId, prompt: buildPrompt(current), ...terminalSize, model, effort, size },
       owner,
     ).catch((error: unknown) => {
       if (previous) setSession.run(previous, request.id, request.projectId, null)
       throw error
     })
+    if (previous) countRetry(db, previous, session.id)
     const linked = linkSession(db, request, session.id)
     showTaskAgent(owner, { session, terminalId, branch })
     if (!linked) throw new Error('La tâche a été supprimée pendant le lancement.')
