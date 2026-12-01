@@ -1,14 +1,16 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { AgentStateIcon } from '../agents/AgentStateIcon'
 import { stateLabel } from '../agents/agent-store'
 import type { Appearance } from '../../../shared/appearance-settings'
 import { Snow } from '../shell/Snow'
 import { Button } from '../shell/design-primitives'
 import { getThemeColors, subscribeTheme } from '../shell/app-theme'
 import { selectCityMascots } from './agent-selection'
+import { BadgeText, Bubble, JobIcon } from './AgentBadge'
+import { shownBubble } from './bubbles'
 import { CityAgents, listAgents } from './CityAgents'
 import { landmarkLabels, type CityData } from './city-data'
 import { createCityScene } from './scene'
+import { useBubbles } from './use-bubbles'
 import './city.css'
 
 export default function CityView({
@@ -29,6 +31,7 @@ export default function CityView({
   const portrait = useRef<HTMLDivElement>(null)
   const scene = useRef<ReturnType<typeof createCityScene>>(null)
   const pins = useRef({ agents: new Map<string, HTMLElement>(), places: new Map<string, HTMLElement>() })
+  const bubbles = useBubbles()
   const agents = useMemo(() => listAgents(data.agents, data.worktrees), [data.agents, data.worktrees])
   const mascots = useMemo(
     () => selectCityMascots(agents, new Set(data.worktrees.map(({ path }) => path))),
@@ -115,23 +118,32 @@ export default function CityView({
               {label}
             </span>
           ))}
-          {mascots.map(({ session, label, tree, species }) => (
-            <Button
-              key={session.id}
-              className="city-pin city-agent-pin"
-              aria-label={`${label}, ${stateLabel[session.state].text}, ${tree}`}
-              aria-pressed={selected?.session.id === session.id}
-              aria-controls="city-agent-sheet"
-              title={label}
-              ref={(element) => {
-                if (element) pins.current.agents.set(session.id, element)
-                else pins.current.agents.delete(session.id)
-              }}
-              onClick={() => setSelectedId(session.id)}
-            >
-              <AgentStateIcon state={session.state} /> {species}
-            </Button>
-          ))}
+          {mascots.map(({ session, label, tree, species, task, activity }) => {
+            const bubble = shownBubble(session.state, activity, bubbles.bySession.get(session.id) ?? [])
+            return (
+              <div
+                key={session.id}
+                className="city-pin city-agent-pin"
+                ref={(element) => {
+                  if (element) pins.current.agents.set(session.id, element)
+                  else pins.current.agents.delete(session.id)
+                }}
+              >
+                <Bubble bubble={bubble} />
+                <Button
+                  className="city-badge"
+                  aria-label={`${label}, ${stateLabel[session.state].text}, ${tree}. Bulle : ${bubble.text}`}
+                  aria-pressed={selected?.session.id === session.id}
+                  aria-controls="city-agent-sheet"
+                  title={label}
+                  onClick={() => setSelectedId(session.id)}
+                >
+                  <JobIcon species={species} agent={session.agent} />
+                  <BadgeText session={session} name={task ?? species} species={species} />
+                </Button>
+              </div>
+            )
+          })}
         </div>
         {failed ? (
           <p className="city-message" role="status">
@@ -151,6 +163,7 @@ export default function CityView({
         agents={agents}
         selected={selected}
         portrait={portrait}
+        bubbles={bubbles}
         onSelect={setSelectedId}
         onOpenTerminal={onOpenTerminal}
       />

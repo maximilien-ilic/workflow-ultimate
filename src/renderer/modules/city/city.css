@@ -66,12 +66,127 @@
 }
 
 .city-agent-pin {
-  padding: 1px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   z-index: 1;
+  border-radius: 0;
 }
 
-.city-agent-pin:is(:focus-visible, [aria-pressed='true']) {
+.city-agent-pin:has(:is(:focus-visible, [aria-pressed='true'])) {
   z-index: 2;
+}
+
+.city-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 99px;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.city-badge-text b,
+.city-badge-text small {
+  display: block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-badge-text small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.city-job {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #fff;
+  background: #a81a3a;
+}
+
+.city-job[data-agent='codex'] {
+  background: #17658a;
+}
+
+.city-job svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.city-bubble {
+  position: relative;
+  max-width: 210px;
+  padding: 5px 10px;
+  border-radius: 14px;
+  background: #fffdfb;
+  color: #331820;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 5px 18px rgb(40 8 20 / 22%);
+  animation: city-bubble-pop 0.22s ease-out;
+}
+
+.city-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  border-radius: 2px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.city-bubble[data-kind='rappel'] { background: #ffe9b3; }
+.city-bubble[data-kind='bravo'] { background: #d5f5e4; }
+.city-bubble[data-kind='pensée'] { font-style: italic; }
+
+@keyframes city-bubble-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.92); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .city-bubble { animation: none; }
+}
+
+.city-bubble-editor ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.city-bubble-editor li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+}
+
+.city-bubble-editor form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.city-bubble-editor h3 {
+  font-size: 14px;
+  margin: 8px 0 4px;
 }
 
 .city-controls {
@@ -79,7 +194,7 @@
 }
 
 .city-controls button[aria-pressed='true'],
-.city-agent-pin[aria-pressed='true'],
+.city-badge[aria-pressed='true'],
 .city-agent-list button[aria-pressed='true'] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);

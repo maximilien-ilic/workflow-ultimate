@@ -6,6 +6,8 @@ import { stateLabel } from '../agents/agent-store'
 import { Button, Panel } from '../shell/design-primitives'
 import type { CityAgent, CityWorktree } from './city-data'
 import { speciesFor, type Species } from './placement'
+import { BubbleEditor } from './BubbleEditor'
+import type { useBubbles } from './use-bubbles'
 
 const glyphs: Record<Species, string> = {
   renard: '🦊',
@@ -69,12 +71,14 @@ export function CityAgents({
   agents,
   selected,
   portrait,
+  bubbles,
   onSelect,
   onOpenTerminal,
 }: {
   agents: readonly ListedAgent[]
   selected?: ListedAgent
   portrait: Ref<HTMLDivElement>
+  bubbles: ReturnType<typeof useBubbles>
   onSelect: (id: string) => void
   onOpenTerminal: (id: string) => void
 }) {
@@ -92,6 +96,7 @@ export function CityAgents({
           </div>
           <h2 aria-live="polite">{selected.label}</h2>
           <AgentDetails agent={selected} />
+          <BubbleEditor sessionId={selected.session.id} notes={bubbles.bySession.get(selected.session.id) ?? []} bubbles={bubbles} />
           {selected.session.terminalId ? (
             <Button onClick={() => onOpenTerminal(selected.session.terminalId!)}>Ouvrir le terminal</Button>
           ) : (
