@@ -156,7 +156,7 @@ export function App() {
         focusRequest={taskFocus} onClose={showAtelier} />
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
-          <CityWorkspace targets={workspace.targets} snow={shellSettings.appearance.snow} />
+          <CityWorkspace targets={workspace.targets} appearance={shellSettings.appearance} />
         </Suspense>
       )}
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}

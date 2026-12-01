@@ -1,4 +1,6 @@
 import { WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../../shared/theme-settings'
+import { defaultBackground } from '../../../shared/appearance-settings'
+import type { AppTheme } from '../../../shared/theme-settings'
 import type { KdePalette } from '../../../shared/ipc'
 import {
   activeTheme, builtInThemes, colorTokens, contrast, defaultThemeId,
@@ -36,6 +38,8 @@ let storage: ThemeStorage | undefined
 let kde: KdePalette = {}
 let colors = activeTheme(settings).colors
 let scheme = activeTheme(settings).scheme
+// Le mode KDE peut remplacer le thème choisi par un thème du mode opposé.
+let applied: AppTheme = activeTheme(settings)
 const listeners = new Set<() => void>()
 
 function hexColor(value: string): string {
@@ -63,14 +67,23 @@ function effectiveColors(base: ThemeColors, palette: KdePalette): ThemeColors {
   return next
 }
 
+function applyLook(root: HTMLElement, { skin, radius }: AppTheme) {
+  if (skin) root.dataset.skin = skin
+  else delete root.dataset.skin
+  if (radius === undefined) root.style.removeProperty('--radius')
+  else root.style.setProperty('--radius', `${radius}px`)
+}
+
 function applyTheme() {
   const theme = activeTheme(settings)
   scheme = kde.scheme ?? theme.scheme
   const base = scheme === theme.scheme ? theme : builtInThemes[scheme === 'dark' ? 1 : 0]
+  applied = base
   const next = effectiveColors(base.colors, kde)
   const root = document.documentElement
   root.dataset.theme = theme.id
   root.style.colorScheme = scheme
+  applyLook(root, base)
   for (const token of colorTokens) root.style.setProperty('--' + token, next[token])
   colors = next
   for (const listener of listeners) listener()
@@ -93,6 +106,8 @@ export function setThemeSettings(next: ThemeSettings) {
 
 export const getThemeSettings = () => settings
 export const getThemeColors = () => colors
+export const getThemeBackground = () => applied.background ?? defaultBackground
+export const getThemeEffect = () => applied.effect
 export const getThemeScheme = () => scheme
 
 export function subscribeTheme(listener: () => void) {
