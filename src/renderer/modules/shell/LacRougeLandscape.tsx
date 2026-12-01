@@ -38,27 +38,36 @@ export function BackgroundGrain() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const texture = new OffscreenCanvas(textureSize, textureSize)
-    const grain = texture.getContext('2d')
-    if (!grain) return
-    const pixels = grain.createImageData(textureSize, textureSize)
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      const gray = Math.random() < 0.5 ? 0 : 255
-      pixels.data.set([gray, gray, gray, 6], i)
-    }
-    grain.putImageData(pixels, 0, 0)
-    const pattern = ctx.createPattern(texture, 'repeat')
-    if (!pattern) return
-    const observer = new ResizeObserver(() => {
-      canvas.width = canvas.clientWidth
-      canvas.height = canvas.clientHeight
-      ctx.fillStyle = pattern
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    if (!canvas) return
+    let observer: ResizeObserver | undefined
+    // Le grain est décoratif, il peut attendre que la fenêtre ait affiché le fond.
+    const idle = requestIdleCallback(() => {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      const texture = new OffscreenCanvas(textureSize, textureSize)
+      const grain = texture.getContext('2d')
+      if (!grain) return
+      const pixels = grain.createImageData(textureSize, textureSize)
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const gray = Math.random() < 0.5 ? 0 : 255
+        pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = gray
+        pixels.data[i + 3] = 6
+      }
+      grain.putImageData(pixels, 0, 0)
+      const pattern = ctx.createPattern(texture, 'repeat')
+      if (!pattern) return
+      observer = new ResizeObserver(() => {
+        canvas.width = canvas.clientWidth
+        canvas.height = canvas.clientHeight
+        ctx.fillStyle = pattern
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+      })
+      observer.observe(canvas)
     })
-    observer.observe(canvas)
-    return () => observer.disconnect()
+    return () => {
+      cancelIdleCallback(idle)
+      observer?.disconnect()
+    }
   }, [])
   return <canvas ref={ref} className="shell-grain" aria-hidden="true" />
 }
