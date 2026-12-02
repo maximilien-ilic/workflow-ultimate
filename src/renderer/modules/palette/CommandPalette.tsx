@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
 import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, type Command } from './commands'
 import { Shortcut } from './Shortcut'
@@ -62,7 +62,7 @@ export function CommandPalette({
     }).catch(console.error)
   }, [discover])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!enabled || event.defaultPrevented || event.repeat || event.isComposing) return
       const binding = eventKeybinding(event)
@@ -85,7 +85,7 @@ export function CommandPalette({
       }
     }
 
-    // Les raccourcis applicatifs reconnus passent avant xterm, qui reçoit toutes les autres touches.
+    // Les raccourcis doivent être actifs dès que le dock est activé. Ils passent avant xterm.
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [commands, enabled, keybindings, show])
