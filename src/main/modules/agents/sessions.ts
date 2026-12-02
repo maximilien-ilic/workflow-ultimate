@@ -56,6 +56,8 @@ export type AgentSessions = {
   writePrompt(sessionId: string, message: string): Promise<void>
   // État d'une session dont le processus vit dans cette exécution, sinon undefined.
   liveState(sessionId: string): AgentState | undefined
+  // Vrai quand writePrompt est accepté maintenant : tour fini et rien n'a encore été écrit dans ce tour.
+  promptable(sessionId: string): boolean
 }
 
 export function registerAgentHandlers(
@@ -256,11 +258,16 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function promptable(sessionId: string): boolean {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    return Boolean(session && saved?.state === 'done' && session.promptedDone !== saved.updated_at)
+  }
+
   async function writePrompt(sessionId: string, message: string): Promise<void> {
     const session = live.get(sessionId)
     const saved = row(sessionId)
-    if (!session || saved?.state !== 'done' || session.promptedDone === saved.updated_at)
-      throw new Error(NOT_AVAILABLE)
+    if (!session || !saved || !promptable(sessionId)) throw new Error(NOT_AVAILABLE)
     const { owner } = session
     // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
     const codex = saved.agent === 'codex'
@@ -293,6 +300,7 @@ export function registerAgentHandlers(
       return writePrompt(sessionId, message)
     },
     writePrompt,
+    promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
