@@ -42,6 +42,7 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
       sessionAgent: vi.fn(),
       start: vi.fn(),
       writeReview: vi.fn(),
+      sendPrompt: vi.fn(),
     }, () => false)
 
     const draft = { path: 'src/fichier.ts', side: 'after', line: 1, body: 'À vérifier' }

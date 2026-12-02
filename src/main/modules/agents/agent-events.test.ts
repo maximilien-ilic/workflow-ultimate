@@ -125,6 +125,38 @@ describe('agent events socket', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  async function notifyRateLimits(input: string) {
+    const child = spawn(notify, ['claude-code', 'rate-limits'], { env: hookEnv(), stdio: 'pipe' })
+    let output = ''
+    child.stdout.on('data', (data: Buffer) => { output += data.toString() })
+    child.stdin.end(input)
+    expect(await once(child, 'close')).toEqual([0, null])
+    expect(output).toBe('') // la barre d'état de l'appli reste vide
+  }
+
+  it('transmet seulement pourcentages et heures de la barre d’état', async () => {
+    server = await start()
+    await notifyRateLimits(JSON.stringify({
+      cwd: '/privé', session_id: 'secret',
+      rate_limits: { five_hour: { used_percentage: 42, resets_at: 1_800_000_000 }, seven_day: { used_percentage: 7 } },
+    }))
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId, agent: 'claude-code', ts: expect.any(Number),
+      event: { type: 'rate-limits', windows: [
+        { usedPercent: 42, resetsAt: 1_800_000_000_000, windowMinutes: 300 },
+        { usedPercent: 7, resetsAt: null, windowMinutes: 10_080 },
+      ] },
+    }))
+  })
+
+  it('ignore une barre d’état sans limites ou illisible', async () => {
+    server = await start()
+    await notifyRateLimits(JSON.stringify({ model: 'x' }))
+    await notifyRateLimits('pas du json')
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('reste silencieux si le socket manque ou si Codex invoque le hook d’outil', async () => {
     await notifyTool('Read', { file_path: '/privé' })
     server = await start()

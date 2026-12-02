@@ -6,7 +6,9 @@ import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
 import { shellEnv, type Terminals } from '../terminals/ipc'
+import type { QuotaWindow } from '../../../shared/credits'
 import { claudeArgs, type NotifyTarget } from './claude-code'
+import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
@@ -48,7 +50,16 @@ export type AgentSessions = {
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
+  // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
+  sendPrompt(sessionId: string, text: string, allowed: AgentState[]): Promise<void>
 }
+
+// Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~\r'
+// eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
+const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
+export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END
 
 export function registerAgentHandlers(
   db: DatabaseSync,
@@ -58,6 +69,8 @@ export function registerAgentHandlers(
     socketPath: string
     bins: Record<AgentKind, string>
     onStateChange?: (session: AgentSession) => void
+    // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
+    credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
   },
 ): AgentSessions {
   const live = new Map<string, Live>()
@@ -150,6 +163,14 @@ export function registerAgentHandlers(
     if (pendingCodexIds.has(sessionId)) setTimeout(() => pendingCodexIds.delete(sessionId), 2500).unref()
   })
 
+  // Notre barre d'état (qui lit le quota) seulement si l'utilisateur n'en a pas ; sinon la sienne reste intacte.
+  function ownStatusLine(cwd: string): boolean {
+    if (!opts.credits) return false
+    if (!userHasStatusLine({ cwd })) return true
+    opts.credits.claudeStatusLineIsUsers()
+    return false
+  }
+
   async function launch(
     session: Identity,
     resume: boolean,
@@ -168,7 +189,7 @@ export function registerAgentHandlers(
             prompt: req.prompt,
             notify: opts.notify,
           })
-        : claudeArgs({ sessionId: id, resume, prompt: req.prompt, notify: opts.notify })
+        : claudeArgs({ sessionId: id, resume, prompt: req.prompt, notify: opts.notify, statusLine: ownStatusLine(cwd) })
     const now = Date.now()
     const before = resume ? row(id) : undefined // dernier état durable, restauré si le PTY refuse la reprise
     if (resume)
@@ -248,6 +269,21 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  async function deliver(sessionId: string, session: Live, agent: AgentKind, message: string): Promise<void> {
+    // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
+    const codex = agent === 'codex'
+    if (codex) apply(sessionId, { type: 'prompt-submitted' })
+    try {
+      await terminals.writeConfirmed(session.terminalId, session.owner, message)
+    } catch (error) {
+      if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+        // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+        apply(sessionId, { type: 'turn-finished' }, { announce: false })
+      }
+      throw error
+    }
+  }
+
   return {
     start,
     isOpen: (id) => live.has(id),
@@ -261,21 +297,22 @@ export function registerAgentHandlers(
       const saved = row(sessionId)
       if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
         throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
-      // Codex signale la fin du tour. L'envoi depuis la revue donne aussi son point de départ.
-      const codex = saved.agent === 'codex'
-      if (codex) apply(sessionId, { type: 'prompt-submitted' })
-      try {
-        await terminals.writeConfirmed(session.terminalId, owner, message)
-      } catch (error) {
-        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-          apply(sessionId, { type: 'turn-finished' }, { announce: false })
-        }
-        throw error
-      }
+      await deliver(sessionId, session, saved.agent, message)
+    },
+    async sendPrompt(sessionId, text, allowed) {
+      const session = live.get(sessionId)
+      const saved = row(sessionId)
+      if (!session || !saved) throw new Error('Session fermée : le prompt n’est pas envoyé.')
+      if (!allowed.includes(saved.state))
+        throw new Error(`L’agent est dans l’état « ${saved.state} » : le prompt n’est pas envoyé.`)
+      await deliver(sessionId, session, saved.agent, pastedPrompt(text))
     },
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+      if (event.type === 'rate-limits') {
+        if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
+        return
+      }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
         return
