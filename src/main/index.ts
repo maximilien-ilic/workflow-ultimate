@@ -12,6 +12,7 @@ import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { registerProjectHandlers } from './modules/projects/ipc'
+import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
@@ -100,6 +101,7 @@ async function startWhenReady(): Promise<void> {
   })
   const tasks = registerTaskHandlers(db, agents)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
+  registerBubbleHandlers(db)
   const socket = socketPath
     ? await startAgentSocket({
         path: socketPath,
