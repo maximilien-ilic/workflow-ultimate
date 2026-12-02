@@ -316,6 +316,7 @@ test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf 
 
     await chooseTheme(page, 'Lac Rouge, nuit')
     await expect(root).not.toHaveAttribute('data-skin')
+    await expect(root).toHaveCSS('--radius', '14px')
     // Néon et HUD gardent la police de base de l’appli (choix de l’utilisateur).
     const space = page.getByRole('button', { name: 'Thèmes', exact: true })
     const font = await space.evaluate((element) => getComputedStyle(element).font)
@@ -323,7 +324,6 @@ test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf 
       await chooseTheme(page, name)
       await expect(space).toHaveCSS('font', font)
     }
-    await expect(root).toHaveCSS('--radius', '14px')
   } finally {
     await app.close()
   }
