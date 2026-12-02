@@ -198,6 +198,7 @@ export type Task = {
   status: TaskStatus
   issueNumber: number | null // issue GitHub importée, sinon null
   issueUrl: string | null
+  labels?: string[] // labels GitHub de l'issue importée, absent quand il n'y en a pas
 }
 
 export type TaskPullRequest = {

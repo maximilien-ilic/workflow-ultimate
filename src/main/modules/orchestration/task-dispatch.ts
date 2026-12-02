@@ -12,7 +12,7 @@ import type { AgentSessions } from '../agents/sessions'
 import { projectWorkspaces } from '../projects/ipc'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { branchExists, branchForLocalTask, createWorktree, defaultBranchRef, issueBranch, listWorktrees } from '../projects/worktrees'
-import { taskColumns } from './tasks'
+import { parseTaskRow, taskColumns } from './tasks'
 
 type DispatchRequest = IpcRequest<'tasks:dispatch'>
 type DispatchTask = Task & { branch: string | null; sessionId: string | null; sessionState: AgentState | null }
@@ -22,7 +22,7 @@ const taskInstructions = 'Lis AGENTS.md avant de commencer.\nSpécification : [d
 export function readDispatchTask(
   db: DatabaseSync, { projectId, id }: DispatchRequest, isOpen: AgentSessions['isOpen'],
 ): DispatchTask {
-  const task = db
+  const row = db
     .prepare(
       `
     SELECT ${taskColumns}, agent_branch AS branch, agent_session_id AS sessionId,
@@ -30,8 +30,9 @@ export function readDispatchTask(
     FROM tasks WHERE project_id = ? AND id = ?
   `,
     )
-    .get(projectId, id) as DispatchTask | undefined
-  if (!task) throw new Error(`Tâche inconnue (${id})`)
+    .get(projectId, id) as Record<string, unknown> | undefined
+  if (!row) throw new Error(`Tâche inconnue (${id})`)
+  const task = parseTaskRow(row) as DispatchTask
   const canReplace = !task.sessionId || (task.sessionState === 'error' && !isOpen(task.sessionId))
   if (task.status !== 'todo' || !canReplace) throw new Error('Cette tâche a déjà été prise en charge.')
   return task

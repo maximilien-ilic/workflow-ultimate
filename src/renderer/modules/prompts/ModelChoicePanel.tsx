@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import {
-  claudeModels, creditLevels, creditSuggestion, efforts, routeFor, toLaunchChoice,
+  claudeModels, creditLevels, creditSuggestion, efforts, routeFor, staleModel, toLaunchChoice,
   type CreditLevel, type Effort, type LaunchChoice, type ModelChoice, type RoutedAgent,
 } from '../../../shared/model-routing'
 import type { ModelRouting } from '../../../shared/routing-settings'
@@ -44,6 +44,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
   const size = forced ?? evaluation?.size
   const edited = edit?.key === `${agent}:${size}` ? edit.route : null
   const route = size && (edited ?? routeFor(agent, size, routing.routes, models))
+  const stale = size ? staleModel(agent, size, routing.routes, models) : null
   const model = route ? route.model : undefined
   const effort = route ? route.effort : undefined
   const suggestion = size ? creditSuggestion(agent, size, routing.credits) : null
@@ -105,6 +106,11 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
           </select>
         </label>
       </div>
+      {stale && !edited && (
+        <p className="model-choice-note" role="status">
+          Le modèle mémorisé « {stale} » n’est plus proposé par Codex : {route?.model ? `repli sur ${route.model}` : 'le CLI choisira son modèle'}.
+        </p>
+      )}
       {suggestion && (
         <p className="model-choice-note" role="status">
           {suggestion.reason}.{' '}

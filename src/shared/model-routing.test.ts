@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creditSuggestion, defaultRoute, routeFor, toLaunchChoice, type CodexModel } from './model-routing'
+import { creditSuggestion, defaultRoute, routeFor, staleModel, toLaunchChoice, type CodexModel } from './model-routing'
 
 const listed = (...names: string[]): CodexModel[] =>
   names.map((model, index) => ({ model, isDefault: index === 0 }))
@@ -42,6 +42,32 @@ describe('routeFor', () => {
     const overrides = { 'claude-code': { small: { model: 'opus', effort: 'max' as const } } }
     expect(routeFor('claude-code', 'small', overrides, [])).toEqual({ model: 'opus', effort: 'max' })
     expect(routeFor('claude-code', 'medium', overrides, [])).toEqual({ model: 'sonnet', effort: 'high' })
+  })
+})
+
+describe('préférence Codex mémorisée absente de la liste', () => {
+  const overrides = { codex: { large: { model: 'gpt-5-retired', effort: 'max' as const } } }
+  const models = listed('gpt-6.2-sol', 'gpt-6.2-astra')
+
+  it('revient à la table par défaut et signale le modèle obsolète', () => {
+    expect(staleModel('codex', 'large', overrides, models)).toBe('gpt-5-retired')
+    expect(routeFor('codex', 'large', overrides, models)).toEqual({ model: 'gpt-6.2-astra', effort: 'high' })
+  })
+
+  it('garde la préférence quand le modèle est listé', () => {
+    const current = { codex: { large: { model: 'gpt-6.2-sol', effort: 'max' as const } } }
+    expect(staleModel('codex', 'large', current, models)).toBeNull()
+    expect(routeFor('codex', 'large', current, models)).toEqual({ model: 'gpt-6.2-sol', effort: 'max' })
+  })
+
+  it('garde la préférence tant que la liste est indisponible', () => {
+    expect(staleModel('codex', 'large', overrides, [])).toBeNull()
+    expect(routeFor('codex', 'large', overrides, []).model).toBe('gpt-5-retired')
+  })
+
+  it('ne vérifie pas les alias de Claude Code dans la liste de Codex', () => {
+    const claude = { 'claude-code': { small: { model: 'opus', effort: 'low' as const } } }
+    expect(staleModel('claude-code', 'small', claude, models)).toBeNull()
   })
 })
 

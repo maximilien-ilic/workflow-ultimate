@@ -6,7 +6,7 @@ import { ModelChoicePanel } from '../prompts/ModelChoicePanel'
 
 export type SendTask = (agent: AgentSession['agent'], choice?: LaunchChoice) => Promise<boolean>
 
-export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'body'>; send: SendTask }) {
+export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'body' | 'labels'>; send: SendTask }) {
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [agent, setAgent] = useState<AgentSession['agent']>('claude-code')
@@ -42,8 +42,8 @@ export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'b
           <option value="codex">{agentLabel.codex}</option>
         </select>
       </label>
-      {/* shortcut: les labels GitHub ne sont pas stockés avec la tâche, le signal size: reste donc inutilisé ici ; à brancher si la synchro des issues les conserve. */}
-      <ModelChoicePanel agent={agent} text={`${task.title}\n${task.body}`} onAgentChange={setAgent} onChange={setChoice} />
+      <ModelChoicePanel agent={agent} text={`${task.title}\n${task.body}`} labels={task.labels}
+        onAgentChange={setAgent} onChange={setChoice} />
       <button type="submit" disabled={sending}>
         {sending ? 'Envoi…' : 'Envoyer'}
       </button>

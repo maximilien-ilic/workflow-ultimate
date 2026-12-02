@@ -139,6 +139,28 @@ test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec 
   }
 })
 
+test('tient compte du label size: de l’issue importée pour proposer la taille', async () => {
+  const { app, page, projectId } = await launchTaskProject()
+  try {
+    const [task] = await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Bonjour', body: '' }),
+      projectId,
+    )
+    if (!task) throw new Error('Tâche de test introuvable')
+    {
+      using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'))
+      db.prepare('UPDATE tasks SET github_labels = ? WHERE id = ?').run(JSON.stringify(['bug', 'size:L']), task.id)
+    }
+    const board = await openBoard(page)
+    const card = board.getByRole('listitem').filter({ hasText: task.title })
+    await card.getByRole('button', { name: 'Envoyer à un agent' }).click()
+    await expect(card.getByText('Tâche moyenne', { exact: true })).toBeVisible()
+    await expect(card.getByText('Pourquoi : ticket size:L.', { exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
 test('la carte affiche la PR et la CI déjà lues par la vérification de la tâche', async () => {
   const bin = join(dir, 'bin')
   const log = join(dir, 'gh.log')
