@@ -36,7 +36,7 @@ export function registerTaskHandlers(
   handle('tasks:cardDetails', ({ projectId }) => {
     getProject(db, projectId)
     const rows = db.prepare(`
-      SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state
+      SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state, model
       FROM tasks LEFT JOIN agent_sessions ON agent_sessions.id = tasks.agent_session_id
       WHERE project_id = ? AND (agent_branch IS NOT NULL OR agent_sessions.id IS NOT NULL)
     `).all(projectId) as {
@@ -45,10 +45,11 @@ export function registerTaskHandlers(
       sessionId: string | null
       kind: AgentSession['agent'] | null
       state: AgentState | null
+      model: string | null
     }[]
-    return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state }) => [id, {
+    return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state, model }) => [id, {
       branch,
-      agent: sessionId && kind && state ? { id: sessionId, kind, state } : null,
+      agent: sessionId && kind && state ? { id: sessionId, kind, state, ...(model && { model }) } : null,
       pullRequest: transitions.pullRequest(id, branch, sessionId),
     }]))
   })

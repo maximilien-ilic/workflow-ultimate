@@ -25,6 +25,7 @@ export function TaskCardMetadata({ detail, currentState, queued, issue }: {
         <div className="task-card-agent">
           <AgentPortrait sessionId={agent.id} agent={agent.kind} size={24} />
           <span>{agentLabel[agent.kind]}</span>
+          {agent.model && <span>{agent.model}</span>}
           <AgentStateIcon state={state} />
           <span>{stateLabel[state].text}</span>
         </div>

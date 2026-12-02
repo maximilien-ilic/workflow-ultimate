@@ -41,7 +41,7 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 
 ## 4. Tokens visuels
 
-« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit », « Ville de nuit », « Sel » et « Crépuscule » sont fournis.
+« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit », « Ville de nuit », « Sel » et « Crépuscule » sont fournis, ainsi que les thèmes à effet « Sakura », « Aurore », « Synthwave », « Phosphore », « Abysses », « Braises », « Pluie néon » et « Automne ».
 
 | Groupe | Tokens | Lac Rouge, jour |
 |---|---|---|
@@ -54,12 +54,12 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 
 Le terminal reprend le texte, le fond et la sélection du thème. Il dérive ses 16 couleurs ANSI à partir de teintes distinctes et des tokens du thème, avec un contraste d’au moins 4,5:1 sur le fond composé des thèmes fournis, y compris à l’opacité minimale. Monaco utilise les mêmes tokens pour sa coloration syntaxique et ses marqueurs de diff. Les erreurs sont signalées par la couleur d’erreur du thème, ✕ et un libellé.
 
-Le thème actif et les thèmes personnels sont enregistrés dans les réglages de l’application. Le choix d’un ancien profil est migré au premier lancement. À la lecture des réglages, les tokens absents prennent les valeurs du mode correspondant et les thèmes irrécupérables sont écartés individuellement. L’éditeur exporte un objet JSON avec `name`, `scheme` (`light` ou `dark`) et `colors`. Les couleurs sont au format `#RRGGBB`. Les thèmes fournis peuvent servir de base à un thème personnel. L’éditeur signale les combinaisons de texte sous 4,5:1. « Suivre le thème KDE » applique les couleurs KDE lisibles et conserve la palette de l’application comme repli.
+Le thème actif et les thèmes personnels sont enregistrés dans les réglages de l’application. Le choix d’un ancien profil est migré au premier lancement. À la lecture des réglages, les tokens absents prennent les valeurs du mode correspondant et les thèmes irrécupérables sont écartés individuellement. L’éditeur exporte un objet JSON avec `name`, `scheme` (`light` ou `dark`) et `colors`. Les couleurs sont au format `#RRGGBB`. `background`, `effect`, `radius` et `skin` sont facultatifs et leurs valeurs viennent des listes fermées de `theme-settings.ts`. Une valeur inconnue est ignorée. Un habillage (`skin`) est un style fourni par l’application, jamais un CSS importé ; il n’utilise ni `clip-path` ni `transform` sur les tuiles. Les thèmes fournis peuvent servir de base à un thème personnel. L’éditeur signale les combinaisons de texte sous 4,5:1. « Suivre le thème KDE » applique les couleurs KDE lisibles et conserve la palette de l’application comme repli.
 
 - **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
 - **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
 - **Icônes** : Lucide, trait de 1,5 px. Les actions avec une icône seule gardent un libellé accessible.
-- **Fond** : Dérive, Lac, Brume et Paysage flou utilisent les tokens du paysage. Le Lac évolue à 10 images/s au plus et la neige à 30 images/s au plus. La neige se place derrière les tuiles et devant la scène 3D. Les deux animations s’arrêtent quand la fenêtre est masquée ou quand le mouvement est réduit.
+- **Fond** : les fonds utilisent les tokens du paysage. Ils évoluent à 10 images/s au plus et les effets à 30 images/s au plus. L’effet se place derrière les tuiles et devant la scène 3D. Les animations s’arrêtent quand la fenêtre est masquée ou quand le mouvement est réduit.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
 ## 5. Raccourcis par défaut
@@ -100,7 +100,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 ## 6. Accessibilité
 
-- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans les cinq thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
+- Contraste du texte d'au moins 4.5:1 (WCAG AA) dans tous les thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
 

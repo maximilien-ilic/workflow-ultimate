@@ -14,7 +14,7 @@ import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
 type Identity = { id: string; agent: AgentKind; cwd: string; external_id: string | null }
-type Row = Identity & { state: AgentState; updated_at: number }
+type Row = Identity & { state: AgentState; updated_at: number; model: string | null; effort: string | null }
 type Live = {
   terminalId: string
   owner: WebContents
@@ -86,6 +86,8 @@ export function registerAgentHandlers(
     agent: r.agent,
     cwd: r.cwd,
     state: r.state,
+    ...(r.model && { model: r.model }),
+    ...(r.effort && { effort: r.effort }),
     terminalId: live.get(r.id)?.terminalId ?? null,
     updatedAt: r.updated_at,
   })
@@ -174,7 +176,7 @@ export function registerAgentHandlers(
   async function launch(
     session: Identity,
     resume: boolean,
-    req: { terminalId: string; prompt?: string; cols: number; rows: number },
+    req: Pick<IpcRequest<'agents:start'>, 'terminalId' | 'prompt' | 'cols' | 'rows' | 'model' | 'effort' | 'size'>,
     owner: WebContents,
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
@@ -188,16 +190,22 @@ export function registerAgentHandlers(
             resumeId: resume ? (externalId ?? undefined) : undefined,
             prompt: req.prompt,
             notify: opts.notify,
+            model: req.model,
+            effort: req.effort,
           })
-        : claudeArgs({ sessionId: id, resume, prompt: req.prompt, notify: opts.notify, statusLine: ownStatusLine(cwd) })
+        : claudeArgs({
+            sessionId: id, resume, prompt: req.prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            statusLine: ownStatusLine(cwd),
+          })
     const now = Date.now()
     const before = resume ? row(id) : undefined // dernier état durable, restauré si le PTY refuse la reprise
     if (resume)
       db.prepare("UPDATE agent_sessions SET state = 'starting', updated_at = ? WHERE id = ?").run(now, id)
     else
       db.prepare(
-        "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, ?, ?, 'starting', ?, ?)",
-      ).run(id, agent, cwd, now, now)
+        `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model, effort, size)
+         VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
+      ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
     if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
     live.set(id, { terminalId: req.terminalId, owner })
     byTerminal.set(req.terminalId, id)

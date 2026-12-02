@@ -16,6 +16,7 @@ import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
+import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { startPtyHost } from './modules/terminals/pty-host'
@@ -104,6 +105,7 @@ async function startWhenReady(): Promise<void> {
     socketPath: socketPath ?? '',
     bins,
   })
+  registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents, automation.activity.recordPullRequest)
   const stopAutomation = automation.start(agents)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)

@@ -3,6 +3,7 @@ import { appearanceSchema } from './appearance-settings'
 import { normalizeKeybinding, paletteKeybinding, panelCommandBindings } from './keybindings'
 import { decodeStoredTheme, themeSettingsSchema } from './theme-settings'
 import { defaultSettings, maxPanelWidth, minPanelWidth } from './layout-defaults'
+import { modelRoutingSchema, type ModelRouting } from './routing-settings'
 
 const width = z.number().int().min(minPanelWidth).max(maxPanelWidth)
 const panel = z.strictObject({ width, visible: z.boolean() })
@@ -58,7 +59,11 @@ export const settingsSchema = z.strictObject({
 export type Settings = z.output<typeof settingsSchema>
 export const DEFAULT_AGENT_CONCURRENCY = 3
 export const agentConcurrency = z.int().positive()
-export type StoredSettings = Settings & { notificationSound?: boolean; maxConcurrentAgents?: number }
+export type StoredSettings = Settings & {
+  notificationSound?: boolean
+  maxConcurrentAgents?: number
+  modelRouting?: ModelRouting
+}
 
 function storedPanel(defaults: Settings['layout']['left']) {
   return z
@@ -80,6 +85,7 @@ const storedSettings = z
     appearance: appearanceSchema,
     notificationSound: z.boolean().optional().catch(undefined),
     maxConcurrentAgents: agentConcurrency.optional().catch(undefined),
+    modelRouting: modelRoutingSchema.optional().catch(undefined),
   })
   .catch(defaultSettings)
 

@@ -1,0 +1,25 @@
+/* Habillages : la forme change, pas la structure. Pas de clip-path ni de transform sur une
+   tuile, car ils couperaient le focus, les menus et les ombres de son contenu. */
+
+/* Les lueurs dépassent des tuiles sans rendre la zone centrale défilable. */
+:root:is([data-skin='soft'], [data-skin='neon']) .shell-center {
+  overflow: clip;
+  overflow-clip-margin: 24px;
+}
+
+:root[data-skin='soft'] :is(.shell-tile, .terminal-pane) {
+  box-shadow: 0 10px 34px color-mix(in srgb, var(--lake) 18%, transparent);
+}
+
+:root[data-skin='neon'] :is(.shell-tile, .terminal-pane) {
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--accent) 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent);
+}
+
+:root[data-skin='crt'] .shell { text-shadow: 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent); }
+:root[data-skin='crt'] :is(.terminal-host, .review-editor, .monaco-editor) { text-shadow: none; }
+/* Les lignes restent derrière les tuiles pour ne pas assombrir le texte. */
+:root[data-skin='crt'] .shell-grain {
+  background: repeating-linear-gradient(rgb(0 0 0 / 30%) 0 1px, transparent 1px 3px);
+}

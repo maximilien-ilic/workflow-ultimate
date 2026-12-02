@@ -221,3 +221,17 @@ it('refuse une nouvelle source si la base migrée contient déjà les issues d�
   await syncIssues(previous, PROJECT)
   expect(tasks.list(PROJECT)).toEqual([{ ...before[0], status: 'done' }])
 })
+
+it('garde les labels des issues, les met à jour et n’en invente pas aux autres tâches', async () => {
+  setPage(1, { count: 2, issues: [{ ...issue(12, 'open'), labels: ['size:L', 'bug'] }, issue(7, 'open')] })
+  await syncIssues(db, PROJECT)
+  const tasks = createTasks(db)
+  expect(tasks.list(PROJECT).map(({ issueNumber, labels }) => [issueNumber, labels])).toEqual([
+    [12, ['size:L', 'bug']],
+    [7, undefined],
+  ])
+  setPage(1, { count: 2, issues: [{ ...issue(12, 'open'), labels: ['size:S'] }, { ...issue(7, 'open'), labels: [] }] })
+  await syncIssues(db, PROJECT)
+  expect(tasks.list(PROJECT).map(({ labels }) => labels)).toEqual([['size:S'], undefined])
+  expect(tasks.create(PROJECT, { title: 'Locale', body: '' })).not.toHaveProperty('labels')
+})

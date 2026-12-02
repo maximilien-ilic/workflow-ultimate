@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
+import { efforts, type CodexModel } from './model-routing'
+import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, settingsSchema, type Settings } from './settings'
+import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 
 // Contrat unique main ↔ renderer. Pas d'import Node ni DOM ici.
@@ -45,6 +48,11 @@ export type TerminalHistory = z.infer<typeof terminalHistorySchema>
 export const taskStatuses = ['todo', 'doing', 'review', 'done'] as const
 // Partagée avec l'import des issues GitHub : une tâche importée doit rester éditable.
 const agentKind = z.enum(['claude-code', 'codex'])
+const launchChoice = {
+  model: modelName.optional(),
+  effort: z.enum(efforts).optional(),
+  size: z.enum(taskSizes).optional(),
+}
 export const TASK_BODY_MAX_LENGTH = 20_000
 const taskDraft = { title: z.string().trim().min(1, 'titre vide').max(256), body: z.string().max(TASK_BODY_MAX_LENGTH) }
 const taskId = z.number().int().positive()
@@ -106,6 +114,7 @@ export const ipcRequestSchemas = {
       cwd: absolutePath,
       agent: agentKind,
       prompt: z.string().max(maxAgentPromptLength).optional(),
+      ...launchChoice,
       cols: dimension,
       rows: dimension,
     })
@@ -114,6 +123,9 @@ export const ipcRequestSchemas = {
     .object({ sessionId: z.uuid(), terminalId: z.uuid(), cols: dimension, rows: dimension })
     .strict(),
   'agents:list': z.object({}).strict(),
+  'prompts:models': z.object({}).strict(),
+  'prompts:routing': z.object({}).strict(),
+  'prompts:saveRouting': modelRoutingSchema,
   'agents:resumable': z.object({}).strict(),
   // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
   'credits:get': z.strictObject({ refresh: z.boolean() }),
@@ -177,7 +189,7 @@ export const ipcRequestSchemas = {
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
   'settings:setAgentConcurrency': z.strictObject({ max: agentConcurrency }),
-  'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind }),
+  'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind, ...launchChoice }),
   'bubbles:list': z.object({}).strict(),
   'bubbles:add': z.object({
     sessionId: z.uuid(), kind: z.enum(bubbleKinds), text: z.string().trim().min(1).max(maxBubbleLength),
@@ -201,6 +213,7 @@ export type Task = {
   status: TaskStatus
   issueNumber: number | null // issue GitHub importée, sinon null
   issueUrl: string | null
+  labels?: string[] // labels GitHub de l'issue importée, absent quand il n'y en a pas
 }
 
 export type TaskPullRequest = {
@@ -210,7 +223,7 @@ export type TaskPullRequest = {
 }
 export type TaskCardDetails = {
   branch: string | null
-  agent: { id: string; kind: AgentSession['agent']; state: AgentState } | null
+  agent: { id: string; kind: AgentSession['agent']; state: AgentState; model?: string } | null
   pullRequest: TaskPullRequest | null
 }
 
@@ -259,6 +272,8 @@ export type AgentSession = {
   agent: IpcRequest<'agents:start'>['agent']
   cwd: string
   state: AgentState
+  model?: string // modèle choisi au lancement, absent quand il n'est pas connu
+  effort?: string
   terminalId: string | null // null : pas de terminal ouvert dans cette exécution de l'appli
   updatedAt: number
 }
@@ -321,6 +336,9 @@ interface IpcResponses {
   'agents:start': AgentSession
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
+  'prompts:models': CodexModel[]
+  'prompts:routing': ModelRouting
+  'prompts:saveRouting': ModelRouting
   'agents:resumable': AgentSession[]
   'credits:get': AgentCredits[]
   'schedule:list': ScheduledPrompt[]

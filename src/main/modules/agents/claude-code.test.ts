@@ -77,4 +77,16 @@ describe('claudeArgs', () => {
     expect(args.indexOf('--dangerously-skip-permissions')).toBe(args.length - 1)
     expect(args.at(-2)).toBe('--')
   })
+
+  it('passe le modèle et l’effort choisis avant le prompt', () => {
+    const args = claudeArgs({ sessionId: id, resume: false, prompt: 'Fais-le', notify, model: 'opus', effort: 'high' })
+    expect(args.slice(4, 8)).toEqual(['--model', 'opus', '--effort', 'high'])
+    expect(args.slice(-2)).toEqual(['--', 'Fais-le'])
+  })
+
+  it('ne change ni le modèle ni l’effort d’une session reprise', () => {
+    const args = claudeArgs({ sessionId: id, resume: true, notify, model: 'opus', effort: 'high' })
+    expect(args).not.toContain('--model')
+    expect(args).not.toContain('--effort')
+  })
 })

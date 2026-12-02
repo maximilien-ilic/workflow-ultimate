@@ -363,3 +363,38 @@ it.each(['code', 'review', 'other'] as const)(
     }
   },
 )
+
+describe('modèle et effort choisis au lancement', () => {
+  const choice = { model: 'opus', effort: 'high', size: 'large' } as const
+
+  it('transmet le choix au CLI, le garde en base et l’expose dans la session', async () => {
+    spawn.mockResolvedValue(1)
+    const session = (await call('agents:start', {
+      terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size, ...choice,
+    })) as { id: string; model?: string; effort?: string }
+    const args = spawn.mock.calls.at(-1)![0].args as string[]
+    expect(args).toEqual(expect.arrayContaining(['--model', 'opus', '--effort', 'high']))
+    expect(session).toMatchObject({ model: 'opus', effort: 'high' })
+    expect(db.prepare('SELECT model, effort, size, retries FROM agent_sessions WHERE id = ?').get(session.id)).toEqual({
+      model: 'opus', effort: 'high', size: 'large', retries: 0,
+    })
+  })
+
+  it('n’ajoute aucun champ à une session sans choix', async () => {
+    spawn.mockResolvedValue(1)
+    const session = await call('agents:start', {
+      terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size,
+    })
+    expect(session).not.toHaveProperty('model')
+    expect(spawn.mock.calls.at(-1)![0].args).not.toContain('--model')
+  })
+
+  it.each([{ model: '--dangerously-skip-permissions' }, { model: 'a b' }, { effort: 'ultra' }])(
+    'refuse %j',
+    async (invalid) => {
+      await expect(
+        call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', ...size, ...invalid }),
+      ).rejects.toThrow()
+    },
+  )
+})

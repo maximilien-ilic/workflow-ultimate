@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { stateLabel } from '../agents/agent-store'
 import type { Appearance } from '../../../shared/appearance-settings'
-import { Snow } from '../shell/Snow'
+import { EffectLayer } from '../shell/EffectLayer'
 import { Button } from '../shell/design-primitives'
 import { getThemeColors, subscribeTheme } from '../shell/app-theme'
 import { selectCityMascots } from './agent-selection'
@@ -15,11 +15,11 @@ import './city.css'
 
 export default function CityView({
   data,
-  snow,
+  appearance,
   onOpenTerminal,
 }: {
   data: CityData
-  snow: Required<Appearance>['snow']
+  appearance: Required<Appearance>
   onOpenTerminal: (id: string) => void
 }) {
   const colors = useSyncExternalStore(subscribeTheme, getThemeColors)
@@ -104,7 +104,7 @@ export default function CityView({
     <section className="city-view" aria-label="Ville">
       <div className="city-landscape">
         <div className="city-viewport" ref={viewport} hidden={failed}>
-          {ready && !failed && <Snow mode={snow} />}
+          {ready && !failed && <EffectLayer appearance={appearance} />}
           {labels.map(([id, label]) => (
             <span
               key={id}
