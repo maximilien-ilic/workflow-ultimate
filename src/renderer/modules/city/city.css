@@ -95,6 +95,12 @@
   white-space: nowrap;
 }
 
+.city-badge-text .city-badge-model {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .city-badge-text :is(b, small) > :not(.city-badge-name) {
   flex: none;
 }

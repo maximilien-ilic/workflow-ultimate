@@ -108,7 +108,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
       </div>
       {stale && !edited && (
         <p className="model-choice-note" role="status">
-          Le modèle mémorisé « {stale} » n’est plus proposé par Codex : {route?.model ? `repli sur ${route.model}` : 'le CLI choisira son modèle'}.
+          Le modèle mémorisé « {stale} » n’est pas confirmé par la liste de Codex : {route?.model ? `repli sur ${route.model}` : 'le CLI choisira son modèle'}.
         </p>
       )}
       {suggestion && (

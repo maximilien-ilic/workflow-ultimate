@@ -33,10 +33,10 @@ export function BadgeText({ session, name, species }: { session: AgentSession; n
       <small>
         <span className="city-badge-name">
           {jobs[species].name} · {agentLabel[session.agent]}
-          {session.model && ` · ${session.model}`}
         </span>
         <span> · {stateLabel[session.state].text}</span>
       </small>
+      {session.model && <small className="city-badge-model">{session.model}</small>}
     </span>
   )
 }

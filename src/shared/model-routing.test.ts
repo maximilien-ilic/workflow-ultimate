@@ -60,9 +60,15 @@ describe('préférence Codex mémorisée absente de la liste', () => {
     expect(routeFor('codex', 'large', current, models)).toEqual({ model: 'gpt-6.2-sol', effort: 'max' })
   })
 
-  it('garde la préférence tant que la liste est indisponible', () => {
-    expect(staleModel('codex', 'large', overrides, [])).toBeNull()
-    expect(routeFor('codex', 'large', overrides, []).model).toBe('gpt-5-retired')
+  it('ne propose pas la préférence tant que le catalogue n’a pas confirmé le modèle', () => {
+    expect(staleModel('codex', 'large', overrides, [])).toBe('gpt-5-retired')
+    expect(routeFor('codex', 'large', overrides, [])).toEqual({ model: null, effort: 'high' })
+  })
+
+  it('garde un choix sans modèle précis, même sans catalogue', () => {
+    const effortOnly = { codex: { large: { model: null, effort: 'max' as const } } }
+    expect(staleModel('codex', 'large', effortOnly, [])).toBeNull()
+    expect(routeFor('codex', 'large', effortOnly, [])).toEqual({ model: null, effort: 'max' })
   })
 
   it('ne vérifie pas les alias de Claude Code dans la liste de Codex', () => {

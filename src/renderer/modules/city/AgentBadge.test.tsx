@@ -12,12 +12,15 @@ const session = (extra: Partial<AgentSession> = {}): AgentSession => ({
 const render = (value: AgentSession) =>
   renderToStaticMarkup(<BadgeText session={value} name="Sorrel" species="renard" />)
 
-it('affiche le modèle connu à côté de l’agent, avant l’état', () => {
-  const html = render(session({ model: 'gpt-6.2-sol' }))
-  expect(html).toContain('Codex · gpt-6.2-sol')
-  expect(html.indexOf('gpt-6.2-sol')).toBeLessThan(html.indexOf('travaille'))
+it('affiche le modèle sur sa propre ligne, hors du texte tronqué qui précède l’état', () => {
+  const model = 'un-modele-vraiment-tres-long-pour-le-badge-de-la-mascotte'
+  const html = render(session({ model }))
+  expect(html).toContain(`<small class="city-badge-model">${model}</small>`)
+  const truncated = [...html.matchAll(/<span class="city-badge-name">(.*?)<\/span>/g)].map(([, text]) => text)
+  expect(truncated.join('')).not.toContain(model)
+  expect(html).toContain('<span> · travaille</span>')
 })
 
 it('n’affiche aucun modèle quand il est inconnu', () => {
-  expect(render(session())).not.toContain('gpt')
+  expect(render(session())).not.toContain('city-badge-model')
 })

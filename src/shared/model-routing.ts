@@ -53,8 +53,8 @@ export function toLaunchChoice(route: ModelChoice, size: TaskSize): LaunchChoice
   return { ...(route.model && { model: route.model }), effort: route.effort, size }
 }
 
-// Un modèle Codex mémorisé que la liste chargée ne contient plus (changement de compte ou de catalogue).
-// Tant que la liste est vide (indisponible), on ne peut rien affirmer et la préférence est gardée.
+// Un modèle Codex mémorisé que le catalogue ne confirme pas : absent de la liste (changement de compte ou de
+// catalogue), ou liste pas encore chargée ou indisponible. Dans les deux cas on ne l'envoie pas au CLI.
 export function staleModel(
   agent: RoutedAgent,
   size: TaskSize,
@@ -62,7 +62,7 @@ export function staleModel(
   codex: readonly CodexModel[],
 ): string | null {
   const saved = overrides?.[agent]?.[size]?.model
-  if (agent !== 'codex' || !saved || codex.length === 0) return null
+  if (agent !== 'codex' || !saved) return null
   return codex.some(({ model }) => model === saved) ? null : saved
 }
 
