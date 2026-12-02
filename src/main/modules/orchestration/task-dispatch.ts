@@ -12,7 +12,7 @@ import type { AgentSessions } from '../agents/sessions'
 import { projectWorkspaces } from '../projects/ipc'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { branchExists, branchForLocalTask, createWorktree, defaultBranchRef, issueBranch, listWorktrees } from '../projects/worktrees'
-import { taskColumns } from './tasks'
+import { parseTaskRow, taskColumns } from './tasks'
 
 type DispatchRequest = IpcRequest<'tasks:dispatch'>
 type DispatchTask = Task & { branch: string | null; sessionId: string | null; sessionState: AgentState | null }
@@ -22,7 +22,7 @@ const taskInstructions = 'Lis AGENTS.md avant de commencer.\nSpécification : [d
 export function readDispatchTask(
   db: DatabaseSync, { projectId, id }: DispatchRequest, isOpen: AgentSessions['isOpen'],
 ): DispatchTask {
-  const task = db
+  const row = db
     .prepare(
       `
     SELECT ${taskColumns}, agent_branch AS branch, agent_session_id AS sessionId,
@@ -30,8 +30,9 @@ export function readDispatchTask(
     FROM tasks WHERE project_id = ? AND id = ?
   `,
     )
-    .get(projectId, id) as DispatchTask | undefined
-  if (!task) throw new Error(`Tâche inconnue (${id})`)
+    .get(projectId, id) as Record<string, unknown> | undefined
+  if (!row) throw new Error(`Tâche inconnue (${id})`)
+  const task = parseTaskRow(row) as DispatchTask
   const canReplace = !task.sessionId || (task.sessionState === 'error' && !isOpen(task.sessionId))
   if (task.status !== 'todo' || !canReplace) throw new Error('Cette tâche a déjà été prise en charge.')
   return task
@@ -112,6 +113,12 @@ function linkSession(db: DatabaseSync, { id, projectId }: DispatchRequest, sessi
   )
 }
 
+function countRetry(db: DatabaseSync, previousId: string, sessionId: string): void {
+  db.prepare(
+    'UPDATE agent_sessions SET retries = COALESCE((SELECT retries FROM agent_sessions WHERE id = ?), 0) + 1 WHERE id = ?',
+  ).run(previousId, sessionId)
+}
+
 export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions, 'start' | 'isOpen'>) {
   return async (request: DispatchRequest, owner: WebContents, hasSlot: () => boolean): Promise<boolean> => {
     const task = readDispatchTask(db, request, agents.isOpen)
@@ -130,13 +137,15 @@ export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions,
     if (previous && !setSession.run(null, request.id, request.projectId, previous).changes)
       throw new Error('La session de la tâche a changé pendant la préparation.')
     const terminalId = randomUUID()
+    const { agent, model, effort, size } = request
     const session = await agents.start(
-      { cwd, agent: request.agent, terminalId, prompt: buildPrompt(current), ...terminalSize },
+      { cwd, agent, terminalId, prompt: buildPrompt(current), ...terminalSize, model, effort, size },
       owner,
     ).catch((error: unknown) => {
       if (previous) setSession.run(previous, request.id, request.projectId, null)
       throw error
     })
+    if (previous) countRetry(db, previous, session.id)
     const linked = linkSession(db, request, session.id)
     showTaskAgent(owner, { session, terminalId, branch })
     if (!linked) throw new Error('La tâche a été supprimée pendant le lancement.')

@@ -66,9 +66,10 @@ describe('settings', () => {
     const appearance = {
       background: 'brume', terminalOpacity: 1, panelOpacity: 84,
       liveBackground: 'false', snow: 'always', obsolete: true,
+      effect: 'lasers', effectIntensity: 40,
     }
     const settings = { ...defaultSettings, appearance, orcaImport: { seen: true } }
-    const valid = { background: 'brume', panelOpacity: 84, snow: 'always' }
+    const valid = { background: 'brume', panelOpacity: 84, snow: 'always', effectIntensity: 40 }
     writeFileSync(file, JSON.stringify(settings))
     expect(readSettings(file)).toEqual({ ...settings, appearance: valid })
     expect(settingsSchema.parse(settings).appearance).toEqual(valid)
@@ -108,6 +109,13 @@ describe('settings', () => {
     writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
     expect(readSettings(file).theme).toEqual({ active: defaultThemeId, custom: [clair, sombre] })
     expect(settingsSchema.safeParse({ ...defaultSettings, theme }).success).toBe(false)
+  })
+
+  it('retire un habillage inconnu d’un thème enregistré sans perdre le thème', () => {
+    const custom = { ...builtInThemes[1], id: 'personnel', effect: 'rain' as const }
+    const theme = { active: custom.id, custom: [{ ...custom, skin: 'inconnu', radius: '14px' }] }
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))
+    expect(readSettings(file).theme).toEqual({ active: custom.id, custom: [custom] })
   })
 
   it('conserve le premier thème valide pour un identifiant répété', () => {

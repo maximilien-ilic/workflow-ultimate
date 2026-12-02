@@ -1,5 +1,6 @@
 import { Boxes, ChevronRight, PanelLeft, PanelRight, Plus, Sparkles, Users } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { themeChoice } from '../../../shared/appearance-settings'
 import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
 import type { Settings } from '../../../shared/settings'
@@ -10,11 +11,12 @@ import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import type { useSettings } from './use-settings'
 import { BackgroundCanvas, BackgroundGrain } from './LacRougeLandscape'
-import { Snow } from './Snow'
-import { getThemeColors, subscribeTheme } from './app-theme'
+import { EffectLayer } from './EffectLayer'
+import { getThemeBackground, getThemeColors, subscribeTheme } from './app-theme'
 import { readable, surfaceContrast } from './surface-contrast'
 import logo from '../../../../build/logo.svg?no-inline'
 import './layout.css'
+import './skins.css'
 
 const DesignSystemDemo = import.meta.env.DEV ? lazy(() => import('./DesignSystemDemo')) : null
 
@@ -163,7 +165,8 @@ export function ShellLayout({
   discoverCommands?: () => Promise<readonly Command[]>
 }) {
   const { settings, ready, error, update, appearance } = settingsState
-  const { background, liveBackground, snow, panelOpacity } = appearance
+  const { background, liveBackground, panelOpacity } = appearance
+  const themeBackground = useSyncExternalStore(subscribeTheme, getThemeBackground)
   const shell = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const style = shell.current?.style
@@ -263,9 +266,9 @@ export function ShellLayout({
 
   return (
     <div className="shell" ref={shell}>
-      <BackgroundCanvas kind={background} live={liveBackground && page !== 'city'} />
+      <BackgroundCanvas kind={background === themeChoice ? themeBackground : background} live={liveBackground && page !== 'city'} />
       <BackgroundGrain />
-      {page !== 'city' && <Snow mode={snow} />}
+      {page !== 'city' && <EffectLayer appearance={appearance} />}
       <header className="shell-tile shell-bar">
         <nav aria-label="Espaces de travail" className="shell-spaces">
           <button className="shell-logo" type="button" aria-label="Ouvrir l’accueil"

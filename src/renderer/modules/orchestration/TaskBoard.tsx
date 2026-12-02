@@ -104,8 +104,8 @@ function TaskCard({ task, onMove, onSave, onSend, onRecipe, queued, detail, curr
         {moveButton(-1)}
         <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
         {moveButton(1)}
-        {task.status === 'todo' && !queued && <TaskDispatchForm send={onSend} />}
-        {task.status === 'todo' && !queued && <TaskDispatchForm send={onRecipe} label="Lancer la recette" submitLabel="Lancer" />}
+        {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onSend} />}
+        {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onRecipe} recipe />}
       </div>
     </li>
   )
@@ -350,7 +350,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
                           return false
                         }
                       }}
-                      onSend={(agent) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent }))}
+                      onSend={(agent, choice) => apply(window.wu.invoke('tasks:dispatch', { projectId, id: task.id, agent, ...choice }))}
                       onSave={(draft) => apply(window.wu.invoke('tasks:update', { projectId, id: task.id, ...draft }))} />
                   ))}
                 </ul>

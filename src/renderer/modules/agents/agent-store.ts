@@ -1,6 +1,7 @@
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
 import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import { agentLabel } from '../../../shared/agent-label'
+import type { LaunchChoice } from '../../../shared/model-routing'
 import { terminalStore } from '../terminals/terminal-store'
 import notificationSoundUrl from '../shell/notification.wav'
 
@@ -198,27 +199,30 @@ export function requestAgentStart(
   cwd: string,
   agent: AgentSession['agent'],
   prompt?: string,
+  choice?: LaunchChoice,
 ): Promise<AgentSession> {
-  return window.wu.invoke('agents:start', { terminalId, cwd, agent, prompt, ...agentTerminalSize })
+  return window.wu.invoke('agents:start', { terminalId, cwd, agent, prompt, ...choice, ...agentTerminalSize })
 }
 
 // Lance un agent dans un nouveau terminal ; renvoie l'id du terminal à ouvrir dans un onglet.
 export async function startAgent(
   cwd: string,
   title: string,
-  opts: { agent?: AgentSession['agent']; resumeOf?: string; prompt?: string } = {},
+  opts: { agent?: AgentSession['agent']; resumeOf?: string; prompt?: string; choice?: LaunchChoice } = {},
 ): Promise<string> {
   const { agent = 'claude-code', resumeOf } = opts
   const terminalId = crypto.randomUUID()
   const session = resumeOf
     ? await window.wu.invoke('agents:resume', { sessionId: resumeOf, terminalId, ...agentTerminalSize })
-    : await requestAgentStart(terminalId, cwd, agent, opts.prompt)
+    : await requestAgentStart(terminalId, cwd, agent, opts.prompt, opts.choice)
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
   return terminalId
 }
 
-export async function startAgentTab(cwd: string, label: string, agent: AgentSession['agent']): Promise<void> {
+export async function startAgentTab(
+  cwd: string, label: string, agent: AgentSession['agent'], choice?: LaunchChoice,
+): Promise<void> {
   const title = `${agentLabel[agent]} · ${label}`
-  const terminalId = await startAgent(cwd, title, { agent })
+  const terminalId = await startAgent(cwd, title, { agent, choice })
   terminalStore.openAttachedTab(cwd, title, terminalId, true)
 }

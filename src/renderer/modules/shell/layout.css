@@ -13,7 +13,7 @@
 
 .shell [hidden] { display: none; }
 
-:is(.shell-landscape, .shell-grain, .shell-snow) {
+:is(.shell-landscape, .shell-grain, .shell-effect) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -23,7 +23,7 @@
 
 .shell-landscape { z-index: -3; background: var(--sky-low); }
 .shell-grain { z-index: -2; }
-.shell > .shell-snow { z-index: -1; }
+.shell > .shell-effect { z-index: -1; }
 
 .shell-tile {
   --fg: var(--tile-ink-fg);

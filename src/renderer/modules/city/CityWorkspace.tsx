@@ -8,10 +8,10 @@ function showTerminal(id: string) {
   terminalStore.showPane(id)
 }
 
-export default function CityWorkspace({ targets, snow }: {
+export default function CityWorkspace({ targets, appearance }: {
   targets: WorktreeSelection[]
-  snow: Required<Appearance>['snow']
+  appearance: Required<Appearance>
 }) {
   const data = useCityData(targets)
-  return <CityView data={data} snow={snow} onOpenTerminal={showTerminal} />
+  return <CityView data={data} appearance={appearance} onOpenTerminal={showTerminal} />
 }

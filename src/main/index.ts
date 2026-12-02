@@ -17,6 +17,7 @@ import { registerReviewHandlers } from './modules/review/ipc'
 import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerRecipes } from './modules/orchestration/recipes-ipc'
+import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { startPtyHost } from './modules/terminals/pty-host'
@@ -101,6 +102,7 @@ async function startWhenReady(): Promise<void> {
       codex: process.env['WU_CODEX_BIN'] || 'codex',
     },
   })
+  registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents)
   registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)

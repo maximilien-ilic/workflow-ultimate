@@ -11,9 +11,11 @@ const MAX_ISSUE_PAGES = 10
 // gh écarte les pull requests (aussi listées par /issues) et tronque les corps : chaque page reste bornée.
 // `count` compte la page brute, pour savoir si GitHub en a d'autres.
 const PAGE_FILTER = '{count: length, issues: [.[] | select(.pull_request | not) | '
-  + `{number, title, body: ((.body // "")[0:${TASK_BODY_MAX_LENGTH}]), state, url: .html_url}]}`
+  + `{number, title, body: ((.body // "")[0:${TASK_BODY_MAX_LENGTH}]), state, url: .html_url, labels: [.labels[]?.name]}]}`
 
 const GITHUB_HOST = 'github.com'
+const MAX_LABELS = 50
+const MAX_LABEL_LENGTH = 100
 const githubRepo = z.object({ nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/), url: z.url() })
 const issuePage = z.object({
   count: z.number().int().min(0),
@@ -24,6 +26,7 @@ const issuePage = z.object({
       body: z.string(),
       state: z.enum(['open', 'closed']),
       url: z.url({ protocol: /^https$/ }),
+      labels: z.array(z.string().max(MAX_LABEL_LENGTH)).max(MAX_LABELS).default([]),
     }),
   ),
 })
@@ -51,12 +54,13 @@ async function fetchIssuePage(path: string, source: string, page: number) {
 }
 
 // Le jq de gh compte en caractères Unicode, la limite en unités UTF-16 : on retronque ici.
-const toTask = ({ number, title, body, state, url }: Issue): IssueTask => ({
+const toTask = ({ number, title, body, state, url, labels }: Issue): IssueTask => ({
   title,
   body: body.slice(0, TASK_BODY_MAX_LENGTH),
   status: state === 'closed' ? 'done' : 'todo',
   issueNumber: number,
   issueUrl: url,
+  labels,
 })
 
 // Toutes les pages (bornées) sont lues et validées avant d'écrire : un refus en cours de route n'importe rien.
