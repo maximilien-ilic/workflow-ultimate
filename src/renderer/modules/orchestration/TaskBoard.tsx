@@ -105,7 +105,7 @@ function TaskCard({ task, onMove, onSave, onSend, onRecipe, queued, detail, curr
         <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
         {moveButton(1)}
         {task.status === 'todo' && !queued && <TaskDispatchForm send={onSend} />}
-        {task.status === 'todo' && !queued && <TaskDispatchForm send={onRecipe} label="Lancer la recette" />}
+        {task.status === 'todo' && !queued && <TaskDispatchForm send={onRecipe} label="Lancer la recette" submitLabel="Lancer" />}
       </div>
     </li>
   )

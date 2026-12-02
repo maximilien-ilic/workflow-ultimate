@@ -254,3 +254,31 @@ for (const remoteDefault of [false, true]) {
     }
   })
 }
+
+test('recette : chaque étape est visible, un échec de tests arrête la recette et elle se reprend', async () => {
+  const { app, page, projectId } = await launchTaskProject(undefined, { FAKE_AGENT_SCENARIO: 'success' })
+  try {
+    await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Recette de test', body: '' }),
+      projectId,
+    )
+    const board = await openBoard(page)
+    const card = board.getByRole('listitem').filter({ hasText: 'Recette de test' })
+    await card.getByRole('button', { name: 'Lancer la recette' }).click()
+    await card.getByRole('combobox', { name: 'Agent' }).selectOption('codex')
+    await card.getByRole('button', { name: 'Lancer', exact: true }).click()
+
+    const recipe = board.getByRole('region', { name: 'Recettes' })
+    const steps = recipe.getByRole('list', { name: 'Étapes de la recette' })
+    // Le dossier du worktree n'a pas de package.json : `npm test` échoue à l'étape des tests.
+    await expect(recipe).toContainText('en échec')
+    await expect(steps).toContainText('Worktree : ✓ faite')
+    await expect(steps).toContainText('Agent : ✓ faite')
+    await expect(steps).toContainText('Tests : ✕ en échec')
+    await expect(steps).toContainText('Pull request : ○ à venir')
+    await expect(recipe.getByRole('button', { name: 'Reprendre la recette' })).toBeVisible()
+    await expect(recipe.getByRole('button', { name: /fusion/i })).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})

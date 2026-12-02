@@ -4,7 +4,9 @@ import type { AgentSession } from '../../../shared/ipc'
 
 export type SendTask = (agent: AgentSession['agent']) => Promise<boolean>
 
-export function TaskDispatchForm({ send, label = 'Envoyer à un agent' }: { send: SendTask; label?: string }) {
+export function TaskDispatchForm({ send, label = 'Envoyer à un agent', submitLabel = 'Envoyer' }: {
+  send: SendTask; label?: string; submitLabel?: string
+}) {
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
@@ -40,7 +42,7 @@ export function TaskDispatchForm({ send, label = 'Envoyer à un agent' }: { send
         </select>
       </label>
       <button type="submit" disabled={sending}>
-        {sending ? 'Envoi…' : 'Envoyer'}
+        {sending ? 'Envoi…' : submitLabel}
       </button>
       <button type="button" disabled={sending} onClick={() => setOpen(false)}>
         Annuler l’envoi
