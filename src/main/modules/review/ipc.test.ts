@@ -42,6 +42,9 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
       sessionAgent: vi.fn(),
       start: vi.fn(),
       writeReview: vi.fn(),
+      writePrompt: vi.fn(),
+      liveState: vi.fn(),
+      promptable: vi.fn(),
     }, () => false)
 
     const draft = { path: 'src/fichier.ts', side: 'after', line: 1, body: 'À vérifier' }
@@ -51,6 +54,8 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     await expect(invoke('review:worktreePrState', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:worktreePrState', { ...target, extra: true })).rejects.toThrow(/Requête IPC invalide/)
     await expect(invoke('review:worktreePrState', target)).resolves.toBe('none')
+    await expect(invoke('fixError:ci', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
+    await expect(invoke('fixError:ci', target)).rejects.toThrow(/Aucune pull request/)
     await expect(invoke('review:comments', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:addComment', { ...wrongProject, ...draft }))
       .rejects.toThrow(/n'est pas un worktree de ce projet/)
