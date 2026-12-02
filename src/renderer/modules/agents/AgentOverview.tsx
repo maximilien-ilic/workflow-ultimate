@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { registerCommand } from '../palette/commands'
 import { terminalStore } from '../terminals/terminal-store'
-import { lastLines } from '../terminals/terminal-instances'
+import { lastLines, mountedTerminals } from '../terminals/terminal-instances'
 import { agentStore, stateLabel } from './agent-store'
 import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
 import { elapsed } from './elapsed'
 import { nextWaiting, sortForOverview } from './overview'
 import { AgentPromptQueue } from './AgentPromptQueue'
-import { promptDraft } from './prompt-draft'
+import { fixSelectionPrompt } from '../../../shared/fix-error-prompt'
+import { prepareInAgentOverview, promptDraft } from './prompt-draft'
 import { PromptSendForm } from './PromptSendForm'
 import { useAgentQueue } from './use-agent-queue'
 import './agent-overview.css'
@@ -45,6 +46,18 @@ export function AgentOverview() {
         if (next) terminalStore.showPane(next)
       },
     })
+    const removeFix = registerCommand({
+      id: 'agents.fix-selection',
+      title: 'Corriger l’erreur sélectionnée dans le terminal',
+      run() {
+        const selection = mountedTerminals.get(terminalStore.activePane() ?? '')?.getSelection() ?? ''
+        try {
+          prepareInAgentOverview(fixSelectionPrompt(selection))
+        } catch (error) {
+          window.alert((error as Error).message)
+        }
+      },
+    })
     // La sortie du terminal n'émet pas d'événement React.
     const timer = setInterval(() => {
       if (dialog.current?.open) setNow(Date.now())
@@ -52,6 +65,7 @@ export function AgentOverview() {
     return () => {
       removeOverview()
       removeNext()
+      removeFix()
       clearInterval(timer)
     }
   }, [])

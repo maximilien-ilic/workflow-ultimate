@@ -4,7 +4,7 @@ import type { AgentSession } from '../../../shared/ipc'
 
 export type SendTask = (agent: AgentSession['agent']) => Promise<boolean>
 
-export function TaskDispatchForm({ send }: { send: SendTask }) {
+export function TaskDispatchForm({ send, label = 'Envoyer à un agent' }: { send: SendTask; label?: string }) {
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
@@ -27,7 +27,7 @@ export function TaskDispatchForm({ send }: { send: SendTask }) {
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)}>
-        Envoyer à un agent
+        {label}
       </button>
     )
   return (
