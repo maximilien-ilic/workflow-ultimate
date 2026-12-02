@@ -108,7 +108,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Table de correspondance taille → modèle et effort, modifiable par agent et enregistrée dans les réglages (facultatifs). Claude Code : sonnet/low, sonnet/high, opus/high, opus/xhigh. Codex : la dernière version listée par `codex app-server` (`model/list`) de chaque famille légère, courante, complexe, sinon le modèle par défaut listé, sinon aucun `-m` (jamais de nom inventé).
 - Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
 - Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
-- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche et dans la fiche de la ville quand il est connu.
+- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
