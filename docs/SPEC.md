@@ -29,6 +29,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `review` | Diff d'un worktree, commentaires, commit, push, PR via `gh` | `projects` |
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
+| `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
@@ -101,6 +102,13 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - La fiche de la mascotte et la liste accessible affichent l’état, l’activité connue, la tâche et le worktree. La fiche ouvre le terminal associé s’il est disponible.
 - Les états de PR s’affichent au fil des réponses de GitHub. Lors d’un changement de l’inventaire, les worktrees dont le projet, le chemin et la branche restent identiques conservent le dernier état reçu. Les états des worktrees supprimés ou de leurs anciennes branches disparaissent immédiatement.
 - Le rendu 3D suit le thème à chaud, respecte le mouvement réduit et peut être mis en pause. Il est chargé à l’ouverture de la ville et libéré à sa fermeture. La liste fonctionne aussi sans WebGL.
+
+### prompts
+- Évaluation locale, sans appel à un modèle, de la taille d'une tâche : petite, moyenne, grande ou critique. Les signaux sont bornés (longueur, critères, contextes `@`, conception, risque, label `size:` de l'issue importée, conservé avec la tâche, migration 013) et la raison est affichée. La taille reste modifiable.
+- Table de correspondance taille → modèle et effort, modifiable par agent et enregistrée dans les réglages (facultatifs). Claude Code : sonnet/low, sonnet/high, opus/high, opus/xhigh. Codex : la dernière version listée par `codex app-server` (`model/list`) de chaque famille légère, courante, complexe, sinon le modèle par défaut listé, sinon aucun `-m` (jamais de nom inventé).
+- Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
+- Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
+- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
