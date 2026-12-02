@@ -83,6 +83,17 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
     await expect(sheet.getByText(/feat\/task-/)).toBeVisible()
     await expect(sheet.getByRole('img', { name: /^Portrait de la mascotte/ })).toBeVisible()
 
+    const bubbles = sheet.getByRole('list', { name: 'Bulles de la session' })
+    await sheet.getByLabel('Texte de la bulle').fill('Penser aux tests')
+    await sheet.getByLabel('Type de bulle').selectOption('rappel')
+    await sheet.getByRole('button', { name: 'Ajouter' }).click()
+    await expect(bubbles.getByText('Rappel : Penser aux tests')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('bubbles:list', {}))).toMatchObject([
+      { kind: 'rappel', text: 'Penser aux tests' },
+    ])
+    await bubbles.getByRole('button', { name: /^Retirer la bulle/ }).click()
+    await expect(bubbles.getByRole('listitem')).toHaveCount(0)
+
     await page.evaluate((source) => (0, eval)(source), axe.source)
     const violations = await page.evaluate(async () => {
       const { violations } = await (window as Window & { axe: typeof axe }).axe.run('.city-view')

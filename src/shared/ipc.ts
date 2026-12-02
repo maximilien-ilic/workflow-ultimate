@@ -50,6 +50,8 @@ const taskDraft = { title: z.string().trim().min(1, 'titre vide').max(256), body
 const taskId = z.number().int().positive()
 
 const reviewCommentSide = z.enum(['before', 'after'])
+export const bubbleKinds = ['note', 'rappel', 'bravo', 'pensée'] as const
+export const maxBubbleLength = 60
 
 export const ipcRequestSchemas = {
   'app:info': z.object({}).strict(),
@@ -176,6 +178,11 @@ export const ipcRequestSchemas = {
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
   'settings:setAgentConcurrency': z.strictObject({ max: agentConcurrency }),
   'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind }),
+  'bubbles:list': z.object({}).strict(),
+  'bubbles:add': z.object({
+    sessionId: z.uuid(), kind: z.enum(bubbleKinds), text: z.string().trim().min(1).max(maxBubbleLength),
+  }).strict(),
+  'bubbles:remove': z.object({ id: z.number().int().positive() }).strict(),
   'tasks:sessionTitles': z.object({ sessionIds: z.array(z.uuid()).max(200) }).strict(),
   'tasks:list': z.object({ projectId: z.uuid() }).strict(),
   'tasks:cardDetails': z.object({ projectId: z.uuid() }).strict(),
@@ -207,6 +214,7 @@ export type TaskCardDetails = {
   pullRequest: TaskPullRequest | null
 }
 
+export type AgentBubble = { id: number; sessionId: string; kind: (typeof bubbleKinds)[number]; text: string }
 export type ReviewCommentSide = z.infer<typeof reviewCommentSide>
 export type ReviewComment = {
   id: number; path: string; line: number; side: ReviewCommentSide | null; body: string; sentAt: number | null
@@ -336,6 +344,9 @@ interface IpcResponses {
   'tasks:reorderQueue': TaskQueue
   'settings:setAgentConcurrency': TaskQueue
   'tasks:dispatch': Task[]
+  'bubbles:list': AgentBubble[]
+  'bubbles:add': AgentBubble[]
+  'bubbles:remove': AgentBubble[]
   'tasks:sessionTitles': Record<string, string>
   'tasks:list': Task[]
   'tasks:cardDetails': Record<number, TaskCardDetails>
