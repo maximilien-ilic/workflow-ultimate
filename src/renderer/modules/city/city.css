@@ -106,13 +106,6 @@
 }
 
 .city-badge-text small {
-  display: block;
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.city-badge-text small {
   color: var(--muted);
   font-size: 10px;
 }
