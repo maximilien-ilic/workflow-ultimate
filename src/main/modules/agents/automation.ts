@@ -1,0 +1,84 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { WebContents } from 'electron'
+import { exhaustedUntil } from '../../../shared/credits'
+import type { AutomationChanged, ScheduledKind } from '../../../shared/schedule'
+import type { AgentState } from '../../../shared/ipc'
+import { handle } from '../shell/ipc'
+import { createActivityLog } from './activity-log'
+import { CODEX_REFRESH_INTERVAL_MS, createCredits } from './credits'
+import { readCodexQuota } from './codex-quota'
+import { createScheduler } from './scheduler'
+import type { AgentSessions } from './sessions'
+
+// La reprise envoie seulement ce message : jamais d'achat de crédits ni de changement d'offre.
+export const RESUME_PROMPT = 'Continue la tâche en cours.'
+// Marge après l'heure annoncée : le serveur peut rendre le quota quelques secondes plus tard.
+export const RESUME_MARGIN_MS = 60_000
+// États où l'envoi ne répond pas à une demande de l'agent : une reprise peut aussi suivre une limite atteinte.
+const ALLOWED_STATES: Record<ScheduledKind, AgentState[]> = { prompt: ['done'], resume: ['done', 'error', 'working'] }
+
+// Services indépendants : quota, journal d'activité, envois programmés. D'autres modules s'y branchent
+// par `credits`, `activity` et `scheduler`, sans passer par l'IPC.
+export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: string }) {
+  const observers = new Set<WebContents>()
+  const notify = (kind: AutomationChanged['kind']) => {
+    for (const owner of observers) if (!owner.isDestroyed()) owner.send('automation:changed', { kind } satisfies AutomationChanged)
+  }
+  const watch = (sender: WebContents) => {
+    if (observers.has(sender)) return
+    observers.add(sender)
+    sender.once('destroyed', () => observers.delete(sender))
+  }
+  const credits = createCredits({ readCodex: () => readCodexQuota({ bin: codexBin }), onChange: () => notify('credits') })
+  const activity = createActivityLog(db)
+
+  // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
+  function start(agents: Pick<AgentSessions, 'sendPrompt'>) {
+    const scheduler = createScheduler(db, {
+      send: (sessionId, text, kind) => agents.sendPrompt(sessionId, text, ALLOWED_STATES[kind]),
+      onChange: () => notify('schedule'),
+    })
+    scheduler.start()
+    void credits.refresh()
+    const timer = setInterval(() => void credits.refresh(), CODEX_REFRESH_INTERVAL_MS).unref()
+
+    handle('credits:get', async ({ refresh }, { sender }) => {
+      watch(sender)
+      return refresh ? credits.refresh() : credits.get()
+    })
+    handle('schedule:list', (_request, { sender }) => {
+      watch(sender)
+      return scheduler.list()
+    })
+    handle('schedule:add', ({ sessionId, prompt, runAt }) => {
+      scheduler.add({ sessionId, kind: 'prompt', prompt, runAt })
+      return scheduler.list()
+    })
+    handle('schedule:armResume', ({ sessionId }) => {
+      const session = db.prepare('SELECT agent FROM agent_sessions WHERE id = ?').get(sessionId) as { agent: string } | undefined
+      if (!session) throw new Error('Session inconnue.')
+      const known = credits.get().find(({ agent }) => agent === session.agent)
+      const until = known && exhaustedUntil(known)
+      if (until === null || until === undefined)
+        throw new Error('Aucune heure de renouvellement annoncée : le quota n’est pas épuisé ou reste inconnu.')
+      if (until + RESUME_MARGIN_MS <= Date.now())
+        throw new Error('Le renouvellement annoncé est déjà passé : actualisez le quota.')
+      scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS })
+      return scheduler.list()
+    })
+    handle('schedule:cancel', ({ id }) => {
+      scheduler.cancel(id)
+      return scheduler.list()
+    })
+    handle('away:summary', ({ since }) => activity.summary(since))
+
+    return () => {
+      clearInterval(timer)
+      scheduler.close()
+    }
+  }
+
+  return { credits, activity, start }
+}
+
+export type Automation = ReturnType<typeof createAutomation>

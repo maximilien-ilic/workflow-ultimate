@@ -8,6 +8,7 @@ import { registerExternalLinks } from './modules/shell/external-links'
 import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
+import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
@@ -81,6 +82,11 @@ async function startWhenReady(): Promise<void> {
     console.error(`Chemin du socket des agents indisponible : ${String(error)}`)
     return null
   })
+  const bins = {
+    'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
+    codex: process.env['WU_CODEX_BIN'] || 'codex',
+  }
+  const automation = createAutomation(db, { codexBin: bins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     notify: {
       node: process.execPath,
@@ -88,17 +94,17 @@ async function startWhenReady(): Promise<void> {
         ? join(process.resourcesPath, 'wu-notify')
         : join(__dirname, '../../resources/wu-notify'),
     },
+    credits: automation.credits,
     onStateChange: (session) => {
+      automation.activity.recordSession(session)
       onAgentStateChange(session)
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
-    bins: {
-      'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
-      codex: process.env['WU_CODEX_BIN'] || 'codex',
-    },
+    bins,
   })
-  const tasks = registerTaskHandlers(db, agents)
+  const tasks = registerTaskHandlers(db, agents, automation.activity.recordPullRequest)
+  const stopAutomation = automation.start(agents)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   const socket = socketPath
     ? await startAgentSocket({
@@ -110,6 +116,7 @@ async function startWhenReady(): Promise<void> {
 
   app.on('will-quit', () => {
     tasks.close()
+    stopAutomation()
     void socket?.close()
     ptyHost.stop()
     db.close()

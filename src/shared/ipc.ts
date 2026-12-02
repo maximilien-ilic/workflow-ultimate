@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { AgentCredits } from './credits'
+import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { agentConcurrency, settingsSchema, type Settings } from './settings'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 
@@ -111,6 +113,19 @@ export const ipcRequestSchemas = {
     .strict(),
   'agents:list': z.object({}).strict(),
   'agents:resumable': z.object({}).strict(),
+  // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
+  'credits:get': z.strictObject({ refresh: z.boolean() }),
+  // Envois programmés (appli ouverte seulement) et reprise à l'heure de renouvellement annoncée.
+  'schedule:list': z.strictObject({}),
+  'schedule:add': z.strictObject({
+    sessionId: z.uuid(),
+    prompt: z.string().trim().min(1).max(maxAgentPromptLength),
+    runAt: z.number().int().positive(),
+  }),
+  'schedule:armResume': z.strictObject({ sessionId: z.uuid() }),
+  'schedule:cancel': z.strictObject({ id: z.number().int().positive() }),
+  // Événements locaux depuis `since` (ms) : questions, fins, erreurs, PR et CI.
+  'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -299,6 +314,12 @@ interface IpcResponses {
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
   'agents:resumable': AgentSession[]
+  'credits:get': AgentCredits[]
+  'schedule:list': ScheduledPrompt[]
+  'schedule:add': ScheduledPrompt[]
+  'schedule:armResume': ScheduledPrompt[]
+  'schedule:cancel': ScheduledPrompt[]
+  'away:summary': AwaySummary
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }

@@ -1,0 +1,98 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { AgentCredits } from '../../../shared/credits'
+import type { ScheduledPrompt } from '../../../shared/schedule'
+
+const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, fn: never) => handlers.set(channel, fn) },
+  app: { isPackaged: true },
+  BrowserWindow: class {},
+}))
+const { createAutomation, RESUME_MARGIN_MS, RESUME_PROMPT } = await import('./automation')
+const { openDatabase } = await import('../shell/db')
+const { migrations } = await import('../shell/migrations')
+const { rendererUrl } = await import('../shell/window')
+
+const sender = { send: vi.fn(), once: vi.fn(), isDestroyed: () => false }
+const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+const call = <T>(channel: string, req: unknown) => handlers.get(channel)!(event, req) as Promise<T>
+const session = '0b0e7a62-3f4f-4d7a-9a55-9c1a5b9f1d11'
+const HOUR_MS = 3_600_000
+
+let dir: string
+let db: DatabaseSync
+let stop: () => void
+const sendPrompt = vi.fn()
+
+// Faux `codex app-server` : renvoie une fenêtre à `used` %, qui se renouvelle dans une heure.
+function fakeCodex(used: number): string {
+  const file = join(dir, 'codex')
+  writeFileSync(file, `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  const m = JSON.parse(line)
+  if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} }))
+  if (m.method === 'account/rateLimits/read') console.log(JSON.stringify({ id: m.id, result: { rateLimits: {
+    primary: { usedPercent: ${used}, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } }))
+})`)
+  chmodSync(file, 0o755)
+  return file
+}
+
+function setup(used: number) {
+  const automation = createAutomation(db, { codexBin: fakeCodex(used) })
+  stop = automation.start({ sendPrompt })
+  return automation
+}
+
+beforeEach(() => {
+  handlers.clear()
+  sendPrompt.mockReset().mockResolvedValue(undefined)
+  dir = mkdtempSync(join(tmpdir(), 'wu-automation-'))
+  db = openDatabase(join(dir, 'app.db'), migrations)
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/w', 'done', 1, 1)").run(session)
+})
+afterEach(() => {
+  stop()
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+it('programme la reprise une marge après l’heure annoncée quand le quota est épuisé', async () => {
+  setup(100)
+  const credits = await call<AgentCredits[]>('credits:get', { refresh: true })
+  expect(credits.find(({ agent }) => agent === 'codex')).toMatchObject({ status: 'known' })
+  const [item] = await call<ScheduledPrompt[]>('schedule:armResume', { sessionId: session })
+  expect(item).toMatchObject({ kind: 'resume', prompt: RESUME_PROMPT, state: 'pending' })
+  expect(item!.runAt).toBeGreaterThan(Date.now() + HOUR_MS - 5_000)
+  expect(item!.runAt).toBeLessThan(Date.now() + HOUR_MS + RESUME_MARGIN_MS + 5_000)
+  await expect(call('schedule:armResume', { sessionId: session })).rejects.toThrow(/déjà programmée/)
+})
+
+it('refuse la reprise si le quota n’est pas épuisé ou la session inconnue', async () => {
+  setup(30)
+  await call('credits:get', { refresh: true })
+  await expect(call('schedule:armResume', { sessionId: session })).rejects.toThrow(/Aucune heure/)
+  await expect(call('schedule:armResume', { sessionId: crypto.randomUUID() })).rejects.toThrow(/inconnue/)
+})
+
+it('programme puis annule un prompt, et valide la requête', async () => {
+  setup(30)
+  const runAt = Date.now() + HOUR_MS
+  const [item] = await call<ScheduledPrompt[]>('schedule:add', { sessionId: session, prompt: ' relis ', runAt })
+  expect(item).toMatchObject({ kind: 'prompt', prompt: 'relis', runAt })
+  expect(await call<ScheduledPrompt[]>('schedule:cancel', { id: item!.id })).toMatchObject([{ state: 'cancelled' }])
+  await expect(call('schedule:add', { sessionId: session, prompt: '  ', runAt })).rejects.toThrow()
+  await expect(call('schedule:add', { sessionId: session, prompt: 'x', runAt: Date.now() - 1 })).rejects.toThrow(/passée/)
+})
+
+it('résume le journal local depuis l’heure demandée', async () => {
+  const automation = setup(30)
+  automation.activity.recordSession({ id: session, agent: 'codex', cwd: '/w', state: 'waiting', terminalId: null, updatedAt: 1 })
+  const summary = await call<{ counts: Record<string, number> }>('away:summary', { since: 0 })
+  expect(summary.counts['question']).toBe(1)
+})

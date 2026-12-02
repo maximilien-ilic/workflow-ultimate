@@ -1,0 +1,101 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { ScheduledKind, ScheduledPrompt } from '../../../shared/schedule'
+
+// Au-delà de ce retard (veille de la machine, timer bloqué), l'heure est signalée manquée au lieu d'être rattrapée en silence.
+export const MISSED_GRACE_MS = 2 * 60_000
+const MAX_TIMER_MS = 2 ** 31 - 1
+const RECENT_LIMIT = 50
+
+type Row = { id: number; sessionId: string; kind: ScheduledKind; prompt: string; runAt: number; state: ScheduledPrompt['state']; detail: string | null }
+type Options = {
+  send: (sessionId: string, text: string, kind: ScheduledKind) => Promise<void>
+  now?: () => number
+  onChange?: () => void
+}
+export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number }
+
+const COLUMNS = 'id, session_id AS sessionId, kind, prompt, run_at AS runAt, state, detail'
+
+// Envois programmés, exécutés seulement tant que l'appli est ouverte : un seul essai, jamais rattrapé en silence.
+export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChange = () => {} }: Options) {
+  const timers = new Map<number, ReturnType<typeof setTimeout>>()
+  let closed = false
+
+  const settle = (id: number, state: ScheduledPrompt['state'], detail: string | null = null) => {
+    db.prepare("UPDATE scheduled_prompts SET state = ?, detail = ? WHERE id = ? AND state = 'pending'").run(state, detail, id)
+    onChange()
+  }
+
+  async function fire(item: Row): Promise<void> {
+    timers.delete(item.id)
+    if (closed) return
+    const late = now() - item.runAt
+    if (late > MISSED_GRACE_MS)
+      return settle(item.id, 'missed', `Heure dépassée de ${Math.round(late / 60_000)} min (machine en veille ?) : rien n’a été envoyé.`)
+    try {
+      await send(item.sessionId, item.prompt, item.kind)
+      settle(item.id, 'sent')
+    } catch (error) {
+      settle(item.id, 'failed', (error as Error).message)
+    }
+  }
+
+  function arm(item: Row): void {
+    // setTimeout plafonne à ~24 jours : on se réarme jusqu'à l'heure prévue.
+    const delay = item.runAt - now()
+    const timer = setTimeout(() => (item.runAt - now() > 0 ? arm(item) : void fire(item)), Math.min(Math.max(delay, 0), MAX_TIMER_MS))
+    timer.unref()
+    timers.set(item.id, timer)
+  }
+
+  const pending = () => db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE state = 'pending' ORDER BY run_at`).all() as Row[]
+
+  return {
+    // Au démarrage : les heures passées pendant que l'appli était fermée sont signalées manquées.
+    start(): void {
+      for (const item of pending()) {
+        if (item.runAt < now()) settle(item.id, 'missed', 'L’application était fermée à l’heure prévue : rien n’a été envoyé.')
+        else arm(item)
+      }
+    },
+    add({ sessionId, kind, prompt, runAt }: NewScheduled): ScheduledPrompt {
+      if (runAt <= now()) throw new Error('L’heure prévue est déjà passée.')
+      let id: number
+      try {
+        const result = db
+          .prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
+          .run(sessionId, kind, prompt, runAt, now())
+        id = Number(result.lastInsertRowid)
+      } catch (error) {
+        const message = (error as Error).message
+        if (/UNIQUE/.test(message)) throw new Error('Une reprise est déjà programmée pour cette session.', { cause: error })
+        if (/FOREIGN KEY/.test(message)) throw new Error('Session inconnue.', { cause: error })
+        throw error
+      }
+      const item = db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE id = ?`).get(id) as Row
+      arm(item)
+      onChange()
+      return item
+    },
+    cancel(id: number): void {
+      clearTimeout(timers.get(id))
+      timers.delete(id)
+      settle(id, 'cancelled')
+    },
+    // Les envois en attente d'abord, puis les derniers terminés (dont les manqués, à signaler).
+    list(): ScheduledPrompt[] {
+      return db
+        .prepare(`
+          SELECT ${COLUMNS} FROM scheduled_prompts
+          ORDER BY state = 'pending' DESC, CASE WHEN state = 'pending' THEN run_at END, id DESC LIMIT ?`)
+        .all(RECENT_LIMIT) as Row[]
+    },
+    close(): void {
+      closed = true
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    },
+  }
+}
+
+export type Scheduler = ReturnType<typeof createScheduler>

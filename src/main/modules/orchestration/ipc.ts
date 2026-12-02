@@ -6,15 +6,19 @@ import { handle } from '../shell/ipc'
 import { syncIssues } from './github-sync'
 import { registerTaskQueue } from './queue-ipc'
 import { createTaskDispatch, readDispatchTask } from './task-dispatch'
-import { createTaskTransitions, TASK_PR_POLL_INTERVAL_MS } from './task-transitions'
+import { createTaskTransitions, TASK_PR_POLL_INTERVAL_MS, type PullRequestChange } from './task-transitions'
 import { createTasks } from './tasks'
 
-export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSessions, 'start' | 'activeCount' | 'onSlotAvailable' | 'isOpen'>) {
+export function registerTaskHandlers(
+  db: DatabaseSync,
+  agents: Pick<AgentSessions, 'start' | 'activeCount' | 'onSlotAvailable' | 'isOpen'>,
+  onPullRequestChange?: PullRequestChange,
+) {
   const tasks = createTasks(db)
   const imports = new Map<string, Promise<void>>()
   const dispatch = createTaskDispatch(db, agents)
   const queue = registerTaskQueue(agents)
-  const transitions = createTaskTransitions(db, queue.notify)
+  const transitions = createTaskTransitions(db, queue.notify, onPullRequestChange)
   const refresh = () => void transitions.refresh()
   const timer = setInterval(refresh, TASK_PR_POLL_INTERVAL_MS).unref()
   refresh()
