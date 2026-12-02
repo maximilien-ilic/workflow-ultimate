@@ -133,3 +133,7 @@ it('enregistre la branche, le worktree et la PR produits par les étapes', async
   expect(only(service)).toMatchObject({ branch: 'feat/1-x', prUrl: 'https://github.com/o/r/pull/3' })
   expect(runners.tests).toHaveBeenCalledWith(expect.objectContaining({ worktreePath: '/w' }), expect.anything(), 'w')
 })
+
+it('refuse une tâche qui n’appartient pas au projet', () => {
+  expect(() => recipes().start({ projectId: PROJECT, taskId: 99, agent: 'codex' }, 'w')).toThrow(/inconnue/)
+})

@@ -14,7 +14,9 @@ import { startAgentSocket } from './modules/agents/socket'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
+import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
+import { registerRecipes } from './modules/orchestration/recipes-ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { startPtyHost } from './modules/terminals/pty-host'
@@ -100,6 +102,8 @@ async function startWhenReady(): Promise<void> {
     },
   })
   const tasks = registerTaskHandlers(db, agents)
+  registerAgentQueue(db, agents)
+  const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   registerBubbleHandlers(db)
   const socket = socketPath
@@ -112,6 +116,7 @@ async function startWhenReady(): Promise<void> {
 
   app.on('will-quit', () => {
     tasks.close()
+    recipes.close()
     void socket?.close()
     ptyHost.stop()
     db.close()

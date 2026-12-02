@@ -70,6 +70,16 @@ async function worktreeForBranch(repo: string, branch: string): Promise<string> 
   return existing.path
 }
 
+// Étape « worktree » d'une recette : la branche et le worktree de la tâche, sans lancer d'agent.
+export async function prepareTaskWorktree(
+  db: DatabaseSync, request: DispatchRequest, isOpen: AgentSessions['isOpen'],
+): Promise<{ branch: string; path: string }> {
+  const task = readDispatchTask(db, request, isOpen)
+  const repo = await checkedProjectPath(db, request.projectId)
+  const branch = await taskBranch(repo, task)
+  return { branch, path: await worktreeForBranch(repo, branch) }
+}
+
 function reserveBranch(db: DatabaseSync, { projectId, id }: DispatchRequest, branch: string): void {
   const result = db
     .prepare(

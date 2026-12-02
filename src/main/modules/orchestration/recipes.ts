@@ -73,6 +73,8 @@ export function createRecipes<Context>(
   }
 
   function start({ projectId, taskId, agent }: IpcRequest<'recipes:start'>, context: Context): number {
+    if (!db.prepare('SELECT 1 FROM tasks WHERE id = ? AND project_id = ?').get(taskId, projectId))
+      throw new Error(`Tâche inconnue (${taskId}).`)
     if (db.prepare("SELECT 1 FROM recipe_runs WHERE task_id = ? AND status != 'done'").get(taskId))
       throw new Error('Une recette est déjà en cours ou à reprendre pour cette tâche.')
     const { lastInsertRowid } = db.prepare(`
