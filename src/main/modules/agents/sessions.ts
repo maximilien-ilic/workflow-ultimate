@@ -272,11 +272,13 @@ export function registerAgentHandlers(
     // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
     const codex = saved.agent === 'codex'
     if (codex) apply(sessionId, { type: 'prompt-submitted' })
+    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
+    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
+    session.promptedDone = saved.updated_at
     try {
       await terminals.writeConfirmed(session.terminalId, owner, message)
-      // Claude ne passe à « travaille » qu'avec son hook : entre-temps, la même fin de tour ne reçoit rien d'autre.
-      session.promptedDone = saved.updated_at
     } catch (error) {
+      if (session.promptedDone === saved.updated_at) session.promptedDone = undefined
       if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
         // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
         apply(sessionId, { type: 'turn-finished' }, { announce: false })

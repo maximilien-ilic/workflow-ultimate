@@ -5,7 +5,8 @@ export type RecipeState = RecipeRun & { projectId: string; worktreePath: string 
 export type StepOutcome =
   | { kind: 'done'; detail?: string; patch?: Partial<Pick<RecipeState, 'branch' | 'worktreePath' | 'prUrl'>> }
   | { kind: 'waiting'; detail?: string }
-  | { kind: 'failed'; detail: string }
+  // `rewind` : l'étape à reprendre si celle-ci ne peut plus avoir lieu (le worktree a disparu).
+  | { kind: 'failed'; detail: string; rewind?: RecipeStep }
 // `context` : ce dont l'étape a besoin pour agir (la fenêtre qui a lancé la recette).
 export type StepRunner<Context> = (run: RecipeState, signal: AbortSignal, context: Context) => Promise<StepOutcome>
 
@@ -18,6 +19,7 @@ export function createRecipes<Context>(
   db: DatabaseSync,
   runners: Record<RecipeStep, StepRunner<Context>>,
   notify: () => void,
+  onStop: (run: RecipeState) => void = () => {},
 ) {
   const running = new Map<number, { abort: AbortController; settled: Promise<void> }>()
   const contexts = new Map<number, Context>()
@@ -57,8 +59,9 @@ export function createRecipes<Context>(
       const outcome = await runStep(run, abort.signal)
       // L'arrêt a pu arriver pendant l'étape : son résultat n'est alors plus appliqué.
       if (abort.signal.aborted || get(id)?.status !== 'running') return
-      if (outcome.kind === 'waiting') return save(id, { detail: outcome.detail ?? '' })
-      if (outcome.kind === 'failed') return save(id, { status: 'failed', detail: outcome.detail })
+      // Le sondage ne réécrit pas un état d'attente inchangé : le renderer n'est pas prévenu pour rien.
+      if (outcome.kind === 'waiting') return (outcome.detail ?? '') === run.detail ? undefined : save(id, { detail: outcome.detail ?? '' })
+      if (outcome.kind === 'failed') return save(id, { status: 'failed', detail: outcome.detail, step: outcome.rewind ?? run.step })
       finishStep(run, outcome)
     }
   }
@@ -89,8 +92,9 @@ export function createRecipes<Context>(
   }
 
   function stop(id: number): void {
-    require(id)
+    const run = require(id)
     running.get(id)?.abort.abort()
+    if (run.status === 'running') onStop(run)
     db.prepare("UPDATE recipe_runs SET status = 'stopped', detail = ?, updated_at = ? WHERE id = ? AND status = 'running'")
       .run(STOPPED_DETAIL, Date.now(), id)
     notify()

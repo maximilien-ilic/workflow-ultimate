@@ -190,6 +190,22 @@ describe('envoi d’un prompt en file', () => {
     await expect(agents.writePrompt(id, 'Second')).resolves.toBeUndefined()
   })
 
+  it('réserve le tour avant la confirmation du PTY : revue et file ne s’écrivent pas en même temps', async () => {
+    const { id, hook } = await startClaude()
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    let refuse!: (error: Error) => void
+    writeConfirmed.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { refuse = reject }))
+    const first = agents.writePrompt(id, 'File')
+    expect(agents.promptable(id)).toBe(false)
+    await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).rejects.toThrow(/agent disponible/)
+    await expect(agents.writePrompt(id, 'Autre')).rejects.toThrow(/agent disponible/)
+    refuse(new Error('PTY refusé'))
+    await expect(first).rejects.toThrow('PTY refusé')
+    expect(agents.promptable(id)).toBe(true)
+    await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).resolves.toBeUndefined()
+    expect(writeConfirmed).toHaveBeenCalledTimes(2)
+  })
+
   it('ne connaît l’état que d’une session dont le processus vit', async () => {
     const { id, terminalId } = await startClaude()
     expect(agents.liveState(id)).toBe('starting')

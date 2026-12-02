@@ -28,7 +28,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const recipes = () => createRecipes<string>(db, runners, notify)
+const stopped = vi.fn()
+const recipes = () => createRecipes<string>(db, runners, notify, stopped)
 const only = (service: ReturnType<typeof recipes>) => service.list(PROJECT)[0]!
 
 it('déroule les quatre étapes dans l’ordre puis s’arrête sans rien fusionner', async () => {
@@ -136,4 +137,38 @@ it('enregistre la branche, le worktree et la PR produits par les étapes', async
 
 it('refuse une tâche qui n’appartient pas au projet', () => {
   expect(() => recipes().start({ projectId: PROJECT, taskId: 99, agent: 'codex' }, 'w')).toThrow(/inconnue/)
+})
+
+it('un échec avec retour en arrière repart de l’étape demandée, et l’arrêt prévient les étapes', async () => {
+  runners.tests.mockResolvedValueOnce({ kind: 'failed', detail: 'Worktree remplacé', rewind: 'worktree' })
+  const service = recipes()
+  service.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, 'w')
+  await service.idle()
+  expect(only(service)).toMatchObject({ status: 'failed', step: 'worktree', detail: 'Worktree remplacé' })
+  service.resume(only(service).id, 'w')
+  await service.idle()
+  expect(runners.worktree).toHaveBeenCalledTimes(2)
+  expect(only(service).status).toBe('done')
+})
+
+it('l’arrêt d’une recette en cours appelle le nettoyage de son étape, pas celui d’une recette déjà arrêtée', async () => {
+  runners.agent.mockResolvedValue({ kind: 'waiting', detail: 'En file' })
+  const service = recipes()
+  service.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, 'w')
+  await service.idle()
+  service.stop(only(service).id)
+  service.stop(only(service).id)
+  expect(stopped).toHaveBeenCalledOnce()
+  expect(stopped).toHaveBeenCalledWith(expect.objectContaining({ step: 'agent' }))
+})
+
+it('le sondage ne réécrit pas un état d’attente inchangé', async () => {
+  runners.agent.mockResolvedValue({ kind: 'waiting', detail: 'L’agent travaille.' })
+  const service = recipes()
+  service.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, 'w')
+  await service.idle()
+  notify.mockClear()
+  service.tick()
+  await service.idle()
+  expect(notify).not.toHaveBeenCalled()
 })

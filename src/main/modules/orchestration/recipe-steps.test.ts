@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { AgentState } from '../../../shared/ipc'
+import { createTaskQueue } from './queue'
 import { createStepRunners, TEST_OUTPUT_TAIL, type RecipeEnv } from './recipe-steps'
 import type { RecipeState } from './recipes'
 
@@ -18,17 +19,19 @@ const env = {
   isQueued: () => queued,
   dispatchFailure: vi.fn(),
   enqueue: vi.fn(),
+  cancelDispatch: vi.fn(),
+  checkWorktree: vi.fn(),
   runTests: vi.fn(),
   openPullRequest: vi.fn(),
 } satisfies RecipeEnv
-const runners = createStepRunners(env)
+const { runners, stopped } = createStepRunners(env)
 const owner = {} as never
 
 beforeEach(() => {
   session = null
   state = undefined
   queued = false
-  for (const fn of [env.prepareWorktree, env.dispatchFailure, env.enqueue, env.runTests, env.openPullRequest]) fn.mockReset()
+  for (const fn of [env.prepareWorktree, env.dispatchFailure, env.enqueue, env.cancelDispatch, env.checkWorktree, env.runTests, env.openPullRequest]) fn.mockReset()
 })
 
 it('prépare le worktree et enregistre branche et chemin', async () => {
@@ -81,5 +84,38 @@ it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async 
   await expect(runners.pr(run, signal, owner)).resolves.toEqual({
     kind: 'done', patch: { prUrl: 'https://github.com/o/r/pull/9' },
   })
+  expect(env.openPullRequest).toHaveBeenCalledWith('/w', 'feat/7-x')
   expect(Object.keys(env)).not.toContain('merge')
+})
+
+it('tests et PR revérifient le worktree : s’il a changé, rien ne tourne et la recette repart du worktree', async () => {
+  env.checkWorktree.mockRejectedValue(new Error('Worktree remplacé'))
+  const expected = { kind: 'failed', detail: 'Worktree remplacé', rewind: 'worktree' }
+  await expect(runners.tests(run, signal, owner)).resolves.toEqual(expected)
+  await expect(runners.pr(run, signal, owner)).resolves.toEqual(expected)
+  await expect(runners.tests({ ...run, branch: null }, signal, owner)).resolves.toMatchObject({ rewind: 'worktree' })
+  expect(env.runTests).not.toHaveBeenCalled()
+  expect(env.openPullRequest).not.toHaveBeenCalled()
+})
+
+it('arrêter une recette qui attend une place annule son envoi : l’agent ne part pas quand la place se libère', async () => {
+  const waitingRun = { ...run, id: 2 }
+  let active = 3
+  const launch = vi.fn().mockResolvedValue(true)
+  const queue = createTaskQueue(() => active < 3, vi.fn())
+  env.enqueue.mockImplementation(() => queue.enqueue({ id: 7, projectId: 'p', title: 'T', agent: 'codex' }, launch))
+  env.cancelDispatch.mockImplementation((id: number) => queue.cancel(id))
+  await runners.agent(waitingRun, signal, owner)
+  await queue.drain()
+  expect(queue.has(7)).toBe(true)
+
+  stopped(waitingRun)
+  active = 0
+  await queue.drain()
+  expect(launch).not.toHaveBeenCalled()
+  // La reprise remet l'envoi en file au lieu de conclure à un lancement refusé.
+  await expect(runners.agent(waitingRun, signal, owner)).resolves.toMatchObject({ kind: 'waiting' })
+  expect(env.enqueue).toHaveBeenCalledTimes(2)
+  stopped({ ...waitingRun, step: 'tests' })
+  expect(env.cancelDispatch).toHaveBeenCalledOnce()
 })

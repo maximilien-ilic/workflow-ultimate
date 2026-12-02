@@ -17,6 +17,9 @@ export function pastedPrompt(body: string): string {
 export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notify) {
   const sending = new Set<string>()
   const select = db.prepare('SELECT id, session_id AS sessionId, body FROM agent_prompt_queue ORDER BY session_id, position, id')
+  const selectHead = db.prepare(
+    'SELECT id, session_id AS sessionId, body FROM agent_prompt_queue WHERE session_id = ? ORDER BY position, id LIMIT 1',
+  )
   const list = () => select.all() as QueuedPrompt[]
 
   function add(sessionId: string, body: string): QueuedPrompt[] {
@@ -63,7 +66,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
 
   async function flushSession(sessionId: string): Promise<string | undefined> {
     if (sending.has(sessionId) || !agents.promptable(sessionId)) return
-    const head = list().find((item) => item.sessionId === sessionId)
+    const head = selectHead.get(sessionId) as QueuedPrompt | undefined
     if (!head) return
     sending.add(sessionId)
     try {

@@ -71,12 +71,12 @@ async function worktreeForBranch(repo: string, branch: string): Promise<string> 
 }
 
 // Étape « worktree » d'une recette : la branche et le worktree de la tâche, sans lancer d'agent.
+// Avec `knownBranch` (reprise après la perte du worktree), la tâche a déjà son agent : on recrée seulement le worktree.
 export async function prepareTaskWorktree(
-  db: DatabaseSync, request: DispatchRequest, isOpen: AgentSessions['isOpen'],
+  db: DatabaseSync, request: DispatchRequest, isOpen: AgentSessions['isOpen'], knownBranch?: string | null,
 ): Promise<{ branch: string; path: string }> {
-  const task = readDispatchTask(db, request, isOpen)
   const repo = await checkedProjectPath(db, request.projectId)
-  const branch = await taskBranch(repo, task)
+  const branch = knownBranch ?? await taskBranch(repo, readDispatchTask(db, request, isOpen))
   return { branch, path: await worktreeForBranch(repo, branch) }
 }
 

@@ -21,6 +21,15 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
     notify()
   }
 
+  // Retire un envoi encore en attente de place. Un lancement déjà commencé ne s'interrompt pas.
+  function cancel(id: number): boolean {
+    const index = pending.findIndex(({ task }) => task.id === id)
+    if (index < 0) return false
+    pending.splice(index, 1)
+    notify()
+    return true
+  }
+
   function move(id: number, direction: -1 | 1): void {
     const index = pending.findIndex(({ task }) => task.id === id)
     const target = index + direction
@@ -77,6 +86,7 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
   return {
     has,
     enqueue,
+    cancel,
     move,
     list: () => pending.map(({ task }) => task),
     failures: (projectId: string) => [...failures].flatMap(([id, failure]) =>

@@ -91,6 +91,7 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
   return {
     enqueueDispatch,
     isQueued: queue.has,
+    cancelDispatch: queue.cancel,
     dispatchFailure: (projectId: string, id: number) =>
       queue.failures(projectId).find((failure) => failure.id === id)?.message,
     ownsLocalBranch: tasks.ownsLocalBranch,

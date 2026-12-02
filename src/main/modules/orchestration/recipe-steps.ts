@@ -4,6 +4,7 @@ import type { RecipeState, StepOutcome, StepRunner } from './recipes'
 
 export const TEST_OUTPUT_TAIL = 2000
 const AGENT_ERROR = 'L’agent est en erreur : corrigez-le puis reprenez la recette.'
+const UNKNOWN_WORKTREE = 'Worktree inconnu : la recette repart de l’étape du worktree.'
 const LAUNCH_FAILED = 'Le lancement de l’agent a échoué.'
 
 // Tout ce que les étapes demandent au reste de l'appli. Il n'y a volontairement aucune fusion ici.
@@ -14,14 +15,18 @@ export type RecipeEnv = {
   isQueued(taskId: number): boolean
   dispatchFailure(run: RecipeState): string | undefined
   enqueue(run: RecipeState, owner: WebContents): void
+  // Retire de la file des tâches un lancement qui attend encore une place.
+  cancelDispatch(taskId: number): void
+  // Lève une erreur si le worktree mémorisé n'est plus celui du projet sur la branche attendue.
+  checkWorktree(run: RecipeState): Promise<void>
   runTests(worktreePath: string, signal: AbortSignal): Promise<{ ok: boolean; output: string }>
-  openPullRequest(worktreePath: string): Promise<{ url: string }>
+  openPullRequest(worktreePath: string, branch: string): Promise<{ url: string }>
 }
 
 const failed = (detail: string): StepOutcome => ({ kind: 'failed', detail })
 const waiting = (detail: string): StepOutcome => ({ kind: 'waiting', detail })
 
-export function createStepRunners(env: RecipeEnv): Record<RecipeStep, StepRunner<WebContents>> {
+export function createStepRunners(env: RecipeEnv) {
   // Recettes dont l'envoi à la file des tâches est en cours : un lancement refusé ne repart qu'à la reprise.
   const enqueued = new Set<number>()
 
@@ -45,21 +50,40 @@ export function createStepRunners(env: RecipeEnv): Record<RecipeStep, StepRunner
     return waiting('L’agent travaille.')
   }
 
-  return {
+  // Worktree absent, remplacé ou sur une autre branche : on revient à l'étape qui le recrée.
+  async function withWorktree(run: RecipeState, step: (path: string, branch: string) => Promise<StepOutcome>): Promise<StepOutcome> {
+    if (!run.worktreePath || !run.branch) return { kind: 'failed', detail: UNKNOWN_WORKTREE, rewind: 'worktree' }
+    try {
+      await env.checkWorktree(run)
+    } catch (error) {
+      return { kind: 'failed', detail: (error as Error).message, rewind: 'worktree' }
+    }
+    return step(run.worktreePath, run.branch)
+  }
+
+  const runners: Record<RecipeStep, StepRunner<WebContents>> = {
     async worktree(run) {
       const { branch, path } = await env.prepareWorktree(run)
       return { kind: 'done', patch: { branch, worktreePath: path } }
     },
     agent,
-    async tests(run, signal) {
-      if (!run.worktreePath) return failed('Worktree inconnu : reprenez la recette depuis l’étape du worktree.')
-      const { ok, output } = await env.runTests(run.worktreePath, signal)
+    tests: (run, signal) => withWorktree(run, async (path) => {
+      const { ok, output } = await env.runTests(path, signal)
       return ok ? { kind: 'done', detail: 'Tests réussis.' } : failed(output.slice(-TEST_OUTPUT_TAIL).trim() || 'Les tests ont échoué.')
-    },
-    async pr(run) {
-      if (!run.worktreePath) return failed('Worktree inconnu : reprenez la recette depuis l’étape du worktree.')
-      const { url } = await env.openPullRequest(run.worktreePath)
+    }),
+    pr: (run) => withWorktree(run, async (path, branch) => {
+      const { url } = await env.openPullRequest(path, branch)
       return { kind: 'done', patch: { prUrl: url } }
+    }),
+  }
+
+  return {
+    runners,
+    // Arrêt demandé : l'agent ne doit pas partir plus tard, quand une place se libérera.
+    stopped(run: RecipeState): void {
+      if (run.step !== 'agent') return
+      env.cancelDispatch(run.taskId)
+      enqueued.delete(run.id)
     },
   }
 }

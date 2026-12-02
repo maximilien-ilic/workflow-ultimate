@@ -88,3 +88,17 @@ it('relance la file si une place se libère pendant la fin du cycle précédent'
   expect(launch).toHaveBeenCalledTimes(2)
   expect(queue.list()).toEqual([])
 })
+
+it('annule un envoi qui attend une place : il ne part pas quand la place se libère', async () => {
+  let active = 3
+  const launch = vi.fn().mockResolvedValue(true)
+  const queue = createTaskQueue(() => active < 3, vi.fn())
+  queue.enqueue(job(1), launch)
+  await queue.drain()
+  expect(queue.cancel(1)).toBe(true)
+  expect(queue.cancel(1)).toBe(false)
+  active = 0
+  await queue.drain()
+  expect(launch).not.toHaveBeenCalled()
+  expect(queue.has(1)).toBe(false)
+})
