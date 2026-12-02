@@ -23,4 +23,5 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: xvfb-run -a npm run test:e2e
+      # -noreset : Xvfb ne se réinitialise pas quand la dernière fenêtre Electron se ferme entre deux tests.
+      - run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' npm run test:e2e
