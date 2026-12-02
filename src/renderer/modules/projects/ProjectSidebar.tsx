@@ -1,5 +1,5 @@
 import { Boxes, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
-import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
@@ -159,7 +159,7 @@ export function ProjectSidebar({ workspace, picker }: {
         force,
       })
       if (result.removed) {
-        confirmation.current?.close()
+        closeRemoval(confirmation.current)
         await refresh()
       } else {
         setRemoval({ target, files: result.dirtyFiles })
@@ -178,15 +178,23 @@ export function ProjectSidebar({ workspace, picker }: {
         if (!projectConfirmation.current?.open) projectConfirmation.current?.showModal()
         return
       }
-      projectConfirmation.current?.close()
+      closeRemoval(projectConfirmation.current)
       await refresh()
     })
   }
 
-  function restoreRemovalFocus() {
+  function closeRemoval(dialog: HTMLDialogElement | null) {
     const opener = removalOpener.current
-    if (opener?.isConnected) opener.focus()
     removalOpener.current = null
+    if (!dialog?.open) return
+    dialog.close()
+    // Le retour du focus doit précéder les prochaines frappes, sans dépendre de l’événement close.
+    if (opener?.isConnected) opener.focus()
+  }
+
+  function cancelRemoval(event: SyntheticEvent<HTMLDialogElement>) {
+    event.preventDefault()
+    closeRemoval(event.currentTarget)
   }
 
   function projectMenu(project: Project, worktree?: WorktreeSelection) {
@@ -322,7 +330,7 @@ export function ProjectSidebar({ workspace, picker }: {
       <dialog
         ref={projectConfirmation}
         aria-label={`Retirer le projet ${projectRemoval?.project.name ?? ''}`}
-        onClose={restoreRemovalFocus}
+        onCancel={cancelRemoval}
       >
         {projectRemoval && <p>
           {projectRemoval.taskCount === 1
@@ -330,7 +338,7 @@ export function ProjectSidebar({ workspace, picker }: {
             : `Les ${projectRemoval.taskCount} tâches de ce projet seront supprimées.`}
         </p>}
         {messages.length > 0 && <p role="alert">{messages.join('\n')}</p>}
-        <button type="button" autoFocus onClick={() => projectConfirmation.current?.close()}>
+        <button type="button" autoFocus onClick={() => closeRemoval(projectConfirmation.current)}>
           Annuler
         </button>
         <button
@@ -341,10 +349,10 @@ export function ProjectSidebar({ workspace, picker }: {
           Retirer le projet et ses tâches
         </button>
       </dialog>
-      <dialog ref={confirmation} aria-label="Supprimer le worktree" onClose={restoreRemovalFocus}>
+      <dialog ref={confirmation} aria-label="Supprimer le worktree" onCancel={cancelRemoval}>
         <p>{removal?.files} fichier(s) avec des changements seront perdus.</p>
         {messages.length > 0 && <p role="alert">{messages.join('\n')}</p>}
-        <button type="button" onClick={() => confirmation.current?.close()}>
+        <button type="button" onClick={() => closeRemoval(confirmation.current)}>
           Annuler
         </button>{' '}
         <button type="button" disabled={busy} onClick={() => removal && remove(removal.target, true)}>

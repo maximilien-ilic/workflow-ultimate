@@ -161,6 +161,15 @@ test('annuler le retrait d’un projet conserve sa tâche locale', async () => {
     await expect(confirmation).toBeVisible()
     await expect(confirmation).toContainText('La tâche de ce projet sera supprimée.')
     await expect(confirmation.getByRole('button', { name: 'Annuler' })).toBeFocused()
+    // Le navigateur peut livrer close après que l’utilisateur a commencé à rouvrir le menu.
+    const delayedClose = await confirmation.evaluateHandle((dialog) => ({
+      deliver: new Promise<() => void>((resolve) => {
+        dialog.addEventListener('close', (event) => {
+          event.stopImmediatePropagation()
+          resolve(() => dialog.dispatchEvent(new Event('close')))
+        }, { capture: true, once: true })
+      }),
+    }))
     await page.keyboard.press('Enter')
     await expect(confirmation).toBeHidden()
     await expect(more).toBeFocused()
@@ -169,7 +178,12 @@ test('annuler le retrait d’un projet conserve sa tâche locale', async () => {
     expect(await page.evaluate((projectId) => window.wu.invoke('tasks:list', { projectId }), id))
       .toEqual([expect.objectContaining({ title: 'Notes à conserver' })])
 
-    await openRemoval()
+    await more.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(remove).toBeFocused()
+    await delayedClose.evaluate(async ({ deliver }) => (await deliver)())
+    await expect(remove).toBeFocused()
+    await page.keyboard.press('Enter')
     const confirm = confirmation.getByRole('button', { name: 'Retirer le projet et ses tâches' })
     await expect(confirm).toBeEnabled()
     await confirm.press('Enter')
