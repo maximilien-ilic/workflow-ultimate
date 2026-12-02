@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { advanceFlake, capDepth, flakeRadius, growCap, windAt } from './snow-model'
+import { advanceFlake, capDepth, flakeRadius, growCap, tilesInFrame, windAt } from './snow-model'
 
 it('garde le vent dans [-1, 1] et pousse les flocons avec lui', () => {
   for (let t = 0; t < 100; t += 0.5) expect(Math.abs(windAt(t))).toBeLessThanOrEqual(1)
@@ -18,4 +18,13 @@ it('accumule la neige sur les tuiles sans dépasser aux bords, avec une croissan
   expect(capDepth(250, 100, 400, 0)).toBe(0)
   expect(capDepth(250, 100, 400, 1)).toBeGreaterThan(0)
   expect(growCap(0.99, 100)).toBe(1)
+})
+
+it('ne garde que les tuiles visibles du cadre et les convertit en pixels du canevas', () => {
+  const frame = { left: 100, right: 500, top: 50, bottom: 250, width: 400, height: 200 }
+  const tile = { left: 140, right: 300, top: 90, width: 160 }
+  expect(tilesInFrame(frame, [tile, { ...tile, top: 400 }, { ...tile, width: 20 }], 800, 400, 40)).toEqual([
+    { left: 80, right: 400, top: 80 },
+  ])
+  expect(tilesInFrame({ ...frame, width: 0 }, [tile], 800, 400, 40)).toEqual([])
 })

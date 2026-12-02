@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { animateWhileVisible, prefersReducedMotion, snowInSeason, subscribeReducedMotion } from './background-motion'
-import { advanceFlake, capDepth, drawStar, flakeAlpha, flakeRadius, growCap, isDrawnFlake, windAt, type Flake } from './snow-model'
+import { tilesInFrame, advanceFlake, capDepth, drawStar, flakeAlpha, flakeRadius, growCap, isDrawnFlake, windAt, type Flake } from './snow-model'
 import type { Appearance } from '../../../shared/appearance-settings'
 
 const snowWidth = 768
@@ -18,15 +18,10 @@ const starAlpha = 0.8
 
 type Rect = { left: number; right: number; top: number }
 
+// Seules les tuiles du calque qui porte la neige reçoivent des dépôts : la Ville n'en a pas.
 function readTiles(canvas: HTMLCanvasElement): Rect[] {
-  const frame = canvas.getBoundingClientRect()
-  if (!frame.width || !frame.height) return []
-  const sx = snowWidth / frame.width
-  const sy = snowHeight / frame.height
-  return [...document.querySelectorAll(tileSelector)]
-    .map((tile) => tile.getBoundingClientRect())
-    .filter(({ width, top }) => width > minTileWidth && top > frame.top && top < frame.bottom)
-    .map(({ left, right, top }) => ({ left: (left - frame.left) * sx, right: (right - frame.left) * sx, top: (top - frame.top) * sy }))
+  const tiles = [...(canvas.parentElement?.querySelectorAll(tileSelector) ?? [])].map((tile) => tile.getBoundingClientRect())
+  return tilesInFrame(canvas.getBoundingClientRect(), tiles, snowWidth, snowHeight, minTileWidth)
 }
 
 function paintCaps(ctx: CanvasRenderingContext2D, tiles: readonly Rect[], growth: number) {

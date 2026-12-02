@@ -28,10 +28,13 @@ export function BadgeText({ session, name, species }: { session: AgentSession; n
   return (
     <span className="city-badge-text">
       <b>
-        {name} <AgentStateIcon state={session.state} />
+        <span className="city-badge-name">{name}</span> <AgentStateIcon state={session.state} />
       </b>
       <small>
-        {jobs[species].name} · {agentLabel[session.agent]} · {stateLabel[session.state].text}
+        <span className="city-badge-name">
+          {jobs[species].name} · {agentLabel[session.agent]}
+        </span>
+        <span> · {stateLabel[session.state].text}</span>
       </small>
     </span>
   )
