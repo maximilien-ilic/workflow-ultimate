@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron, expect } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
@@ -32,6 +33,9 @@ test('lance le modèle choisi et insère une réponse modifiée sans la soumettr
   const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', '-b', 'branche-composeur', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
+  execFileSync('git', ['-C', repo, 'branch', 'main'])
+  writeFileSync(join(repo, 'note.txt'), 'nouvelle ligne\n')
+  execFileSync('git', ['-C', repo, 'add', 'note.txt'])
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
   }))
@@ -42,7 +46,10 @@ test('lance le modèle choisi et insère une réponse modifiée sans la soumettr
     await page.getByRole('treeitem', { name: 'branche-composeur', exact: true }).click()
     await page.keyboard.press('Control+Alt+Shift+k')
     const dialog = page.getByRole('dialog', { name: 'Composer un prompt' })
-    await dialog.getByLabel('Prompt', { exact: true }).fill('Relis ce changement.')
+    const editor = dialog.getByLabel('Prompt', { exact: true })
+    await dialog.getByRole('button', { name: '@diff' }).click()
+    await expect(editor).toHaveValue(/\+nouvelle ligne/)
+    await editor.fill('Relis ce changement.')
     await dialog.getByLabel('Taille de la tâche').selectOption('large')
     await dialog.getByRole('button', { name: /Envoyer/ }).click()
     const tab = page.getByRole('tab', { name: /Claude Code · projet/ })

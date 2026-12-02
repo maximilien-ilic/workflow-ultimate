@@ -69,6 +69,7 @@ export type PromptCatalog = {
 
 const promptId = z.number().int().positive()
 export const ipcRequestSchemas = {
+  'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'prompts:catalog': z.object({}).strict(),
   'prompts:reply': z.object({ id: promptId, body: z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u) }).strict(),
   'prompts:history': z.object({ query: z.string().max(500) }).strict(),
@@ -305,6 +306,7 @@ export type OrcaImport = {
 }
 
 interface IpcResponses {
+  'prompts:diff': string
   'prompts:catalog': PromptCatalog
   'prompts:reply': null
   'prompts:history': PromptEntry[]

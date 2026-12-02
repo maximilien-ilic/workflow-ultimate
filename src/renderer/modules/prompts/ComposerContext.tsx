@@ -13,11 +13,10 @@ export function ComposerContext({ selection, pane, insert, report }: {
   const [tasks, setTasks] = useState<Task[]>([])
   async function diff() {
     if (!selection) return
-    const changes = await window.wu.invoke('review:changes', {
+    const context = await window.wu.invoke('prompts:diff', {
       projectId: selection.project.id, worktreePath: selection.worktree.path,
     })
-    if (!changes.files.length) throw new Error('Aucun fichier modifié.')
-    insert(`@diff (base ${changes.base})\n${changes.files.map(f => `${f.status} ${f.path}`).join('\n')}`)
+    insert(context)
   }
   async function tickets() {
     if (!selection) return

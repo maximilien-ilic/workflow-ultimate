@@ -138,7 +138,9 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
               void send()
             }
             if (event.key === 'Tab' && !event.shiftKey) {
-              const range = missingField(body, fields, event.currentTarget.selectionEnd)
+              const { selectionStart, selectionEnd } = event.currentTarget
+              const from = selectionEnd + Number(selectionStart === selectionEnd && fields.some(field => field.start === selectionEnd && field.end === selectionEnd))
+              const range = missingField(body, fields, from)
               if (range) { event.preventDefault(); selectField(range) }
             }
           }} />
