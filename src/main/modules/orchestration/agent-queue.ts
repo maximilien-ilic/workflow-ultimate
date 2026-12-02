@@ -8,6 +8,12 @@ type Notify = (error?: string) => void
 const NOT_RUNNING = 'L’agent est fermé : reprenez sa session pour lui envoyer un prompt.'
 const IN_ERROR = 'L’agent est en erreur : rien ne lui est envoyé.'
 
+// Collage entre crochets, puis Entrée : le prompt part en un seul message. Les caractères de contrôle
+// (dont ESC) sont retirés pour qu'un prompt ne puisse ni fermer le collage ni taper des touches.
+export function pastedPrompt(body: string): string {
+  return `\x1b[200~${body.replace(/[^\P{Cc}\n\t]/gu, '')}\x1b[201~\r`
+}
+
 export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notify) {
   const sending = new Set<string>()
   const select = db.prepare('SELECT id, session_id AS sessionId, body FROM agent_prompt_queue ORDER BY session_id, position, id')
@@ -61,7 +67,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
     if (!head) return
     sending.add(sessionId)
     try {
-      await agents.writePrompt(sessionId, head.body)
+      await agents.writePrompt(sessionId, pastedPrompt(head.body))
       db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(head.id)
       notify()
     } catch (error) {

@@ -57,6 +57,6 @@ it('envoie le prompt en file quand l’agent annonce qu’il a fini, et prévien
   expect(writePrompt).not.toHaveBeenCalled()
   state.done = true
   slotListeners.forEach((listener) => listener())
-  await vi.waitFor(() => expect(writePrompt).toHaveBeenCalledExactlyOnceWith(sessionId, 'Suite'))
+  await vi.waitFor(() => expect(writePrompt).toHaveBeenCalledExactlyOnceWith(sessionId, '\x1b[200~Suite\x1b[201~\r'))
   expect(sender.send).toHaveBeenCalledWith('orchestration:changed', { topic: 'agentQueue', error: undefined })
 })

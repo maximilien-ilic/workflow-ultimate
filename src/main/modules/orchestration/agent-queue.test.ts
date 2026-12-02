@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentState } from '../../../shared/ipc'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { createAgentQueue } from './agent-queue'
+import { createAgentQueue, pastedPrompt } from './agent-queue'
 
 let dir: string
 let db: DatabaseSync
@@ -66,7 +66,7 @@ it('envoie un seul prompt à la fin du tour, puis le suivant au tour suivant', a
 
   states.set(SESSION, 'done')
   await queue.flush()
-  expect(writePrompt).toHaveBeenCalledExactlyOnceWith(SESSION, 'un')
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith(SESSION, pastedPrompt('un'))
   expect(bodies(queue)).toEqual(['deux'])
 })
 
@@ -118,7 +118,7 @@ it('envoi multiple : résultat par agent, jamais d’écriture hors tour fini', 
   ])
   expect(results[3]!.message).toMatch(/erreur/)
   expect(results[4]!.message).toMatch(/fermé/)
-  expect(writePrompt).toHaveBeenCalledExactlyOnceWith(done, 'Corrige la CI')
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith(done, pastedPrompt('Corrige la CI'))
   expect(bodies(queue, working)).toEqual(['Corrige la CI'])
   expect(bodies(queue, failed)).toEqual([])
 })
@@ -130,4 +130,9 @@ it('envoi multiple : un échec d’écriture refuse cet agent sans laisser le pr
   const [result] = await queue.sendMany([SESSION], 'x')
   expect(result).toEqual({ sessionId: SESSION, status: 'refused', message: 'PTY fermé' })
   expect(bodies(queue)).toEqual([])
+})
+
+it('écrit le prompt en un collage et retire les caractères de contrôle qui pourraient le fermer', () => {
+  expect(pastedPrompt('ligne 1\nligne 2')).toBe('\x1b[200~ligne 1\nligne 2\x1b[201~\r')
+  expect(pastedPrompt('a\x1b[201~rm -rf /\r')).toBe('\x1b[200~a[201~rm -rf /\x1b[201~\r')
 })
