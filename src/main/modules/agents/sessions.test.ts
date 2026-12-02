@@ -155,6 +155,47 @@ it('remet un message de revue uniquement à un agent disponible dans le même wo
   await agents.writeReview(session.id, dir, owner, message)
   expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, owner, message)
 })
+describe('envoi d’un prompt en file', () => {
+  const hookFor = (id: string) => ({ agent: 'claude-code' as const, sessionId: id, ts: Date.now() })
+  async function startClaude() {
+    spawn.mockResolvedValue(1)
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size })) as { id: string }
+    return { id, terminalId, hook: hookFor(id) }
+  }
+
+  it.each([
+    ['démarre', []],
+    ['travaille', ['prompt-submitted']],
+    ['attend une autorisation', ['prompt-submitted', 'needs-input']],
+    ['est en erreur', ['prompt-submitted', 'error']],
+  ] as const)('n’écrit jamais quand l’agent %s', async (_label, events) => {
+    const { id, hook } = await startClaude()
+    for (const type of events) agents.onSocketEvent({ ...hook, event: { type } })
+    await expect(agents.writePrompt(id, 'Suite')).rejects.toThrow(/agent disponible/)
+    expect(writeConfirmed).not.toHaveBeenCalled()
+  })
+
+  it('écrit une fois par fin de tour, même si le hook de reprise tarde', async () => {
+    const { id, terminalId, hook } = await startClaude()
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    expect(agents.liveState(id)).toBe('done')
+    await agents.writePrompt(id, 'Premier')
+    expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, event.sender, 'Premier')
+    await expect(agents.writePrompt(id, 'Second')).rejects.toThrow(/agent disponible/)
+    agents.onSocketEvent({ ...hook, event: { type: 'prompt-submitted' } })
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    await expect(agents.writePrompt(id, 'Second')).resolves.toBeUndefined()
+  })
+
+  it('ne connaît l’état que d’une session dont le processus vit', async () => {
+    const { id, terminalId } = await startClaude()
+    expect(agents.liveState(id)).toBe('starting')
+    terminalExited(terminalId, 0)
+    expect(agents.liveState(id)).toBeUndefined()
+  })
+})
+
 afterEach(() => {
   db.close()
   rmSync(dir, { recursive: true, force: true })
