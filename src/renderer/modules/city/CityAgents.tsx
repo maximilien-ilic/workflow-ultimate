@@ -46,7 +46,7 @@ export function listAgents(agents: readonly CityAgent[], worktrees: readonly Cit
 }
 
 function AgentDetails({ agent }: { agent: ListedAgent }) {
-  const { state } = agent.session
+  const { state, model, effort } = agent.session
   return (
     <dl className="city-agent-details">
       <dt>État</dt>
@@ -57,6 +57,12 @@ function AgentDetails({ agent }: { agent: ListedAgent }) {
         <>
           <dt>Activité</dt>
           <dd>{activityLabels[agent.activity]}</dd>
+        </>
+      )}
+      {model && (
+        <>
+          <dt>Modèle</dt>
+          <dd>{effort ? `${model}, effort ${effort}` : model}</dd>
         </>
       )}
       <dt>Tâche</dt>

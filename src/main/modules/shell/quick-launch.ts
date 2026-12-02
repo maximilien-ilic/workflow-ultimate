@@ -3,7 +3,7 @@ import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import type { QuickAgentStarted } from '../../../shared/ipc'
 import { createRendererWindow } from './window'
 
-const launchWindowSize = { width: 460, height: 320 }
+const launchWindowSize = { width: 520, height: 600 }
 let launcher: BrowserWindow | undefined
 
 export function isQuickLaunchWindow(window: BrowserWindow): boolean {

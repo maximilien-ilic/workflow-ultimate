@@ -53,7 +53,8 @@ it('rattache la session précédente après un lancement refusé et réutilise l
         return { ...session, terminalId }
       })
     const dispatch = createTaskDispatch(db, { isOpen: () => false, start })
-    const request = { id: task.id, projectId: project.id, agent: 'codex' as const }
+    const choice = { model: 'gpt-6.2-sol', effort: 'high', size: 'large' } as const
+    const request = { id: task.id, projectId: project.id, agent: 'codex' as const, ...choice }
     const hasSlot = () => true
 
     await expect(dispatch(request, owner, hasSlot)).rejects.toThrow('PTY indisponible')
@@ -63,6 +64,9 @@ it('rattache la session précédente après un lancement refusé et réutilise l
     await expect(dispatch(request, owner, hasSlot)).resolves.toBe(true)
     expect(start.mock.calls.map(([request]) => request.cwd)).toEqual([cwd, cwd])
     expect(linkedTask.get(task.id)).toEqual({ sessionId: session.id, status: 'doing' })
+    expect(start.mock.calls[1]![0]).toMatchObject(choice)
+    // Le réessai d'une tâche dont la session précédente a échoué est compté.
+    expect(db.prepare('SELECT retries FROM agent_sessions WHERE id = ?').get(session.id)).toEqual({ retries: 1 })
     expect(send).toHaveBeenCalledExactlyOnceWith('tasks:agentStarted', expect.objectContaining({
       branch, session: expect.objectContaining({ id: session.id, cwd }),
     }))

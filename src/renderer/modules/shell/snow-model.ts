@@ -36,3 +36,17 @@ export function capDepth(x: number, left: number, right: number, growth: number)
 }
 
 export const growCap = (growth: number, elapsed: number) => Math.min(1, growth + elapsed / capSeconds)
+
+export type TileRect = { left: number; right: number; top: number; width: number }
+export type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number }
+
+// Convertit en coordonnées du canevas les tuiles visibles dans son cadre.
+export function tilesInFrame(frame: Box, tiles: readonly TileRect[], canvasWidth: number, canvasHeight: number, minWidth: number) {
+  if (!frame.width || !frame.height) return []
+  const sx = canvasWidth / frame.width
+  const sy = canvasHeight / frame.height
+  return tiles
+    .filter(({ width, top, left, right }) => width > minWidth && top > frame.top && top < frame.bottom &&
+      right > frame.left && left < frame.right)
+    .map(({ left, right, top }) => ({ left: (left - frame.left) * sx, right: (right - frame.left) * sx, top: (top - frame.top) * sy }))
+}

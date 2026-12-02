@@ -4,7 +4,7 @@ import { getThemeEffect, subscribeTheme } from './app-theme'
 import { animateWhileVisible, prefersReducedMotion, snowInSeason, subscribeReducedMotion } from './background-motion'
 import { resolveEffect } from './effect-model'
 import { createPainter, effectHeight, effectWidth, type TileTop } from './effect-painters'
-import { windAt } from './snow-model'
+import { tilesInFrame, windAt } from './snow-model'
 
 const effectFps = 30
 // Les formes restent nettes une fois le canvas étiré à la fenêtre.
@@ -13,15 +13,10 @@ const tileSelector = '.shell-tile'
 const tileRescanSeconds = 0.7
 const minTileWidth = 40
 
+// Seules les tuiles du calque qui porte l’effet reçoivent des dépôts : la Ville n’en a pas.
 function readTiles(canvas: HTMLCanvasElement): TileTop[] {
-  const frame = canvas.getBoundingClientRect()
-  if (!frame.width || !frame.height) return []
-  const sx = effectWidth / frame.width
-  const sy = effectHeight / frame.height
-  return [...document.querySelectorAll(tileSelector)]
-    .map((tile) => tile.getBoundingClientRect())
-    .filter(({ width, top }) => width > minTileWidth && top > frame.top && top < frame.bottom)
-    .map(({ left, right, top }) => ({ left: (left - frame.left) * sx, right: (right - frame.left) * sx, top: (top - frame.top) * sy }))
+  const tiles = [...(canvas.parentElement?.querySelectorAll(tileSelector) ?? [])].map((tile) => tile.getBoundingClientRect())
+  return tilesInFrame(canvas.getBoundingClientRect(), tiles, effectWidth, effectHeight, minTileWidth)
 }
 
 function EffectCanvas({ effect, intensity }: { effect: Exclude<Effect, 'none'>; intensity: number }) {

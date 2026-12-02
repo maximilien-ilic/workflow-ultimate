@@ -101,3 +101,12 @@ it.each([
 ])('refuse une demande de titres hors contrat', async (request) => {
   await expect(invoke('tasks:sessionTitles', request)).rejects.toThrow(/Requête IPC invalide/)
 })
+
+it('expose le modèle de l’agent dans les détails de carte quand il est connu', async () => {
+  const [task] = (await invoke('tasks:create', { projectId, title: 'Tâche', body: '' })) as { id: number }[]
+  db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model)
+    VALUES ('s1', 'claude-code', '/repo', 'working', 0, 0, 'opus')`).run()
+  db.prepare("UPDATE tasks SET agent_session_id = 's1', agent_branch = 'feat/x' WHERE id = ?").run(task!.id)
+  const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { agent: unknown }>
+  expect(details[task!.id]!.agent).toEqual({ id: 's1', kind: 'claude-code', state: 'working', model: 'opus' })
+})

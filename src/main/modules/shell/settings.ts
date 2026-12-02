@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { defaultSettings } from '../../../shared/layout-defaults'
+import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
 import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type Settings, type StoredSettings } from '../../../shared/settings'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
@@ -52,6 +53,15 @@ export function readAgentConcurrency(): number {
 export function saveAgentConcurrency(max: number): void {
   const file = settingsFile()
   writeSettings(file, { ...readSettings(file), maxConcurrentAgents: max })
+}
+
+export function readModelRouting(): ModelRouting {
+  return readSettings(settingsFile()).modelRouting ?? emptyModelRouting
+}
+
+export function saveModelRouting(modelRouting: ModelRouting): void {
+  const file = settingsFile()
+  writeSettings(file, { ...readSettings(file), modelRouting })
 }
 
 export function saveOrcaImport(workspaces?: string): void {

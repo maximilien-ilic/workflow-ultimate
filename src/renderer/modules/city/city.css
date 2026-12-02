@@ -90,8 +90,23 @@
 
 .city-badge-text b,
 .city-badge-text small {
+  display: flex;
+  max-width: 190px;
+  white-space: nowrap;
+}
+
+.city-badge-text .city-badge-model {
   display: block;
-  max-width: 150px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.city-badge-text :is(b, small) > :not(.city-badge-name) {
+  flex: none;
+}
+
+.city-badge-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
