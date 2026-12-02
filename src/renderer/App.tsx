@@ -12,6 +12,7 @@ import { PullRequestPanel } from './modules/review/PullRequestPanel'
 import { ReviewView } from './modules/review/ReviewView'
 import { TerminalArea } from './modules/terminals/TerminalArea'
 import { terminalStore } from './modules/terminals/terminal-store'
+import { AwaySummaryCard } from './modules/agents/AwaySummaryCard'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
@@ -144,6 +145,7 @@ export function App() {
       )}
     >
       <ProjectPicker workspace={workspace} />
+      <AwaySummaryCard />
       {homeOpen && home}
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}

@@ -6,6 +6,10 @@ import type { Keybindings } from '../../../shared/keybindings'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { AgentPortrait } from '../agents/AgentPortrait'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
+import { CreditsPanel } from '../agents/CreditsPanel'
+import { ScheduledPrompts } from '../agents/ScheduledPrompts'
+import { useAutomation } from '../agents/use-automation'
+import '../agents/automation.css'
 import { overviewShortcut, overviewTitle } from '../agents/AgentOverview'
 import { sortForOverview } from '../agents/overview'
 import { commandRegistry } from '../palette/commands'
@@ -37,6 +41,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
   const [readError, setReadError] = useState(false)
   const [resumeError, setResumeError] = useState('')
   const [resuming, setResuming] = useState(false)
+  const automation = useAutomation()
   const resumePending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -189,6 +194,17 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
             ))}
           </ul>
         </section>
+      </div>
+      <div className="home-tile shell-tile">
+        <CreditsPanel credits={automation.credits} scheduled={automation.scheduled}
+          sessions={agentStore.openPanes()} onRefresh={() => void automation.refreshCredits()}
+          onArm={(sessionId) => void automation.armResume(sessionId)} onCancel={(id) => void automation.cancel(id)} />
+        {automation.error && <p role="alert">{automation.error}</p>}
+      </div>
+      <div className="home-tile shell-tile">
+        <ScheduledPrompts scheduled={automation.scheduled} sessions={agentStore.openPanes()}
+          onAdd={(sessionId, prompt, runAt) => void automation.add(sessionId, prompt, runAt)}
+          onCancel={(id) => void automation.cancel(id)} />
       </div>
     </section>
   )
