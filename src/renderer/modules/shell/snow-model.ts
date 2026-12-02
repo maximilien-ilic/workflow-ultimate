@@ -46,6 +46,7 @@ export function tilesInFrame(frame: Box, tiles: readonly TileRect[], canvasWidth
   const sx = canvasWidth / frame.width
   const sy = canvasHeight / frame.height
   return tiles
-    .filter(({ width, top }) => width > minWidth && top > frame.top && top < frame.bottom)
+    .filter(({ width, top, left, right }) => width > minWidth && top > frame.top && top < frame.bottom &&
+      right > frame.left && left < frame.right)
     .map(({ left, right, top }) => ({ left: (left - frame.left) * sx, right: (right - frame.left) * sx, top: (top - frame.top) * sy }))
 }

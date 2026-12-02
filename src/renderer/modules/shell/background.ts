@@ -1,9 +1,9 @@
 import type { Background } from '../../../shared/appearance-settings'
 import { drawLandscape, sceneHeight, sceneWidth } from './landscape'
+import { fillSky, paintHalos, type Halo, type Stop } from './background-paint'
+import { paintAbyss, paintAurora, paintHorizon, softScenes, type SoftScene } from './background-scenes'
 import type { ThemeColors } from './theme'
 
-type Stop = readonly [keyof ThemeColors, number]
-type Halo = readonly [number, number, number, keyof ThemeColors, number]
 const lakeStops: Stop[] = [
   ['sky-top', 0], ['sky-low', 0.36], ['salt', 0.52], ['lake', 0.8], ['lake-deep', 1],
 ]
@@ -48,33 +48,34 @@ function drawBlur(ctx: CanvasRenderingContext2D, colors: ThemeColors, width: num
   ctx.restore()
 }
 
+function paintClassic(
+  ctx: CanvasRenderingContext2D, colors: ThemeColors, kind: 'lac' | 'derive' | 'brume', phase: number,
+) {
+  const { width, height } = ctx.canvas
+  if (kind === 'lac') fillSky(ctx, colors, lakeStops, [0, 0, width * 0.12, height])
+  if (kind === 'derive') fillSky(ctx, colors, driftStops, [0, height, width, 0])
+  paintHalos(ctx, colors, kind === 'lac' ? lakeHalos(phase) : kind === 'derive' ? drift : mist)
+}
+
+function paintSoft(ctx: CanvasRenderingContext2D, colors: ThemeColors, { stops, halos }: SoftScene, phase: number) {
+  fillSky(ctx, colors, stops)
+  paintHalos(ctx, colors, halos(phase))
+}
+
 export function paintBackground(
   ctx: CanvasRenderingContext2D, colors: ThemeColors, kind: Background, phase = 0,
 ) {
   const { width, height } = ctx.canvas
   ctx.fillStyle = colors.salt
   ctx.fillRect(0, 0, width, height)
-  if (kind === 'flou') {
-    drawBlur(ctx, colors, width, height)
-    return
-  }
-  if (kind !== 'brume') {
-    const diagonal = kind === 'derive'
-    const gradient = diagonal
-      ? ctx.createLinearGradient(0, height, width, 0)
-      : ctx.createLinearGradient(0, 0, width * 0.12, height)
-    for (const [token, at] of diagonal ? driftStops : lakeStops) gradient.addColorStop(at, colors[token])
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, width, height)
-  }
-  const halos = kind === 'lac' ? lakeHalos(phase) : kind === 'derive' ? drift : mist
-  for (const [x, y, radius, token, opacity] of halos) {
-    const glow = ctx.createRadialGradient(x * width, y * height, 0, x * width, y * height, radius * width)
-    for (const [at, weight] of [[0, 1], [0.35, 0.78], [0.7, 0.25], [1, 0]] as const) {
-      const alpha = Math.round(opacity * weight * 255).toString(16).padStart(2, '0')
-      glow.addColorStop(at, colors[token] + alpha)
-    }
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, width, height)
+  switch (kind) {
+    case 'flou': return drawBlur(ctx, colors, width, height)
+    case 'lac':
+    case 'derive':
+    case 'brume': return paintClassic(ctx, colors, kind, phase)
+    case 'aurore': return paintAurora(ctx, colors, phase)
+    case 'abysses': return paintAbyss(ctx, colors, phase)
+    case 'horizon': return paintHorizon(ctx, colors, phase)
+    default: return paintSoft(ctx, colors, softScenes[kind], phase)
   }
 }

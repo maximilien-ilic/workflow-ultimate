@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
 import { contrast } from '../../src/renderer/modules/shell/theme'
-import { _electron, expect, type ElectronApplication, type Locator } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
 async function sampleTerminal(app: ElectronApplication, terminal: Locator, ink?: string) {
@@ -25,6 +25,11 @@ async function sampleTerminal(app: ElectronApplication, terminal: Locator, ink?:
     }
     return { backgrounds, paintedInk: false }
   }, { png, ink })
+}
+
+// Plusieurs fonds portent le nom du thème dont ils viennent.
+function chooseTheme(page: Page, name: string) {
+  return page.getByRole('region', { name: 'Choisir un thème' }).getByRole('button', { name, exact: true }).click()
 }
 
 test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clavier', async ({ profileDir }) => {
@@ -193,7 +198,7 @@ test('les 16 couleurs ANSI du terminal restent lisibles sur le fond réellement 
     let previous: string[] = []
     for (const theme of builtInThemes) {
       await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
-      await page.getByRole('button', { name: theme.name, exact: true }).click()
+      await chooseTheme(page, theme.name)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id)
       await atelier.click()
       await expect(terminal).toHaveAttribute('data-terminal-id', id)
@@ -231,7 +236,7 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
     const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
     const appearance = page.getByRole('region', { name: 'Fond et tuiles' })
     await themes.click()
-    await expect(appearance.getByRole('button', { name: 'Lac', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(appearance.getByRole('button', { name: 'Selon le thème', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(appearance.getByRole('slider', { name: 'Opacité des terminaux' })).toHaveValue('74')
     const panels = appearance.getByRole('slider', { name: 'Opacité des panneaux' })
     await expect(panels).toHaveValue('78')
@@ -241,9 +246,9 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
     const snow = appearance.getByRole('combobox', { name: 'Neige' })
     await expect(snow).toHaveValue('auto')
     await snow.selectOption('always')
-    await expect(page.locator('.shell-snow')).toHaveCount(1)
+    await expect(page.locator('.shell-effect[data-effect=snow]')).toHaveCount(1)
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect(page.locator('.shell-snow')).toHaveCount(0)
+    await expect(page.locator('.shell-effect[data-effect=snow]')).toHaveCount(0)
     await page.reload()
     await themes.click()
     await expect(appearance.getByRole('button', { name: 'Brume', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -262,6 +267,56 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
     await expect(appearance.getByRole('button', { name: 'Dérive', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(panels).toHaveValue('100')
     await expect(snow).toHaveValue('always')
+  } finally {
+    await app.close()
+  }
+})
+
+test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf choix contraire', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const root = page.locator('html')
+    const background = page.locator('.shell-landscape')
+    const effect = page.locator('.shell-effect')
+    const appearance = page.getByRole('region', { name: 'Fond et tuiles' })
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'Synthwave')
+    await expect(root).toHaveAttribute('data-skin', 'neon')
+    await expect(root).toHaveCSS('--radius', '6px')
+    await expect(background).toHaveAttribute('data-background', 'horizon')
+    await expect(effect).toHaveAttribute('data-effect', 'stars')
+    await expect(appearance.getByRole('button', { name: 'Horizon néon' })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Dupliquer' }).click()
+    await expect(root).toHaveAttribute('data-skin', 'neon')
+    await expect(background).toHaveAttribute('data-background', 'horizon')
+
+    await chooseTheme(page, 'Sakura')
+    await expect(root).toHaveAttribute('data-skin', 'soft')
+    await expect(effect).toHaveAttribute('data-effect', 'petals')
+    await appearance.getByRole('button', { name: 'Brume', exact: true }).click()
+    await expect(background).toHaveAttribute('data-background', 'brume')
+    const choice = appearance.getByRole('combobox', { name: 'Effet' })
+    await choice.selectOption('Pluie')
+    await expect(effect).toHaveAttribute('data-effect', 'rain')
+    await expect(appearance.getByRole('combobox', { name: 'Neige' })).toBeDisabled()
+    await appearance.getByRole('slider', { name: 'Intensité de l’effet' }).press('End')
+    await choice.selectOption('Aucun')
+    await expect(effect).toHaveCount(0)
+    await page.reload()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await expect(choice).toHaveValue('none')
+    await expect(appearance.getByRole('slider', { name: 'Intensité de l’effet' })).toHaveValue('100')
+    await choice.selectOption('Selon le thème')
+    await expect(effect).toHaveAttribute('data-effect', 'petals')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(effect).toHaveCount(0)
+
+    await chooseTheme(page, 'Lac Rouge, nuit')
+    await expect(root).not.toHaveAttribute('data-skin')
+    await expect(root).toHaveCSS('--radius', '14px')
   } finally {
     await app.close()
   }

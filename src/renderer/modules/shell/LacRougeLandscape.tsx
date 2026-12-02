@@ -5,8 +5,11 @@ import { paintBackground } from './background'
 import { animateWhileVisible, prefersReducedMotion, subscribeReducedMotion } from './background-motion'
 
 const groundFps = 10
-const groundWidth = 256
-const groundHeight = 160
+const stillBackgrounds: readonly Background[] = ['derive', 'brume', 'flou', 'phosphore']
+const groundSize = { width: 256, height: 160 }
+// Les lignes du sol de « Horizon néon » resteraient floues sur un petit canvas étiré.
+const horizonSize = { width: 1280, height: 800 }
+const previewSize = { width: groundSize.width / 2, height: groundSize.height / 2 }
 const textureSize = 128
 
 export function BackgroundCanvas({ kind, live = false, preview = false }: {
@@ -23,13 +26,14 @@ export function BackgroundCanvas({ kind, live = false, preview = false }: {
     const paint = () => paintBackground(ctx, getThemeColors(), kind, phase)
     paint()
     const unsubscribe = subscribeTheme(paint)
-    const stop = live && kind === 'lac' && !reduced
+    const stop = live && !reduced && !stillBackgrounds.includes(kind)
       ? animateWhileVisible(groundFps, (elapsed) => { phase += elapsed; paint() })
       : undefined
     return () => { unsubscribe(); stop?.() }
   }, [kind, live, reduced])
+  const { width, height } = preview ? previewSize : kind === 'horizon' ? horizonSize : groundSize
   return (
-    <canvas ref={ref} width={preview ? groundWidth / 2 : groundWidth} height={preview ? groundHeight / 2 : groundHeight}
+    <canvas ref={ref} width={width} height={height} data-background={kind}
       className={preview ? 'background-preview' : 'shell-landscape'} aria-hidden="true" />
   )
 }

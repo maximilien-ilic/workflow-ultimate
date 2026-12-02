@@ -26,5 +26,7 @@ it('ne garde que les tuiles visibles du cadre et les convertit en pixels du cane
   expect(tilesInFrame(frame, [tile, { ...tile, top: 400 }, { ...tile, width: 20 }], 800, 400, 40)).toEqual([
     { left: 80, right: 400, top: 80 },
   ])
+  const beside = [{ ...tile, left: 520, right: 700 }, { ...tile, left: -200, right: 80 }]
+  expect(tilesInFrame(frame, beside, 800, 400, 40), 'tuiles hors du cadre horizontalement').toEqual([])
   expect(tilesInFrame({ ...frame, width: 0 }, [tile], 800, 400, 40)).toEqual([])
 })

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { _electron, expect, type Page } from '@playwright/test'
+import { effectThemes } from '../../src/shared/effect-themes'
 import { electronOptions, test } from './electron-profile'
 import axe from 'axe-core'
 
@@ -21,12 +22,16 @@ async function audit(page: Page, view: string, selector?: string) {
   expect.soft(violations, view).toEqual([])
 }
 
+const channel = (color: string, offset: number) => Number.parseInt(color.slice(offset, offset + 2), 16)
+const rgb = (color: string) => `rgb(${channel(color, 1)}, ${channel(color, 3)}, ${channel(color, 5)})`
+
 const themes = [
   { name: 'Lac Rouge, jour', scheme: 'light', raised: 'rgb(251, 233, 237)', waiting: 'rgb(135, 83, 0)' },
   { name: 'Lac Rouge, nuit', scheme: 'dark', raised: 'rgb(45, 24, 37)', waiting: 'rgb(244, 193, 99)' },
   { name: 'Ville de nuit', scheme: 'dark', raised: 'rgb(20, 27, 58)', waiting: 'rgb(240, 195, 106)' },
   { name: 'Sel', scheme: 'light', raised: 'rgb(234, 243, 250)', waiting: 'rgb(125, 82, 0)' },
   { name: 'Crépuscule', scheme: 'dark', raised: 'rgb(46, 29, 64)', waiting: 'rgb(242, 196, 110)' },
+  ...effectThemes.map(({ name, scheme, colors }) => ({ name, scheme, raised: rgb(colors.raised), waiting: rgb(colors.warn) })),
 ]
 
 for (const theme of themes) {
@@ -60,7 +65,8 @@ for (const theme of themes) {
       const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
       await page.reload()
       await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
-      await page.getByRole('button', { name: theme.name, exact: true }).click()
+      await page.getByRole('region', { name: 'Choisir un thème' })
+        .getByRole('button', { name: theme.name, exact: true }).click()
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme.scheme)
       await audit(page, 'Thèmes', '.theme-workspace')
       await page.keyboard.press('Escape')
