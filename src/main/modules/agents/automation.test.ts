@@ -96,3 +96,15 @@ it('résume le journal local depuis l’heure demandée', async () => {
   const summary = await call<{ counts: Record<string, number> }>('away:summary', { since: 0 })
   expect(summary.counts['question']).toBe(1)
 })
+
+it('la fermeture interrompt une lecture Codex en cours et laisse le quota inconnu', async () => {
+  const silent = join(dir, 'codex')
+  writeFileSync(silent, '#!/usr/bin/env node\nsetInterval(() => {}, 1000)\n')
+  chmodSync(silent, 0o755)
+  const automation = createAutomation(db, { codexBin: silent })
+  stop = automation.start({ sendPrompt })
+  const reading = automation.credits.refresh()
+  stop()
+  const credits = await reading
+  expect(credits.find(({ agent }) => agent === 'codex')).toMatchObject({ status: 'unknown', reason: expect.stringContaining('annulée') })
+})

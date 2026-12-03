@@ -1,7 +1,7 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseCodexRateLimits, readCodexQuota } from './codex-quota'
 
 let dir: string
@@ -59,4 +59,52 @@ it('échoue si le serveur ne répond pas à temps', async () => {
 
 it("échoue si le binaire est absent", async () => {
   await expect(readCodexQuota({ bin: join(dir, 'absent') })).rejects.toThrow()
+})
+
+it('traite une réponse JSON valide mais inattendue comme « inconnu », sans exception', async () => {
+  const bin = fakeCodex(server('console.log("null")'))
+  await expect(readCodexQuota({ bin })).rejects.toThrow(/inattendue/)
+})
+
+it('abandonne une réponse qui ne finit jamais sa ligne', async () => {
+  const bin = fakeCodex(server(`process.stdout.write('x'.repeat(2 * 1024 * 1024))`))
+  await expect(readCodexQuota({ bin })).rejects.toThrow(/trop longue/)
+})
+
+// Faux serveur qui note son pid, puis ne répond plus à rien.
+const silentServer = (pidFile: string) => `
+require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
+const rl = require('node:readline').createInterface({ input: process.stdin })
+rl.on('line', (line) => { if (JSON.parse(line).method === 'initialize') console.log(JSON.stringify({ id: 1, result: {} })) })
+setInterval(() => {}, 1000)`
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+it('arrête le processus quand l’appli ferme pendant une lecture', async () => {
+  const pidFile = join(dir, 'pid')
+  const bin = fakeCodex(silentServer(pidFile))
+  const controller = new AbortController()
+  const reading = readCodexQuota({ bin, signal: controller.signal })
+  await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true))
+  const pid = Number(readFileSync(pidFile, 'utf8'))
+  controller.abort()
+  await expect(reading).rejects.toThrow(/annulée/)
+  expect(alive(pid)).toBe(false)
+})
+
+it('ne rend le délai dépassé qu’une fois le processus terminé', async () => {
+  const pidFile = join(dir, 'pid')
+  const bin = fakeCodex(silentServer(pidFile))
+  await expect(readCodexQuota({ bin, timeoutMs: 300 })).rejects.toThrow(/à temps/)
+  expect(alive(Number(readFileSync(pidFile, 'utf8')))).toBe(false)
+})
+
+it('ne lance rien si la fermeture a déjà eu lieu', async () => {
+  await expect(readCodexQuota({ bin: join(dir, 'codex'), signal: AbortSignal.abort() })).rejects.toThrow(/annulée/)
 })

@@ -29,7 +29,9 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
     observers.add(sender)
     sender.once('destroyed', () => observers.delete(sender))
   }
-  const credits = createCredits({ readCodex: () => readCodexQuota({ bin: codexBin }), onChange: () => notify('credits') })
+  // Fermeture de l'appli : une lecture Codex en cours est interrompue avec son processus.
+  const lifecycle = new AbortController()
+  const credits = createCredits({ readCodex: () => readCodexQuota({ bin: codexBin, signal: lifecycle.signal }), onChange: () => notify('credits') })
   const activity = createActivityLog(db)
 
   // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
@@ -74,6 +76,7 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
 
     return () => {
       clearInterval(timer)
+      lifecycle.abort()
       scheduler.close()
     }
   }

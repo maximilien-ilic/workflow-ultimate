@@ -29,31 +29,57 @@ export function parseCodexRateLimits(result: unknown): QuotaWindow[] {
   return windows
 }
 
-export type CodexQuotaOptions = { bin: string; timeoutMs?: number; env?: NodeJS.ProcessEnv }
+// Une ligne de réponse plus longue n'est pas un message du serveur : on abandonne au lieu de grossir sans fin.
+const MAX_LINE_BYTES = 1024 * 1024
+const KILL_GRACE_MS = 2000
 
-export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env }: CodexQuotaOptions): Promise<QuotaWindow[]> {
+export type CodexQuotaOptions = {
+  bin: string
+  timeoutMs?: number
+  env?: NodeJS.ProcessEnv
+  // Fermeture de l'appli : le processus en cours est arrêté.
+  signal?: AbortSignal
+}
+
+export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env, signal }: CodexQuotaOptions): Promise<QuotaWindow[]> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('lecture annulée'))
     const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env })
     let buffer = ''
     let settled = false
+    let outcome: () => void = () => {}
+    const exited = () => child.exitCode !== null || child.signalCode !== null
+    // Le résultat n'est rendu qu'une fois le processus terminé : aucun serveur Codex ne survit à la lecture.
+    const deliver = () => {
+      clearTimeout(killTimer)
+      outcome()
+    }
+    let killTimer: ReturnType<typeof setTimeout> | undefined
     const finish = (error: Error | null, windows?: QuotaWindow[]) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      outcome = () => (error ? reject(error) : resolve(windows!))
+      if (exited()) return deliver()
+      child.once('exit', deliver)
       child.kill()
-      if (error) reject(error)
-      else resolve(windows!)
+      killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS)
+      killTimer.unref()
     }
+    const onAbort = () => finish(new Error('lecture annulée'))
+    signal?.addEventListener('abort', onAbort, { once: true })
     const timer = setTimeout(() => finish(new Error('Codex n’a pas répondu à temps')), timeoutMs)
     const send = (message: object) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 
     function onMessage(line: string) {
-      let message: { id?: number; result?: unknown; error?: { message?: string } }
+      let message: { id?: number; result?: unknown; error?: { message?: string } } | null
       try {
         message = JSON.parse(line)
       } catch {
         return
       }
+      if (!message || typeof message !== 'object') return finish(new Error('réponse Codex inattendue'))
       if (message.error) return finish(new Error(message.error.message ?? 'erreur Codex'))
       if (message.id === INITIALIZE_ID) {
         send({ method: 'initialized' })
@@ -67,7 +93,13 @@ export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env }:
       }
     }
 
-    child.once('error', (error) => finish(error))
+    // Pas de processus (binaire absent) : aucune sortie à attendre.
+    child.once('error', (error) => {
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      reject(error)
+    })
     child.once('exit', () => finish(new Error('Codex s’est arrêté avant de répondre')))
     child.stdin.on('error', () => {})
     child.stdout.on('data', (chunk: Buffer) => {
@@ -76,6 +108,7 @@ export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env }:
         onMessage(buffer.slice(0, end))
         buffer = buffer.slice(end + 1)
       }
+      if (buffer.length > MAX_LINE_BYTES) finish(new Error('réponse Codex trop longue'))
     })
     send({ id: INITIALIZE_ID, method: 'initialize', params: { clientInfo: CLIENT_INFO } })
   })
