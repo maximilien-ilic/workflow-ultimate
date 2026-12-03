@@ -121,7 +121,7 @@ export const effectThemes: readonly AppTheme[] = [
     colors: {
       'sky-top': '#8fc5ff', 'sky-low': '#e9e3ff', ridge: '#b6c9f0', salt: '#ffffff', lake: '#ff9ecb',
       'lake-deep': '#7d8fe0', tree: '#b48cff', panel: '#fbfcff',
-      raised: '#eef2ff', line: '#cfd8f2', fg: '#1d2340', muted: '#4f577c',
+      raised: '#eef2ff', line: '#cfd8f2', fg: '#1d2340', muted: '#454c70',
       accent: '#5a35c9', 'accent-fg': '#ffffff', blue: '#1c5fa8', warn: '#7a5200',
       ok: '#14694a', error: '#8a2c86', add: '#daf1e6', del: '#f9dce6',
     },
