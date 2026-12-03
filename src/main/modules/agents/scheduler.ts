@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ScheduledKind, ScheduledPrompt } from '../../../shared/schedule'
 
-// Au-delà de ce retard (veille de la machine, timer bloqué), l'heure est signalée manquée au lieu d'être rattrapée en silence.
-export const MISSED_GRACE_MS = 2 * 60_000
+// Latence normale d'un minuteur. Au-delà (réveil après une veille, même courte), l'heure est signalée manquée au lieu d'être rattrapée en silence.
+export const LATENCY_TOLERANCE_MS = 5_000
 const MAX_TIMER_MS = 2 ** 31 - 1
 const RECENT_LIMIT = 50
 
@@ -30,8 +30,8 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     timers.delete(item.id)
     if (closed) return
     const late = now() - item.runAt
-    if (late > MISSED_GRACE_MS)
-      return settle(item.id, 'missed', `Heure dépassée de ${Math.round(late / 60_000)} min (machine en veille ?) : rien n’a été envoyé.`)
+    if (late > LATENCY_TOLERANCE_MS)
+      return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
     try {
       await send(item.sessionId, item.prompt, item.kind)
       settle(item.id, 'sent')
@@ -54,7 +54,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     // Au démarrage : les heures passées pendant que l'appli était fermée sont signalées manquées.
     start(): void {
       for (const item of pending()) {
-        if (item.runAt < now()) settle(item.id, 'missed', 'L’application était fermée à l’heure prévue : rien n’a été envoyé.')
+        if (item.runAt <= now()) settle(item.id, 'missed', 'L’application était fermée à l’heure prévue : rien n’a été envoyé.')
         else arm(item)
       }
     },

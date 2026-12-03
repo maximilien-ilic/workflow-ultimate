@@ -5,16 +5,26 @@ import type { ActivityKind, AwayItem, AwaySummary } from '../../../shared/schedu
 
 const RETENTION_MS = 7 * 24 * 3_600_000
 const SUMMARY_ITEMS = 20
+// La rétention s'applique aussi pendant l'exécution, au plus une fois par heure.
+const PRUNE_INTERVAL_MS = 3_600_000
 const KINDS: ActivityKind[] = ['question', 'done', 'error', 'pr', 'ci']
 const SESSION_KINDS: Partial<Record<AgentSession['state'], ActivityKind>> = { waiting: 'question', done: 'done', error: 'error' }
 const CI_LABELS: Partial<Record<NonNullable<TaskPullRequest['ci']>, string>> = { pass: 'verte', fail: 'rouge', cancel: 'annulée' }
 
 // Journal local des événements à résumer au retour de l'utilisateur. Rien n'est envoyé ailleurs.
 export function createActivityLog(db: DatabaseSync, now: () => number = Date.now) {
-  db.prepare('DELETE FROM activity_log WHERE at < ?').run(now() - RETENTION_MS)
+  const prune = db.prepare('DELETE FROM activity_log WHERE at < ?')
+  let prunedAt = now()
+  prune.run(prunedAt - RETENTION_MS)
   const insert = db.prepare('INSERT INTO activity_log (at, kind, subject, session_id) VALUES (?, ?, ?, ?)')
-  const record = (kind: ActivityKind, subject: string, sessionId: string | null = null) =>
-    void insert.run(now(), kind, subject, sessionId)
+  const record = (kind: ActivityKind, subject: string, sessionId: string | null = null) => {
+    const at = now()
+    if (at - prunedAt >= PRUNE_INTERVAL_MS) {
+      prune.run(at - RETENTION_MS)
+      prunedAt = at
+    }
+    insert.run(at, kind, subject, sessionId)
+  }
 
   return {
     recordSession({ id, state, cwd }: AgentSession): void {
@@ -30,10 +40,13 @@ export function createActivityLog(db: DatabaseSync, now: () => number = Date.now
       if (ci && previous?.ci !== pr.ci) record('ci', `CI ${ci} sur la PR #${pr.number}`)
     },
     summary(since: number): AwaySummary {
-      const rows = db.prepare('SELECT id, at, kind, subject FROM activity_log WHERE at >= ? ORDER BY id DESC').all(since) as AwayItem[]
       const counts = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as AwaySummary['counts']
-      for (const { kind } of rows) counts[kind]++
-      return { since, counts, items: rows.slice(0, SUMMARY_ITEMS) }
+      const totals = db.prepare('SELECT kind, COUNT(*) AS total FROM activity_log WHERE at >= ? GROUP BY kind').all(since) as { kind: ActivityKind; total: number }[]
+      for (const { kind, total } of totals) counts[kind] = total
+      const items = db
+        .prepare('SELECT id, at, kind, subject FROM activity_log WHERE at >= ? ORDER BY id DESC LIMIT ?')
+        .all(since, SUMMARY_ITEMS) as AwayItem[]
+      return { since, counts, items }
     },
   }
 }

@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { createScheduler, MISSED_GRACE_MS } from './scheduler'
+import { createScheduler, LATENCY_TOLERANCE_MS } from './scheduler'
 
 let dir: string
 let db: DatabaseSync
@@ -57,10 +57,33 @@ it('note l’échec sans réessayer', async () => {
 it('signale manquée une heure franchie très en retard au lieu de l’envoyer', async () => {
   const scheduler = make()
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'go', runAt: START + 1000 })
-  vi.setSystemTime(START + 1000 + MISSED_GRACE_MS + 1) // la machine dort : l'horloge saute, le timer part au réveil
+  vi.setSystemTime(START + 1000 + LATENCY_TOLERANCE_MS + 1) // la machine dort : l'horloge saute, le timer part au réveil
   await advance(1000)
   expect(send).not.toHaveBeenCalled()
   expect(scheduler.list()[0]).toMatchObject({ state: 'missed', detail: expect.stringContaining('en veille') })
+})
+
+it('distingue un réveil de veille court (30 s) de la latence normale du minuteur', async () => {
+  const scheduler = make()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'lent', runAt: START + 1000 })
+  vi.setSystemTime(START + LATENCY_TOLERANCE_MS - 2000) // le minuteur part avec moins de 5 s de retard : normal
+  await advance(1000)
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'lent', 'prompt')
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'veille', runAt: Date.now() + 1000 })
+  vi.setSystemTime(Date.now() + 30_000) // réveil trente secondes plus tard
+  await advance(1000)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(scheduler.list()[0]).toMatchObject({ prompt: 'veille', state: 'missed' })
+})
+
+it('à la réouverture, une heure égale à l’horloge est signalée manquée', () => {
+  const first = make()
+  first.add({ sessionId: session, kind: 'prompt', prompt: 'pile', runAt: START + 100 })
+  first.close()
+  vi.setSystemTime(START + 100)
+  const second = make()
+  second.start()
+  expect(second.list()[0]).toMatchObject({ state: 'missed' })
 })
 
 it('au démarrage, signale manquées les heures passées appli fermée et réarme les autres', async () => {

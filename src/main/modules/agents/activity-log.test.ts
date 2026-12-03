@@ -63,3 +63,11 @@ it('oublie les événements de plus de sept jours', () => {
   clock += 8 * 24 * 3_600_000
   expect(make().summary(0).counts.done).toBe(0)
 })
+
+it('applique la rétention pendant l’exécution, sans attendre un redémarrage', () => {
+  const log = make()
+  log.recordSession(session('done'))
+  clock += 8 * 24 * 3_600_000
+  log.recordSession(session('error'))
+  expect(log.summary(0).counts).toMatchObject({ done: 0, error: 1 })
+})
