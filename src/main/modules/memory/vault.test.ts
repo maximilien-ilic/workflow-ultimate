@@ -21,6 +21,13 @@ it('isole la proposition jusqu’à son acceptation et respecte le budget', () =
   })
 })
 
+it('extrait les cibles des liens wiki avec un titre affiché ou une section', () => {
+  withDirectory(join(root, 'vault'), true, (dir) => {
+    writeFileSync(join(dir, 'index.md'), '# Index\n[[SQLite#WAL|Journal]] [[commandes|Commandes]] [[#Introduction]]')
+    expect(notes(dir)[0]?.links).toEqual(['SQLite', 'commandes'])
+  })
+})
+
 it('refuse les liens dans les ancêtres et ignore les notes liées', () => {
   mkdirSync(root, { recursive: true })
   symlinkSync(root, join(root, 'alias'))

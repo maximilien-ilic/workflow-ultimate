@@ -91,7 +91,9 @@ export function notes(dir: string): MemoryNote[] {
       type,
       body,
       warnings,
-      links: [...body.matchAll(/\[\[([^\]\n]+)\]\]/g)].map((m) => m[1]!),
+      links: [...body.matchAll(/\[\[([^\]\n]+)\]\]/g)]
+        .map(([, target]) => target!.split(/[|#]/, 1)[0]!.trim())
+        .filter(Boolean),
     })
     if (result.length >= maxNotes) break
   }

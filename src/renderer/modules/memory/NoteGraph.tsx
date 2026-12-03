@@ -17,7 +17,7 @@ export function NoteGraph({ notes, select }: { notes: MemoryNote[]; select: (id:
     <svg viewBox="0 0 320 280" aria-label="Liens entre les notes" role="img">
       {points.flatMap(({ note, x, y }) =>
         points
-          .filter((p) => note.links.includes(p.note.title))
+          .filter((p) => note.links.some((link) => p.note.title === link || p.note.id === link + '.md'))
           .map((p) => (
             <line key={note.id + p.note.id} x1={x} y1={y} x2={p.x} y2={p.y} stroke="var(--line)" />
           )),
