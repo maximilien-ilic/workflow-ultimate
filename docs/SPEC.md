@@ -30,6 +30,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
+| `memory` | Coffre Markdown facultatif par projet, recherche locale et validation des propositions | `projects`, `agents` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
@@ -213,3 +214,12 @@ export type AgentKind = 'claude-code' | 'codex';
 ## 12. Questions ouvertes
 
 - Aucune pour l'instant.
+
+### Mémoire de projet
+
+Depuis Mémoire, activer un dossier Markdown (par défaut `~/Documents/Obsidian`) et régler le budget.
+Chaque projet a son dossier sous `Projets`, identifié par son nom et son UUID. Le graphe et sa liste
+affichent les liens wiki. La recherche locale utilise FTS5 en mémoire si disponible et un classement
+lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UTF-8 comme majorant
+du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
+Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.

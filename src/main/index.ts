@@ -1,3 +1,4 @@
+import { registerMemory } from './modules/memory/ipc'
 import { app, dialog } from 'electron'
 import { join } from 'node:path'
 import { registerAgentDesktop } from './modules/shell/agent-desktop'
@@ -86,6 +87,7 @@ async function startWhenReady(): Promise<void> {
     return null
   })
   const agents = registerAgentHandlers(db, terminals, {
+    memory: registerMemory(db),
     notify: {
       node: process.execPath,
       script: app.isPackaged
