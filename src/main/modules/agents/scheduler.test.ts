@@ -115,6 +115,24 @@ it('ne réarme pas un envoi déjà engagé quand la machine se réveille', async
   expect(scheduler.list()[0]).toMatchObject({ state: 'sent' })
 })
 
+it('ne réessaie pas un envoi dont la confirmation est interrompue par la fermeture', async () => {
+  let finish: () => void = () => {}
+  send.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  const first = make()
+  first.add({ sessionId: session, kind: 'prompt', prompt: 'engagé', runAt: START + 1000 })
+  await advance(1000)
+  first.close()
+  expect(first.list()[0]).toMatchObject({ state: 'failed', detail: expect.stringContaining('confirmation') })
+
+  vi.setSystemTime(START + 500)
+  const second = make()
+  second.start()
+  finish()
+  await advance(1000)
+  expect(send).toHaveBeenCalledOnce()
+  expect(states(second)).toEqual(['failed'])
+})
+
 it('n’arme pas un nouvel envoi pendant la veille, mais l’arme au réveil', async () => {
   const scheduler = make()
   scheduler.suspend()

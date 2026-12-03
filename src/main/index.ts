@@ -127,10 +127,12 @@ async function startWhenReady(): Promise<void> {
 
   // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
   let closing = false
+  let readyToQuit = false
   app.on('will-quit', (event) => {
+    if (readyToQuit) return
+    event.preventDefault()
     if (closing) return
     closing = true
-    event.preventDefault()
     tasks.close()
     void socket?.close()
     const quotaStopped = scheduling.stop()
@@ -138,7 +140,9 @@ async function startWhenReady(): Promise<void> {
     void Promise.race([quotaStopped, quitAnyway]).finally(() => {
       ptyHost.stop()
       db.close()
-      app.quit()
+      readyToQuit = true
+      // Laisse Electron terminer la demande annulée, même si le quota était déjà arrêté.
+      setImmediate(() => app.quit())
     })
   })
   const window = createMainWindow()

@@ -40,9 +40,9 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     sending.add(item.id)
     try {
       await send(item.sessionId, item.prompt, item.kind, item.createdAt)
-      settle(item.id, 'sent')
+      if (!closed) settle(item.id, 'sent')
     } catch (error) {
-      settle(item.id, 'failed', (error as Error).message)
+      if (!closed) settle(item.id, 'failed', (error as Error).message)
     } finally {
       sending.delete(item.id)
     }
@@ -119,6 +119,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       closed = true
       for (const timer of timers.values()) clearTimeout(timer)
       timers.clear()
+      for (const id of sending) settle(id, 'failed', 'La fermeture a interrompu la confirmation de l’envoi.')
     },
   }
 }
