@@ -84,7 +84,7 @@ it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async 
   await expect(runners.pr(run, signal, owner)).resolves.toEqual({
     kind: 'done', patch: { prUrl: 'https://github.com/o/r/pull/9' },
   })
-  expect(env.openPullRequest).toHaveBeenCalledWith('/w', 'feat/7-x')
+  expect(env.openPullRequest).toHaveBeenCalledWith(run)
   expect(Object.keys(env)).not.toContain('merge')
 })
 

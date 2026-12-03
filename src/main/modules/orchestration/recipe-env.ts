@@ -3,8 +3,7 @@ import { promisify } from 'node:util'
 import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { runGit } from '../projects/git-env'
-import { checkedProjectPath } from '../projects/registry'
-import { listWorktrees } from '../projects/worktrees'
+import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { pushBranch } from '../review/commit'
 import { createPullRequest, readPullRequest } from '../review/pull-request'
 
@@ -29,24 +28,38 @@ export async function runTests(worktreePath: string, signal: AbortSignal): Promi
   }
 }
 
-const sameFolder = async (a: string, b: string) =>
-  a === b || (await realpath(a).catch(() => a)) === (await realpath(b).catch(() => b))
+const sameFolder = async (a: string, b: string) => (await realpath(a)) === (await realpath(b))
 
-// Le chemin mémorisé doit encore être un worktree lié de ce projet, sur la branche attendue.
+// Interroge le dossier lui-même, pas le registre de Git : une entrée périmée ne compte pas. Ce doit être la racine
+// d'un worktree lié du dépôt du projet, sur la branche attendue.
 export async function checkWorktree(
   db: DatabaseSync, run: { projectId: string; worktreePath: string | null; branch: string | null },
 ): Promise<void> {
-  const repo = await checkedProjectPath(db, run.projectId)
-  const worktrees = await listWorktrees(repo)
-  const found = run.worktreePath
-    ? await Promise.all(worktrees.map(async (worktree) => (await sameFolder(worktree.path, run.worktreePath!)) ? worktree : null))
-    : []
-  const worktree = found.find(Boolean)
-  if (!worktree || worktree.main || worktree.branch !== run.branch) throw new Error(WORKTREE_CHANGED)
+  const path = run.worktreePath
+  if (!path || !run.branch) throw new Error(WORKTREE_CHANGED)
+  const project = await repoInfo(await checkedProjectPath(db, run.projectId))
+  try {
+    const query = (...args: string[]) => runGit(path, args)
+    const [common, own, top, branch] = await Promise.all([
+      query('rev-parse', '--path-format=absolute', '--git-common-dir'),
+      query('rev-parse', '--path-format=absolute', '--git-dir'),
+      query('rev-parse', '--show-toplevel'),
+      query('symbolic-ref', '--short', 'HEAD'),
+    ])
+    if (common === project.gitDir && own !== common && branch === run.branch && await sameFolder(top, path)) return
+  } catch {
+    // dossier absent ou qui n'est plus un dépôt : même conclusion
+  }
+  throw new Error(WORKTREE_CHANGED)
 }
 
 // Pousse la branche et ouvre la PR (« Closes #n » vient du brouillon). Jamais de fusion.
-export async function openPullRequest(worktreePath: string, branch: string): Promise<{ url: string }> {
+// Le worktree est revérifié juste avant le push : le chemin a pu changer depuis l'étape précédente.
+export async function openPullRequest(
+  db: DatabaseSync, run: { projectId: string; worktreePath: string | null; branch: string | null },
+): Promise<{ url: string }> {
+  await checkWorktree(db, run)
+  const { worktreePath, branch } = run as { worktreePath: string; branch: string }
   if (await runGit(worktreePath, ['status', '--porcelain'])) throw new Error(UNCOMMITTED)
   await pushBranch(worktreePath)
   const context = await readPullRequest(worktreePath)

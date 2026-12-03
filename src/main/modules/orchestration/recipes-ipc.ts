@@ -28,7 +28,7 @@ export function registerRecipes(db: DatabaseSync, agents: Pick<AgentSessions, 'i
     cancelDispatch: tasks.cancelDispatch,
     checkWorktree: (run) => checkWorktree(db, run),
     runTests,
-    openPullRequest,
+    openPullRequest: (run) => openPullRequest(db, run),
   })
   const recipes = createRecipes(db, runners, () => feed.publish({ topic: 'recipes' }), stopped)
   recipes.recoverInterrupted()

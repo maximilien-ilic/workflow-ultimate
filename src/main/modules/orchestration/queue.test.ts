@@ -102,3 +102,24 @@ it('annule un envoi qui attend une place : il ne part pas quand la place se lib�
   expect(launch).not.toHaveBeenCalled()
   expect(queue.has(1)).toBe(false)
 })
+
+it('annuler pendant la préparation : l’envoi perd sa place, n’est pas remis en file et ne repart pas', async () => {
+  let active = 0
+  let prepared!: () => void
+  const queue = createTaskQueue(() => active < 1, vi.fn())
+  const preparation = new Promise<void>((resolve) => { prepared = resolve })
+  const launch = vi.fn(async (hasSlot: () => boolean) => {
+    await preparation
+    return hasSlot()
+  })
+  queue.enqueue(job(1), launch)
+  const draining = queue.drain()
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce())
+  expect(queue.cancel(1)).toBe(true)
+  prepared()
+  await draining
+  expect(queue.list()).toEqual([])
+  expect(queue.has(1)).toBe(false)
+  await queue.drain()
+  expect(launch).toHaveBeenCalledOnce()
+})

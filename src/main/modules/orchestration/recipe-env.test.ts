@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { addProject } from '../projects/registry'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { checkWorktree } from './recipe-env'
+import { checkWorktree, openPullRequest } from './recipe-env'
 
 let dir: string
 let repo: string
@@ -51,4 +51,23 @@ it('refuse un worktree d’un autre dépôt', async () => {
   const other = join(dir, 'autre')
   git(dir, 'init', '-qb', 'feat/1-x', other)
   await expect(checkWorktree(db, run({ worktreePath: other }))).rejects.toThrow(/worktree/i)
+})
+
+it('refuse une entrée périmée : le worktree a disparu hors de Git et un autre dépôt occupe son chemin', async () => {
+  rmSync(worktree, { recursive: true, force: true })
+  git(dir, 'init', '-qb', 'feat/1-x', worktree)
+  git(worktree, 'commit', '--allow-empty', '-qm', 'autre dépôt')
+  expect(git(repo, 'worktree', 'list').toString()).toContain(worktree) // Git le croit encore là
+  await expect(checkWorktree(db, run())).rejects.toThrow(/worktree/i)
+})
+
+it('refuse un sous-dossier du worktree', async () => {
+  const sub = join(worktree, 'sous')
+  mkdirSync(sub)
+  await expect(checkWorktree(db, run({ worktreePath: sub }))).rejects.toThrow(/worktree/i)
+})
+
+it('ne pousse rien depuis un dossier qui n’est plus le worktree de la recette', async () => {
+  git(worktree, 'checkout', '-qb', 'autre')
+  await expect(openPullRequest(db, run())).rejects.toThrow(/worktree/i)
 })

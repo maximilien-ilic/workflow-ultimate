@@ -20,7 +20,7 @@ export type RecipeEnv = {
   // Lève une erreur si le worktree mémorisé n'est plus celui du projet sur la branche attendue.
   checkWorktree(run: RecipeState): Promise<void>
   runTests(worktreePath: string, signal: AbortSignal): Promise<{ ok: boolean; output: string }>
-  openPullRequest(worktreePath: string, branch: string): Promise<{ url: string }>
+  openPullRequest(run: RecipeState): Promise<{ url: string }>
 }
 
 const failed = (detail: string): StepOutcome => ({ kind: 'failed', detail })
@@ -71,8 +71,8 @@ export function createStepRunners(env: RecipeEnv) {
       const { ok, output } = await env.runTests(path, signal)
       return ok ? { kind: 'done', detail: 'Tests réussis.' } : failed(output.slice(-TEST_OUTPUT_TAIL).trim() || 'Les tests ont échoué.')
     }),
-    pr: (run) => withWorktree(run, async (path, branch) => {
-      const { url } = await env.openPullRequest(path, branch)
+    pr: (run) => withWorktree(run, async () => {
+      const { url } = await env.openPullRequest(run)
       return { kind: 'done', patch: { prUrl: url } }
     }),
   }
