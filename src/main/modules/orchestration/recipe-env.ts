@@ -61,7 +61,7 @@ export async function openPullRequest(
   await checkWorktree(db, run)
   const { worktreePath, branch } = run as { worktreePath: string; branch: string }
   if (await runGit(worktreePath, ['status', '--porcelain'])) throw new Error(UNCOMMITTED)
-  await pushBranch(worktreePath)
+  await pushBranch(worktreePath, branch)
   const context = await readPullRequest(worktreePath)
   if (context.kind === 'unavailable') throw new Error(context.message)
   if (context.kind === 'existing') return { url: context.url }

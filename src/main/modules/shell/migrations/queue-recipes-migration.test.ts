@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { migrate } from '../db'
 import { migrations } from './index'
 
-const PREVIOUS_VERSION = 14
+const PREVIOUS_VERSION = 15
 const queueMigration = migrations.find(({ name }) => name === 'agent-queue-recipes')!
 
 it('ajoute la file et les recettes à une base déjà migrée jusqu’à la version précédente', () => {
