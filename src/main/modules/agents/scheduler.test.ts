@@ -63,21 +63,36 @@ it('signale manquée une heure franchie très en retard au lieu de l’envoyer',
   expect(scheduler.list()[0]).toMatchObject({ state: 'missed', detail: expect.stringContaining('en veille') })
 })
 
-it('signale manqué un réveil de veille même à l’intérieur de la tolérance de latence', async () => {
+it('marque manqué un envoi dont l’heure tombe pendant la veille, même de quelques millisecondes', async () => {
   const scheduler = make()
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'veille', runAt: START + 1000 })
-  vi.setSystemTime(START + 3000) // veille de 3 s (< 5 s de latence tolérée) : l'horloge monotone ne l'a pas comptée
-  await advance(1000)
+  vi.setSystemTime(START + 900)
+  scheduler.suspend()
+  vi.setSystemTime(START + 1400) // veille de 500 ms qui franchit l'échéance
+  scheduler.resume()
+  await advance(5000)
   expect(send).not.toHaveBeenCalled()
-  expect(scheduler.list()[0]).toMatchObject({ prompt: 'veille', state: 'missed', detail: expect.stringContaining('veille') })
+  expect(scheduler.list()[0]).toMatchObject({ state: 'missed', detail: expect.stringContaining('veille') })
 })
 
-it('envoie quand l’horloge murale et l’horloge monotone avancent ensemble', async () => {
+it('garde un envoi dont l’échéance tombe après une veille courte, et le réarme', async () => {
+  const scheduler = make()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'garde', runAt: START + 10_000 })
+  vi.setSystemTime(START + 1000)
+  scheduler.suspend()
+  vi.setSystemTime(START + 4000) // veille de 3 s terminée bien avant l'échéance
+  scheduler.resume()
+  expect(scheduler.list()[0]).toMatchObject({ state: 'pending' })
+  await advance(6000)
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'garde', 'prompt', START)
+})
+
+it('un réveil sans veille signalée ne change rien', async () => {
   const scheduler = make()
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'normal', runAt: START + 4000 })
+  scheduler.resume()
   await advance(4000)
-  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'normal', 'prompt', START)
-  expect(scheduler.list()[0]).toMatchObject({ state: 'sent' })
+  expect(send).toHaveBeenCalledOnce()
 })
 
 it('à la réouverture, une heure égale à l’horloge est signalée manquée', () => {

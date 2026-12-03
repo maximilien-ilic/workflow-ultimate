@@ -29,6 +29,7 @@ let db: DatabaseSync
 let agents: AgentSessions
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
+const onUserInput = vi.fn()
 const credits = { reportClaude: vi.fn(), claudeStatusLineIsUsers: vi.fn() }
 
 beforeEach(() => {
@@ -44,7 +45,7 @@ beforeEach(() => {
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = registerAgentHandlers(
     db,
-    { spawn, writeConfirmed, onExit: vi.fn() },
+    { spawn, writeConfirmed, onExit: vi.fn(), onUserInput },
     { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits },
   )
 })
@@ -145,5 +146,45 @@ describe('reprise d’une session qui a déjà repris', () => {
     vi.setSystemTime(Date.now() + 1000)
     await agents.sendPrompt(id, 'continue', ['starting', 'working', 'done', 'error'], Date.now() - 500)
     expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+})
+
+describe('reprise après un arrêt sur limite', () => {
+  const startCodex = async () =>
+    (await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', ...size })) as { id: string }
+  const codexEvent = (id: string, type: 'turn-finished' | 'error') =>
+    agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type } })
+  const resumeStates = ['done', 'error'] as const
+  const typing = () => onUserInput.mock.calls[0]![0] as (terminalId: string) => void
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('reprend une session arrêtée en erreur, une seule fois', async () => {
+    const { id } = await startCodex()
+    codexEvent(id, 'error')
+    const armedAt = Date.now()
+    vi.setSystemTime(armedAt + 1000)
+    await agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+    await expect(agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)).rejects.toThrow(/évolué/)
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  it('refuse si l’utilisateur a repris à la main dans le terminal, même sans hook de début de tour', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    codexEvent(id, 'turn-finished') // limite enregistrée comme « terminé »
+    const armedAt = Date.now()
+    vi.setSystemTime(armedAt + 1000)
+    typing()(terminalId) // l'utilisateur relance un tour dans le terminal : Codex n'émet rien avant la fin
+    await expect(agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)).rejects.toThrow(/évolué/)
+    expect(writeConfirmed).not.toHaveBeenCalled()
+  })
+
+  it('refuse une session qui travaille', async () => {
+    const { id } = await startCodex()
+    agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type: 'prompt-submitted' } })
+    await expect(agents.sendPrompt(id, 'continue', [...resumeStates], 0)).rejects.toThrow(/état « working »/)
   })
 })

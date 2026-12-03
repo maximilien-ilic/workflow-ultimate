@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
 import { exhaustedUntil } from '../../../shared/credits'
-import type { AutomationChanged } from '../../../shared/schedule'
+import type { AutomationChanged, ScheduledKind } from '../../../shared/schedule'
 import type { AgentState } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { createActivityLog } from './activity-log'
@@ -14,9 +14,9 @@ import type { AgentSessions } from './sessions'
 export const RESUME_PROMPT = 'Continue la tâche en cours.'
 // Marge après l'heure annoncée : le serveur peut rendre le quota quelques secondes plus tard.
 export const RESUME_MARGIN_MS = 60_000
-// Seul l'état « terminé » prouve que l'agent est disponible : ailleurs (travaille, erreur…) l'appli ne peut pas vérifier
-// qu'il n'est pas déjà occupé, et ne tente donc rien (l'envoi est alors noté en échec avec la raison).
-const AVAILABLE_STATES: AgentState[] = ['done']
+// Disponibilité vérifiable : un prompt n'est envoyé qu'à une session « terminée » ; une reprise aussi à une session « en erreur »
+// (arrêt sur limite). Sinon l'envoi est noté en échec avec la raison.
+const AVAILABLE_STATES: Record<ScheduledKind, AgentState[]> = { prompt: ['done'], resume: ['done', 'error'] }
 
 // Services indépendants : quota, journal d'activité, envois programmés. D'autres modules s'y branchent
 // par `credits`, `activity` et `scheduler`, sans passer par l'IPC.
@@ -40,7 +40,7 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
     const scheduler = createScheduler(db, {
       // Une reprise ne part que si la session n'a pas bougé depuis sa programmation (sinon elle a repris ailleurs).
       send: (sessionId, text, kind, armedAt) =>
-        agents.sendPrompt(sessionId, text, AVAILABLE_STATES, kind === 'resume' ? armedAt : undefined),
+        agents.sendPrompt(sessionId, text, AVAILABLE_STATES[kind], kind === 'resume' ? armedAt : undefined),
       onChange: () => notify('schedule'),
     })
     scheduler.start()
@@ -60,8 +60,10 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
       return scheduler.list()
     })
     handle('schedule:armResume', ({ sessionId }) => {
-      const session = db.prepare('SELECT agent FROM agent_sessions WHERE id = ?').get(sessionId) as { agent: string } | undefined
+      const session = db.prepare('SELECT agent, state FROM agent_sessions WHERE id = ?').get(sessionId) as { agent: string; state: AgentState } | undefined
       if (!session) throw new Error('Session inconnue.')
+      if (!AVAILABLE_STATES.resume.includes(session.state))
+        throw new Error(`La session est dans l’état « ${session.state} » : elle ne s’est pas arrêtée sur la limite.`)
       const known = credits.get().find(({ agent }) => agent === session.agent)
       const until = known && exhaustedUntil(known)
       if (until === null || until === undefined)
@@ -78,11 +80,15 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
     handle('away:summary', ({ since }) => activity.summary(since))
 
     // Rend la main quand toute lecture Codex en cours a vraiment fini (processus terminé).
-    return async () => {
-      clearInterval(timer)
-      scheduler.close()
-      lifecycle.abort()
-      await credits.idle()
+    return {
+      suspend: scheduler.suspend,
+      resume: scheduler.resume,
+      async stop() {
+        clearInterval(timer)
+        scheduler.close()
+        lifecycle.abort()
+        await credits.idle()
+      },
     }
   }
 

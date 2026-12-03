@@ -3,8 +3,6 @@ import type { ScheduledKind, ScheduledPrompt } from '../../../shared/schedule'
 
 // Latence normale d'un minuteur. Au-delà (réveil après une veille, même courte), l'heure est signalée manquée au lieu d'être rattrapée en silence.
 export const LATENCY_TOLERANCE_MS = 5_000
-// Écart toléré entre l'horloge murale et l'horloge monotone (qui s'arrête pendant la veille) : au-delà, la machine a dormi.
-export const SLEEP_DRIFT_TOLERANCE_MS = 1_000
 const MAX_TIMER_MS = 2 ** 31 - 1
 const RECENT_LIMIT = 50
 
@@ -28,12 +26,10 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     onChange()
   }
 
-  async function fire(item: Row, sleptMs: number): Promise<void> {
+  async function fire(item: Row): Promise<void> {
     timers.delete(item.id)
     if (closed) return
     const late = now() - item.runAt
-    if (sleptMs > SLEEP_DRIFT_TOLERANCE_MS)
-      return settle(item.id, 'missed', `La machine était en veille (~${Math.round(sleptMs / 1000)} s) à l’heure prévue : rien n’a été envoyé.`)
     if (late > LATENCY_TOLERANCE_MS)
       return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
     try {
@@ -47,13 +43,12 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
   function arm(item: Row): void {
     // setTimeout plafonne à ~24 jours : on se réarme jusqu'à l'heure prévue.
     const delay = item.runAt - now()
-    const wallStart = now()
-    const monotonicStart = performance.now()
-    const slept = () => now() - wallStart - (performance.now() - monotonicStart)
-    const timer = setTimeout(() => (item.runAt - now() > 0 ? arm(item) : void fire(item, slept())), Math.min(Math.max(delay, 0), MAX_TIMER_MS))
+    const timer = setTimeout(() => (item.runAt - now() > 0 ? arm(item) : void fire(item)), Math.min(Math.max(delay, 0), MAX_TIMER_MS))
     timer.unref()
     timers.set(item.id, timer)
   }
+
+  let suspendedAt: number | null = null
 
   const pending = () => db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE state = 'pending' ORDER BY run_at`).all() as Row[]
 
@@ -83,6 +78,21 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       arm(item)
       onChange()
       return item
+    },
+    // Veille de la machine (powerMonitor) : un envoi dont l'heure tombe pendant la veille est manqué, jamais envoyé au réveil.
+    suspend(): void {
+      suspendedAt = now()
+    },
+    resume(): void {
+      if (suspendedAt === null) return
+      const from = suspendedAt
+      suspendedAt = null
+      for (const item of pending()) {
+        clearTimeout(timers.get(item.id))
+        // Un minuteur ne compte pas la veille : tout envoi en attente est réarmé sur l'horloge murale.
+        if (item.runAt >= from && item.runAt <= now()) settle(item.id, 'missed', 'La machine était en veille à l’heure prévue : rien n’a été envoyé.')
+        else arm(item)
+      }
     },
     cancel(id: number): void {
       clearTimeout(timers.get(id))

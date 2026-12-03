@@ -40,10 +40,13 @@ export type Terminals = {
   spawn(spec: SpawnSpec): Promise<number>
   writeConfirmed(id: string, owner: WebContents, data: string): Promise<void>
   onExit(listener: ExitListener): void
+  // Saisie de l'utilisateur dans un terminal (jamais les écritures de l'appli elle-même).
+  onUserInput(listener: (id: string) => void): void
 }
 
 export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
+  const inputListeners: ((id: string) => void)[] = []
   const owners = new Map<string, WebContents>() // terminal → fenêtre qui reçoit sa sortie
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -159,6 +162,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   handle('terminal:write', ({ id, data }, event) => {
     owned(id, event.sender)
     host.send({ type: 'write', id, data })
+    for (const listener of inputListeners) listener(id)
     return null
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {
@@ -190,6 +194,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     spawn,
     writeConfirmed,
     onExit: (listener: ExitListener) => void exitListeners.push(listener),
+    onUserInput: (listener: (id: string) => void) => void inputListeners.push(listener),
     isOpen: (id: string, sender: WebContents) => owners.get(id) === sender,
     processId: (id: string) => processIds.get(id),
   }

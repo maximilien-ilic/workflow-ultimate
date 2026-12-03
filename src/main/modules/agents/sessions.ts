@@ -156,6 +156,12 @@ export function registerAgentHandlers(
     }
   }
 
+  // Une saisie de l'utilisateur change la session sans hook (Codex n'en a pas au début d'un tour).
+  terminals.onUserInput((terminalId) => {
+    const session = live.get(byTerminal.get(terminalId) ?? '')
+    if (session) session.lastEventAt = Date.now()
+  })
+
   terminals.onExit((terminalId, exitCode) => {
     const sessionId = byTerminal.get(terminalId)
     if (!sessionId) return
@@ -282,7 +288,10 @@ export function registerAgentHandlers(
   // Chemin commun de toute écriture dans le PTY d'un agent (revue, prompt programmé, reprise) : le tour est
   // réservé tout de suite (état « travaille »), pour qu'un second envoi ne voie pas encore « terminé » avant le hook suivant.
   async function deliver(sessionId: string, session: Live, message: string): Promise<void> {
-    const reserved = row(sessionId)?.state !== 'working'
+    session.lastEventAt = Date.now()
+    // Depuis « erreur » aucune transition n'est possible : la réservation passe alors par `lastEventAt` seulement.
+    const state = row(sessionId)?.state
+    const reserved = state !== 'working' && state !== 'error'
     if (reserved) apply(sessionId, { type: 'prompt-submitted' })
     const taken = reserved && row(sessionId)?.state === 'working'
     try {

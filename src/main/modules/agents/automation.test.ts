@@ -45,7 +45,7 @@ rl.on('line', (line) => {
 
 function setup(used: number) {
   const automation = createAutomation(db, { codexBin: fakeCodex(used) })
-  stop = automation.start({ sendPrompt })
+  stop = automation.start({ sendPrompt }).stop
   return automation
 }
 
@@ -102,7 +102,7 @@ it('la fermeture interrompt une lecture Codex en cours et laisse le quota inconn
   writeFileSync(silent, '#!/usr/bin/env node\nsetInterval(() => {}, 1000)\n')
   chmodSync(silent, 0o755)
   const automation = createAutomation(db, { codexBin: silent })
-  stop = automation.start({ sendPrompt })
+  stop = automation.start({ sendPrompt }).stop
   const reading = automation.credits.refresh()
   await stop()
   const credits = await reading
@@ -122,14 +122,28 @@ it('n’envoie un prompt programmé ou une reprise qu’à une session terminée
   const soon = Date.now() + 300
   const insert = db.prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, 'go', ?, 'pending', ?)")
   insert.run(session, 'prompt', soon, Date.now())
-  stop = automation.start({ sendPrompt })
+  stop = automation.start({ sendPrompt }).stop
   await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
   expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done'], undefined)
   await stop()
   // même règle pour une reprise
   sendPrompt.mockClear()
   insert.run(session, 'resume', Date.now() + 300, Date.now())
-  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt })
+  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt }).stop
   await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
-  expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done'], expect.any(Number))
+  expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done', 'error'], expect.any(Number))
+})
+
+it('refuse de programmer la reprise d’une session qui travaille encore', async () => {
+  setup(100)
+  db.prepare("UPDATE agent_sessions SET state = 'working' WHERE id = ?").run(session)
+  await call('credits:get', { refresh: true })
+  await expect(call('schedule:armResume', { sessionId: session })).rejects.toThrow(/ne s’est pas arrêtée/)
+})
+
+it('accepte la reprise d’une session arrêtée en erreur', async () => {
+  setup(100)
+  db.prepare("UPDATE agent_sessions SET state = 'error' WHERE id = ?").run(session)
+  await call('credits:get', { refresh: true })
+  await expect(call('schedule:armResume', { sessionId: session })).resolves.toHaveLength(1)
 })

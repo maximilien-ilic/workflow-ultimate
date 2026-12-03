@@ -1,4 +1,4 @@
-import { app, dialog } from 'electron'
+import { app, dialog, powerMonitor } from 'electron'
 import { join } from 'node:path'
 import { registerAgentDesktop } from './modules/shell/agent-desktop'
 import { dataDir, openDatabase } from './modules/shell/db'
@@ -112,7 +112,9 @@ async function startWhenReady(): Promise<void> {
   })
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents, automation.activity.recordPullRequest)
-  const stopAutomation = automation.start(agents)
+  const scheduling = automation.start(agents)
+  powerMonitor.on('suspend', scheduling.suspend)
+  powerMonitor.on('resume', scheduling.resume)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   registerBubbleHandlers(db)
   const socket = socketPath
@@ -131,7 +133,7 @@ async function startWhenReady(): Promise<void> {
     event.preventDefault()
     tasks.close()
     void socket?.close()
-    const quotaStopped = stopAutomation()
+    const quotaStopped = scheduling.stop()
     const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
     void Promise.race([quotaStopped, quitAnyway]).finally(() => {
       ptyHost.stop()
