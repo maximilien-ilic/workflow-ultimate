@@ -6,15 +6,15 @@ export const LATENCY_TOLERANCE_MS = 5_000
 const MAX_TIMER_MS = 2 ** 31 - 1
 const RECENT_LIMIT = 50
 
-type Row = { id: number; sessionId: string; kind: ScheduledKind; prompt: string; runAt: number; state: ScheduledPrompt['state']; detail: string | null }
+type Row = ScheduledPrompt
 type Options = {
-  send: (sessionId: string, text: string, kind: ScheduledKind) => Promise<void>
+  send: (sessionId: string, text: string, kind: ScheduledKind, armedAt: number) => Promise<void>
   now?: () => number
   onChange?: () => void
 }
 export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number }
 
-const COLUMNS = 'id, session_id AS sessionId, kind, prompt, run_at AS runAt, state, detail'
+const COLUMNS = 'id, session_id AS sessionId, kind, prompt, run_at AS runAt, created_at AS createdAt, state, detail'
 
 // Envois programmés, exécutés seulement tant que l'appli est ouverte : un seul essai, jamais rattrapé en silence.
 export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChange = () => {} }: Options) {
@@ -33,7 +33,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     if (late > LATENCY_TOLERANCE_MS)
       return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
     try {
-      await send(item.sessionId, item.prompt, item.kind)
+      await send(item.sessionId, item.prompt, item.kind, item.createdAt)
       settle(item.id, 'sent')
     } catch (error) {
       settle(item.id, 'failed', (error as Error).message)

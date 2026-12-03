@@ -15,6 +15,7 @@ export const RESUME_PROMPT = 'Continue la tâche en cours.'
 // Marge après l'heure annoncée : le serveur peut rendre le quota quelques secondes plus tard.
 export const RESUME_MARGIN_MS = 60_000
 // États où l'envoi ne répond pas à une demande de l'agent : une reprise peut aussi suivre une limite atteinte.
+// shortcut: une reprise manuelle de Codex pendant « travaille » n'émet aucun événement avant la fin du tour, donc elle n'est pas détectée ; à revoir si Codex expose un hook de début de tour.
 const ALLOWED_STATES: Record<ScheduledKind, AgentState[]> = { prompt: ['done'], resume: ['done', 'error', 'working'] }
 
 // Services indépendants : quota, journal d'activité, envois programmés. D'autres modules s'y branchent
@@ -37,7 +38,9 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
   // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
   function start(agents: Pick<AgentSessions, 'sendPrompt'>) {
     const scheduler = createScheduler(db, {
-      send: (sessionId, text, kind) => agents.sendPrompt(sessionId, text, ALLOWED_STATES[kind]),
+      // Une reprise ne part que si la session n'a pas bougé depuis sa programmation (sinon elle a repris ailleurs).
+      send: (sessionId, text, kind, armedAt) =>
+        agents.sendPrompt(sessionId, text, ALLOWED_STATES[kind], kind === 'resume' ? armedAt : undefined),
       onChange: () => notify('schedule'),
     })
     scheduler.start()

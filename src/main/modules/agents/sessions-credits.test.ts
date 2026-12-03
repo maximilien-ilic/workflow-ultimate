@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSessions } from './sessions'
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
@@ -92,4 +92,58 @@ it('envoie un prompt seulement à une session ouverte dans un état permis', asy
 
 it('retire les caractères de contrôle d’un prompt collé', () => {
   expect(pastedPrompt('a\nb\tc\x1b\x07')).toBe('\x1b[200~a\nb\tc\x1b[201~\r')
+})
+
+describe('réservation du tour', () => {
+  const finished = (id: string) =>
+    agents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: Date.now(), event: { type: 'turn-finished' } })
+  const state = (id: string) => (db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(id) as { state: string }).state
+
+  it('un second envoi ne voit pas « terminé » avant le hook suivant, même depuis la revue', async () => {
+    const { id } = await startClaude()
+    finished(id)
+    await agents.sendPrompt(id, 'premier', ['done'])
+    expect(state(id)).toBe('working')
+    await expect(agents.sendPrompt(id, 'second', ['done'])).rejects.toThrow(/état « working »/)
+    await expect(agents.writeReview(id, dir, owner as never, 'revue')).rejects.toThrow(/agent disponible/)
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  it('une écriture refusée rend la session disponible', async () => {
+    const { id } = await startClaude()
+    finished(id)
+    writeConfirmed.mockRejectedValueOnce(new Error('PTY fermé'))
+    await expect(agents.sendPrompt(id, 'x', ['done'])).rejects.toThrow('PTY fermé')
+    expect(state(id)).toBe('done')
+  })
+
+  it('une session déjà au travail garde son état si l’envoi échoue', async () => {
+    const { id } = await startClaude()
+    agents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: Date.now(), event: { type: 'prompt-submitted' } })
+    writeConfirmed.mockRejectedValueOnce(new Error('PTY fermé'))
+    await expect(agents.sendPrompt(id, 'x', ['working'])).rejects.toThrow('PTY fermé')
+    expect(state(id)).toBe('working')
+  })
+})
+
+describe('reprise d’une session qui a déjà repris', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('n’envoie pas si la session a émis un événement depuis la programmation', async () => {
+    const { id } = await startClaude()
+    const armedAt = Date.now()
+    const allowed = ['starting', 'working', 'done', 'error'] as const
+    vi.setSystemTime(armedAt + 1000)
+    agents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: Date.now(), event: { type: 'activity', activity: 'code' } })
+    await expect(agents.sendPrompt(id, 'continue', [...allowed], armedAt)).rejects.toThrow(/évolué/)
+    expect(writeConfirmed).not.toHaveBeenCalled()
+  })
+
+  it('envoie quand la session est restée immobile depuis la programmation', async () => {
+    const { id } = await startClaude()
+    vi.setSystemTime(Date.now() + 1000)
+    await agents.sendPrompt(id, 'continue', ['starting', 'working', 'done', 'error'], Date.now() - 500)
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
 })

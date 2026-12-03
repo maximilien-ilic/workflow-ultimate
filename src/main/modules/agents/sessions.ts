@@ -19,6 +19,7 @@ type Live = {
   terminalId: string
   owner: WebContents
   activitySince?: number
+  lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
   activityTimer?: ReturnType<typeof setTimeout>
 }
 
@@ -51,7 +52,8 @@ export type AgentSessions = {
   onSocketEvent(event: AgentSocketEvent): void
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
   // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
-  sendPrompt(sessionId: string, text: string, allowed: AgentState[]): Promise<void>
+  // Avec `unchangedSince`, refuse aussi si la session a bougé depuis (elle a déjà repris par ailleurs).
+  sendPrompt(sessionId: string, text: string, allowed: AgentState[], unchangedSince?: number): Promise<void>
 }
 
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
@@ -277,14 +279,16 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
-  async function deliver(sessionId: string, session: Live, agent: AgentKind, message: string): Promise<void> {
-    // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
-    const codex = agent === 'codex'
-    if (codex) apply(sessionId, { type: 'prompt-submitted' })
+  // Chemin commun de toute écriture dans le PTY d'un agent (revue, prompt programmé, reprise) : le tour est
+  // réservé tout de suite (état « travaille »), pour qu'un second envoi ne voie pas encore « terminé » avant le hook suivant.
+  async function deliver(sessionId: string, session: Live, message: string): Promise<void> {
+    const reserved = row(sessionId)?.state !== 'working'
+    if (reserved) apply(sessionId, { type: 'prompt-submitted' })
+    const taken = reserved && row(sessionId)?.state === 'working'
     try {
       await terminals.writeConfirmed(session.terminalId, session.owner, message)
     } catch (error) {
-      if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+      if (taken && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
         // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
         apply(sessionId, { type: 'turn-finished' }, { announce: false })
       }
@@ -305,18 +309,22 @@ export function registerAgentHandlers(
       const saved = row(sessionId)
       if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
         throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
-      await deliver(sessionId, session, saved.agent, message)
+      await deliver(sessionId, session, message)
     },
-    async sendPrompt(sessionId, text, allowed) {
+    async sendPrompt(sessionId, text, allowed, unchangedSince) {
       const session = live.get(sessionId)
       const saved = row(sessionId)
       if (!session || !saved) throw new Error('Session fermée : le prompt n’est pas envoyé.')
       if (!allowed.includes(saved.state))
         throw new Error(`L’agent est dans l’état « ${saved.state} » : le prompt n’est pas envoyé.`)
-      await deliver(sessionId, session, saved.agent, pastedPrompt(text))
+      if (unchangedSince !== undefined && Math.max(saved.updated_at, session.lastEventAt ?? 0) > unchangedSince)
+        throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
+      await deliver(sessionId, session, pastedPrompt(text))
     },
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+      const session = live.get(sessionId)
+      if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
         if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
         return

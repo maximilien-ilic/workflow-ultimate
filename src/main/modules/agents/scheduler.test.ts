@@ -38,7 +38,7 @@ it('envoie le prompt à l’heure prévue, une seule fois', async () => {
   await advance(4999)
   expect(send).not.toHaveBeenCalled()
   await advance(1)
-  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'go', 'prompt')
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'go', 'prompt', START)
   await advance(60_000)
   expect(send).toHaveBeenCalledTimes(1)
   expect(states(scheduler)).toEqual(['sent'])
@@ -68,7 +68,7 @@ it('distingue un réveil de veille court (30 s) de la latence normale du minuteu
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'lent', runAt: START + 1000 })
   vi.setSystemTime(START + LATENCY_TOLERANCE_MS - 2000) // le minuteur part avec moins de 5 s de retard : normal
   await advance(1000)
-  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'lent', 'prompt')
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'lent', 'prompt', START)
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'veille', runAt: Date.now() + 1000 })
   vi.setSystemTime(Date.now() + 30_000) // réveil trente secondes plus tard
   await advance(1000)
@@ -97,7 +97,7 @@ it('au démarrage, signale manquées les heures passées appli fermée et réarm
   expect(second.list().map(({ prompt, state }) => [prompt, state])).toEqual([['futur', 'pending'], ['passé', 'missed']])
   expect(second.list()[1]!.detail).toContain('fermée')
   await advance(5000)
-  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'futur', 'prompt')
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'futur', 'prompt', START)
 })
 
 it('annule un envoi en attente', async () => {

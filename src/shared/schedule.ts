@@ -6,6 +6,7 @@ export type ScheduledPrompt = {
   kind: ScheduledKind
   prompt: string
   runAt: number
+  createdAt: number
   state: ScheduledState
   detail: string | null
 }
