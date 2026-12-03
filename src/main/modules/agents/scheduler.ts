@@ -26,29 +26,36 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     onChange()
   }
 
+  // Envois commencés dont la promesse n'est pas finie : ni réarmés ni envoyés une seconde fois.
+  const sending = new Set<number>()
+  let suspendedAt: number | null = null
+
   async function fire(item: Row): Promise<void> {
     timers.delete(item.id)
-    if (closed) return
+    // Pendant la veille rien ne part : `resume()` tranche entre manqué et réarmé.
+    if (closed || suspendedAt !== null) return
     const late = now() - item.runAt
     if (late > LATENCY_TOLERANCE_MS)
       return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
+    sending.add(item.id)
     try {
       await send(item.sessionId, item.prompt, item.kind, item.createdAt)
       settle(item.id, 'sent')
     } catch (error) {
       settle(item.id, 'failed', (error as Error).message)
+    } finally {
+      sending.delete(item.id)
     }
   }
 
   function arm(item: Row): void {
+    if (suspendedAt !== null) return // armé au réveil
     // setTimeout plafonne à ~24 jours : on se réarme jusqu'à l'heure prévue.
     const delay = item.runAt - now()
     const timer = setTimeout(() => (item.runAt - now() > 0 ? arm(item) : void fire(item)), Math.min(Math.max(delay, 0), MAX_TIMER_MS))
     timer.unref()
     timers.set(item.id, timer)
   }
-
-  let suspendedAt: number | null = null
 
   const pending = () => db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE state = 'pending' ORDER BY run_at`).all() as Row[]
 
@@ -82,15 +89,16 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     // Veille de la machine (powerMonitor) : un envoi dont l'heure tombe pendant la veille est manqué, jamais envoyé au réveil.
     suspend(): void {
       suspendedAt = now()
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
     },
     resume(): void {
       if (suspendedAt === null) return
-      const from = suspendedAt
       suspendedAt = null
       for (const item of pending()) {
-        clearTimeout(timers.get(item.id))
-        // Un minuteur ne compte pas la veille : tout envoi en attente est réarmé sur l'horloge murale.
-        if (item.runAt >= from && item.runAt <= now()) settle(item.id, 'missed', 'La machine était en veille à l’heure prévue : rien n’a été envoyé.')
+        if (sending.has(item.id)) continue
+        // Échu sans être parti : l'heure est tombée pendant la veille. Les autres sont réarmés (un minuteur ne compte pas la veille).
+        if (item.runAt <= now()) settle(item.id, 'missed', 'La machine était en veille à l’heure prévue : rien n’a été envoyé.')
         else arm(item)
       }
     },

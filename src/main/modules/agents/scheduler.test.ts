@@ -87,6 +87,45 @@ it('garde un envoi dont l’échéance tombe après une veille courte, et le ré
   expect(send).toHaveBeenCalledExactlyOnceWith(session, 'garde', 'prompt', START)
 })
 
+it('un minuteur arrivé à échéance entre suspend et resume n’envoie rien', async () => {
+  const scheduler = make()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'échu', runAt: START + 1000 })
+  scheduler.suspend()
+  await advance(2000) // le minuteur arrive à échéance avant l'arrêt effectif de la machine
+  expect(send).not.toHaveBeenCalled()
+  scheduler.resume()
+  await advance(5000)
+  expect(send).not.toHaveBeenCalled()
+  expect(scheduler.list()[0]).toMatchObject({ state: 'missed', detail: expect.stringContaining('veille') })
+})
+
+it('ne réarme pas un envoi déjà engagé quand la machine se réveille', async () => {
+  let finish: () => void = () => {}
+  send.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  const scheduler = make()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'engagé', runAt: START + 1000 })
+  await advance(1000) // l'envoi commence, sa promesse reste ouverte
+  expect(send).toHaveBeenCalledOnce()
+  scheduler.suspend()
+  scheduler.resume()
+  await advance(5000)
+  expect(send).toHaveBeenCalledOnce()
+  finish()
+  await advance(0)
+  expect(scheduler.list()[0]).toMatchObject({ state: 'sent' })
+})
+
+it('n’arme pas un nouvel envoi pendant la veille, mais l’arme au réveil', async () => {
+  const scheduler = make()
+  scheduler.suspend()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'pendant', runAt: START + 1000 })
+  await advance(500)
+  expect(send).not.toHaveBeenCalled()
+  scheduler.resume()
+  await advance(1000)
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'pendant', 'prompt', START)
+})
+
 it('un réveil sans veille signalée ne change rien', async () => {
   const scheduler = make()
   scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'normal', runAt: START + 4000 })
