@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron, expect } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
@@ -92,6 +92,12 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
       .poll(() => JSON.parse(readFileSync(capture, 'utf8')).at(-1))
       .toMatch(/Activer WAL.*Vérifier SQLite/s)
     expect((await view()).attached).toBeLessThanOrEqual(1200)
+
+    const moved = snapshot.directory + '-déplacé'
+    renameSync(snapshot.directory, moved)
+    symlinkSync(moved, snapshot.directory, 'dir')
+    await start('claude-code', 'Continuer SQLite')
+    await expect.poll(() => JSON.parse(readFileSync(capture, 'utf8')).at(-1)).toBe('Continuer SQLite')
   } finally {
     await app.close()
   }

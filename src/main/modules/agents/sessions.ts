@@ -162,7 +162,12 @@ export function registerAgentHandlers(
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
-    const memory = !resume && req.prompt && opts.memory ? await opts.memory(cwd, req.prompt) : undefined
+    const memory = !resume && req.prompt && opts.memory
+      ? await opts.memory(cwd, req.prompt).catch(() => {
+        console.warn('Contexte mémoire indisponible pour ce lancement.')
+        return undefined
+      })
+      : undefined
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
