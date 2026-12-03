@@ -31,7 +31,7 @@ export function parseCodexRateLimits(result: unknown): QuotaWindow[] {
 
 // Une ligne de réponse plus longue n'est pas un message du serveur : on abandonne au lieu de grossir sans fin.
 const MAX_LINE_BYTES = 1024 * 1024
-const KILL_GRACE_MS = 2000
+export const KILL_GRACE_MS = 2000
 
 export type CodexQuotaOptions = {
   bin: string
@@ -39,9 +39,11 @@ export type CodexQuotaOptions = {
   env?: NodeJS.ProcessEnv
   // Fermeture de l'appli : le processus en cours est arrêté.
   signal?: AbortSignal
+  // Délai après SIGTERM avant SIGKILL.
+  killGraceMs?: number
 }
 
-export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env, signal }: CodexQuotaOptions): Promise<QuotaWindow[]> {
+export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env, signal, killGraceMs = KILL_GRACE_MS }: CodexQuotaOptions): Promise<QuotaWindow[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('lecture annulée'))
     const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env })
@@ -64,7 +66,7 @@ export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env, s
       if (exited()) return deliver()
       child.once('exit', deliver)
       child.kill()
-      killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS)
+      killTimer = setTimeout(() => child.kill('SIGKILL'), killGraceMs)
       killTimer.unref()
     }
     const onAbort = () => finish(new Error('lecture annulée'))

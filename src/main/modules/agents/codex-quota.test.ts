@@ -108,3 +108,15 @@ it('ne rend le délai dépassé qu’une fois le processus terminé', async () =
 it('ne lance rien si la fermeture a déjà eu lieu', async () => {
   await expect(readCodexQuota({ bin: join(dir, 'codex'), signal: AbortSignal.abort() })).rejects.toThrow(/annulée/)
 })
+
+it('force l’arrêt d’un serveur qui ignore SIGTERM, et ne rend la main qu’après', async () => {
+  const pidFile = join(dir, 'pid')
+  const bin = fakeCodex(`process.on('SIGTERM', () => {})\n${silentServer(pidFile)}`)
+  const controller = new AbortController()
+  const reading = readCodexQuota({ bin, signal: controller.signal, killGraceMs: 200 })
+  await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true))
+  const pid = Number(readFileSync(pidFile, 'utf8'))
+  controller.abort()
+  await expect(reading).rejects.toThrow(/annulée/)
+  expect(alive(pid)).toBe(false)
+})

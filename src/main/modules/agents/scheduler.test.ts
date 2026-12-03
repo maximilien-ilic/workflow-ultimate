@@ -63,17 +63,21 @@ it('signale manquée une heure franchie très en retard au lieu de l’envoyer',
   expect(scheduler.list()[0]).toMatchObject({ state: 'missed', detail: expect.stringContaining('en veille') })
 })
 
-it('distingue un réveil de veille court (30 s) de la latence normale du minuteur', async () => {
+it('signale manqué un réveil de veille même à l’intérieur de la tolérance de latence', async () => {
   const scheduler = make()
-  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'lent', runAt: START + 1000 })
-  vi.setSystemTime(START + LATENCY_TOLERANCE_MS - 2000) // le minuteur part avec moins de 5 s de retard : normal
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'veille', runAt: START + 1000 })
+  vi.setSystemTime(START + 3000) // veille de 3 s (< 5 s de latence tolérée) : l'horloge monotone ne l'a pas comptée
   await advance(1000)
-  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'lent', 'prompt', START)
-  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'veille', runAt: Date.now() + 1000 })
-  vi.setSystemTime(Date.now() + 30_000) // réveil trente secondes plus tard
-  await advance(1000)
-  expect(send).toHaveBeenCalledTimes(1)
-  expect(scheduler.list()[0]).toMatchObject({ prompt: 'veille', state: 'missed' })
+  expect(send).not.toHaveBeenCalled()
+  expect(scheduler.list()[0]).toMatchObject({ prompt: 'veille', state: 'missed', detail: expect.stringContaining('veille') })
+})
+
+it('envoie quand l’horloge murale et l’horloge monotone avancent ensemble', async () => {
+  const scheduler = make()
+  scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'normal', runAt: START + 4000 })
+  await advance(4000)
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, 'normal', 'prompt', START)
+  expect(scheduler.list()[0]).toMatchObject({ state: 'sent' })
 })
 
 it('à la réouverture, une heure égale à l’horloge est signalée manquée', () => {

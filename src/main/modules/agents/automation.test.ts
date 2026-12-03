@@ -25,7 +25,7 @@ const HOUR_MS = 3_600_000
 
 let dir: string
 let db: DatabaseSync
-let stop: () => void
+let stop: () => void | Promise<void>
 const sendPrompt = vi.fn()
 
 // Faux `codex app-server` : renvoie une fenêtre à `used` %, qui se renouvelle dans une heure.
@@ -104,7 +104,32 @@ it('la fermeture interrompt une lecture Codex en cours et laisse le quota inconn
   const automation = createAutomation(db, { codexBin: silent })
   stop = automation.start({ sendPrompt })
   const reading = automation.credits.refresh()
-  stop()
+  await stop()
   const credits = await reading
   expect(credits.find(({ agent }) => agent === 'codex')).toMatchObject({ status: 'unknown', reason: expect.stringContaining('annulée') })
+})
+
+it('l’arrêt n’attend la fin du processus de quota que s’il y a une lecture en cours', async () => {
+  const automation = setup(30)
+  await call('credits:get', { refresh: true })
+  await expect(stop()).resolves.toBeUndefined()
+  stop = () => Promise.resolve() // afterEach rappelle stop
+  expect(automation.credits.get()).toHaveLength(2)
+})
+
+it('n’envoie un prompt programmé ou une reprise qu’à une session terminée', async () => {
+  const automation = createAutomation(db, { codexBin: fakeCodex(30) })
+  const soon = Date.now() + 300
+  const insert = db.prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, 'go', ?, 'pending', ?)")
+  insert.run(session, 'prompt', soon, Date.now())
+  stop = automation.start({ sendPrompt })
+  await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
+  expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done'], undefined)
+  await stop()
+  // même règle pour une reprise
+  sendPrompt.mockClear()
+  insert.run(session, 'resume', Date.now() + 300, Date.now())
+  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt })
+  await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
+  expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done'], expect.any(Number))
 })

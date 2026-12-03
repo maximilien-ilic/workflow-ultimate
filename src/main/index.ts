@@ -27,6 +27,9 @@ import { registerSingleInstance, runStartupAction } from './modules/shell/single
 import { startupSandboxError } from './modules/shell/startup-sandbox'
 import { createMainWindow } from './modules/shell/window'
 
+// Attente maximale de l'arrêt du serveur Codex à la fermeture (SIGTERM, puis SIGKILL après 2 s).
+const QUIT_WAIT_MS = 4_000
+
 // Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
 if (sandboxError) {
@@ -120,12 +123,21 @@ async function startWhenReady(): Promise<void> {
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
-  app.on('will-quit', () => {
+  // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
+  let closing = false
+  app.on('will-quit', (event) => {
+    if (closing) return
+    closing = true
+    event.preventDefault()
     tasks.close()
-    stopAutomation()
     void socket?.close()
-    ptyHost.stop()
-    db.close()
+    const quotaStopped = stopAutomation()
+    const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
+    void Promise.race([quotaStopped, quitAnyway]).finally(() => {
+      ptyHost.stop()
+      db.close()
+      app.quit()
+    })
   })
   const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window)

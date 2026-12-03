@@ -35,6 +35,8 @@ export function createCredits({ readCodex, now = Date.now, onChange = () => {} }
       await (reading ??= readCodexNow().finally(() => (reading = undefined)))
       return get()
     },
+    // Se termine quand la lecture Codex en cours (s'il y en a une) est finie, processus compris.
+    idle: (): Promise<void> => reading ?? Promise.resolve(),
     reportClaude: (windows: QuotaWindow[]) => set({ agent: 'claude-code', status: 'known', windows, checkedAt: now() }),
     // L'utilisateur a sa propre barre d'état : on ne la remplace pas, donc rien à lire (sauf un quota déjà reçu).
     claudeStatusLineIsUsers() {
