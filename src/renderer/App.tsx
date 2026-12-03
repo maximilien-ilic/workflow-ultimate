@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
 import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
@@ -144,6 +145,7 @@ export function App() {
         />
       )}
     >
+      <Composer selection={selection} />
       <ProjectPicker workspace={workspace} />
       <AwaySummaryCard />
       {homeOpen && home}

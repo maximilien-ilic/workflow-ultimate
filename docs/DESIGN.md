@@ -79,6 +79,7 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 | Ouvrir le diff du worktree | Ctrl+Shift+G |
 | Fichier modifié suivant / précédent (diff) | Alt+↓ / Alt+↑ |
 | Tableau de tâches | Ctrl+Shift+K |
+| Composer un prompt | Ctrl+Alt+Shift+K |
 | Onglet n | Alt+1…9 |
 | Masquer/afficher la barre latérale | Ctrl+Shift+B |
 | Masquer/afficher le panneau de contexte | Ctrl+Alt+Shift+B |

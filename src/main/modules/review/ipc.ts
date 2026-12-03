@@ -18,7 +18,7 @@ async function checkedWorktreeRecord(db: DatabaseSync, projectId: string, worktr
   return worktree
 }
 
-async function checkedWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
+export async function checkedWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
   return (await checkedWorktreeRecord(db, projectId, worktreePath)).path
 }
 
