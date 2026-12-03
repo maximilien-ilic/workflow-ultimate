@@ -1,4 +1,4 @@
-import { Boxes, ChevronRight, PanelLeft, PanelRight, Plus, Sparkles, Users } from 'lucide-react'
+import { Boxes, ChevronRight, PanelLeft, PanelRight, PencilLine, Plus, Sparkles, Users } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { themeChoice } from '../../../shared/appearance-settings'
 import { panelCommandBindings } from '../../../shared/keybindings'
@@ -37,6 +37,7 @@ const dockActions = [
   { id: 'terminals.new', label: 'Nouveau terminal', icon: Plus, needsWorktree: false },
   { id: 'agents.start-claude-code', label: 'Lancer Claude Code', icon: Sparkles, needsWorktree: true },
   { id: 'agents.start-codex', label: 'Lancer Codex', icon: Boxes, needsWorktree: true },
+  { id: 'prompts.compose', label: 'Composer un prompt', icon: PencilLine, needsWorktree: false },
   { id: 'agents.overview', label: 'Vue d’ensemble des agents', icon: Users, needsWorktree: false },
 ] as const
 

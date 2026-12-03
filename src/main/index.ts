@@ -11,6 +11,7 @@ import { migrations } from './modules/shell/migrations'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
+import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
@@ -74,6 +75,7 @@ async function startWhenReady(): Promise<void> {
     return
   }
   registerProjectHandlers(db)
+  registerLibrary(db)
   const ptyHost = startPtyHost()
   const terminals = registerTerminalHandlers(ptyHost)
   const flushTerminalHistory = registerTerminalHistory(join(dataDir(), 'terminal-history'), terminals)

@@ -64,7 +64,23 @@ const reviewCommentSide = z.enum(['before', 'after'])
 export const bubbleKinds = ['note', 'rappel', 'bravo', 'pensée'] as const
 export const maxBubbleLength = 60
 
+export type PromptEntry = { id: number; body: string }
+export type PromptCatalog = {
+  templates: (PromptEntry & { title: string })[]
+  replies: PromptEntry[]
+  enabled: boolean
+  days: number
+}
+
+const promptId = z.number().int().positive()
 export const ipcRequestSchemas = {
+  'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'prompts:catalog': z.object({}).strict(),
+  'prompts:reply': z.object({ id: promptId, body: z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u) }).strict(),
+  'prompts:history': z.object({ query: z.string().max(500) }).strict(),
+  'prompts:remember': z.object({ body: z.string().min(1).max(maxAgentPromptLength) }).strict(),
+  'prompts:remove': z.object({ id: promptId }).strict(),
+  'prompts:configure': z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(365) }).strict(),
   'app:info': z.object({}).strict(),
   'projects:list': z.object({}).strict(),
   'projects:add': z.object({ path: absolutePath }).strict(),
@@ -329,6 +345,13 @@ export type OrcaImport = {
 }
 
 interface IpcResponses {
+  'prompts:diff': string
+  'prompts:catalog': PromptCatalog
+  'prompts:reply': null
+  'prompts:history': PromptEntry[]
+  'prompts:remember': null
+  'prompts:remove': null
+  'prompts:configure': null
   'app:info': AppInfo
   'projects:list': Project[]
   'projects:add': Project
