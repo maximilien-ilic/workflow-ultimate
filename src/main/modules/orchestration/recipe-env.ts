@@ -11,7 +11,6 @@ const exec = promisify(execFile)
 const TEST_TIMEOUT_MS = 15 * 60_000
 const TEST_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const WORKTREE_CHANGED = 'Le worktree de la recette a disparu, changé de projet ou de branche : la recette repart de l’étape du worktree.'
-const BRANCH_CHANGED = 'La branche du worktree a changé : la recette repart de l’étape du worktree.'
 const UNCOMMITTED = 'Des changements ne sont pas commités : commitez-les dans la vue Revue, puis reprenez la recette.'
 
 // shortcut: les tests sont `npm test` dans le worktree, comme le prescrit AGENTS.md ; une commande par projet viendra avec les réglages.
@@ -62,9 +61,8 @@ export async function openPullRequest(
   const { worktreePath, branch } = run as { worktreePath: string; branch: string }
   if (await runGit(worktreePath, ['status', '--porcelain'])) throw new Error(UNCOMMITTED)
   await pushBranch(worktreePath, branch)
-  const context = await readPullRequest(worktreePath)
+  const context = await readPullRequest(worktreePath, undefined, branch)
   if (context.kind === 'unavailable') throw new Error(context.message)
   if (context.kind === 'existing') return { url: context.url }
-  if (context.branch !== branch) throw new Error(BRANCH_CHANGED)
   return createPullRequest(worktreePath, context.branch, context.title, context.body)
 }
