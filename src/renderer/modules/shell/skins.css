@@ -8,6 +8,12 @@
   overflow-clip-margin: 24px;
 }
 
+/* Le conteneur défilant coupe à son propre bord. La marge de la zone centrale
+   ne s’y applique pas, donc on réserve la place des ombres dans le défilement. */
+:root:is([data-skin='soft'], [data-skin='neon'], [data-skin='tube'], [data-skin='glass']) .theme-workspace {
+  padding: 32px;
+}
+
 :root[data-skin='soft'] :is(.shell-tile, .terminal-pane) {
   box-shadow: 0 8px 16px color-mix(in srgb, var(--lake) 22%, transparent);
 }
