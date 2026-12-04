@@ -9,6 +9,19 @@ describe('origines loopback', () => {
     'http://127.0.0.2:3000', 'ftp://localhost:21', 'pas une url'])('refuse %s', (url) => {
     expect(isLoopbackOrigin(url)).toBe(false)
   })
+
+  it.each([
+    'http://dev@localhost:5173/',
+    'http://:secret@localhost:5173/',
+    'http://@localhost:5173/',
+    'http://LOCALHOST:5173/',
+    'http://%6cocalhost:5173/',
+    'http://127.1:5173/',
+    'http://2130706433:5173/',
+    'http://[0:0:0:0:0:0:0:1]:5173/',
+  ])('refuse une autorité non littérale ou avec identifiants (%s)', (url) => {
+    expect(isLoopbackOrigin(url)).toBe(false)
+  })
 })
 
 describe('lastLocalUrl', () => {

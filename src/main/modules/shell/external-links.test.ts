@@ -49,12 +49,20 @@ describe('liens externes des terminaux', () => {
     expect(openExternal).toHaveBeenCalledWith(url)
   })
 
-  it.each(['http://localhost/', 'http://localhost.evil.example:3000/', 'http://127.0.0.2:3000/'])(
+  it.each([
+    'http://localhost/',
+    'http://localhost.evil.example:3000/',
+    'http://127.0.0.2:3000/',
+    'http://dev:secret@localhost:3000/',
+    'http://127.1:3000/',
+    'http://[0:0:0:0:0:0:0:1]:3000/',
+    'https://dev@github.com/x',
+  ])(
     'garde la confirmation pour %s',
     async (url) => {
       showMessageBox.mockResolvedValueOnce({ response: 1 })
       await open(url)
-      expect(showMessageBox).toHaveBeenCalled()
+      expect(showMessageBox.mock.calls[0]?.at(-1)).toMatchObject({ detail: url })
       expect(openExternal).not.toHaveBeenCalled()
     })
 
