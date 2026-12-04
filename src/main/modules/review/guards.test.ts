@@ -1,0 +1,82 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { runGit } from '../projects/git-env'
+import { reviewGuards } from './guards'
+
+let repo: string
+const git = (...args: string[]) => runGit(repo, args)
+const write = (path: string, value: string | Buffer) => writeFileSync(join(repo, path), value)
+const commit = async () => {
+  await git('add', '.')
+  await git('commit', '-qm', 'test')
+}
+
+beforeEach(async () => {
+  repo = mkdtempSync(join(tmpdir(), 'wu-guards-'))
+  await git('init', '-qb', 'main')
+  await git('config', 'user.name', 'Test')
+  await git('config', 'user.email', 'test@example.invalid')
+  write('normal.ts', 'test.skip("ancien", () => {})\n')
+  await commit()
+})
+
+afterEach(() => rmSync(repo, { recursive: true, force: true }))
+
+describe('garde-fous de revue', () => {
+  it.each([
+    ['clé privée', () => '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'],
+    ['GitHub', () => 'ghp' + '_' + 'a'.repeat(36)],
+    ['GitHub', () => 'github' + '_pat_' + 'a'.repeat(22) + '_' + 'b'.repeat(59)],
+    ['AWS', () => 'AK' + 'IA' + 'B'.repeat(16)],
+    ['AWS', () => 'AWS_SECRET_ACCESS_KEY=' + 'c'.repeat(40)],
+    ['OpenAI', () => 'sk-' + 'proj-' + 'd'.repeat(60)],
+    ['Anthropic', () => 'sk-' + 'ant-api03-' + 'e'.repeat(95)],
+  ] as const)('détecte %s dans un fichier sélectionné sans renvoyer sa valeur', async (label, fake) => {
+    write('config.txt', fake())
+    const alerts = await reviewGuards(repo, ['config.txt'])
+    expect(alerts).toEqual([{ path: 'config.txt', reason: expect.stringContaining(label) }])
+    expect(JSON.stringify(alerts)).not.toContain(fake())
+  })
+
+  it('limite le commit aux fichiers cochés et aux lignes ajoutées', async () => {
+    write('.env.local', 'VARIABLE=exemple\n')
+    write('normal.ts', 'test.skip("ancien", () => {})\nconst ok = true\n')
+    write('disabled.test.ts', 'xit("désactivé", () => {})\ntest.only("seul", () => {})\n')
+    write('big.bin', Buffer.alloc(5_000_001))
+    write('limit.bin', Buffer.alloc(5_000_000))
+    expect(await reviewGuards(repo, ['normal.ts', 'limit.bin'])).toEqual([])
+    expect(await reviewGuards(repo, ['.env.local', 'disabled.test.ts', 'big.bin'])).toEqual([
+      { path: '.env.local', reason: expect.stringContaining('.env') },
+      { path: 'big.bin', reason: expect.stringContaining('5 Mo') },
+      { path: 'disabled.test.ts', reason: expect.stringContaining('test') },
+    ])
+    await git('add', 'disabled.test.ts')
+    write('disabled.test.ts', 'test("actif", () => {})\n')
+    expect(await reviewGuards(repo, ['disabled.test.ts'])).toEqual([])
+  })
+
+  it('inspecte un fichier recréé après une suppression indexée', async () => {
+    await git('rm', 'normal.ts')
+    write('normal.ts', 'test.only("nouveau", () => {})\n')
+    expect(await reviewGuards(repo, ['normal.ts'])).toEqual([
+      { path: 'normal.ts', reason: expect.stringContaining('test') },
+    ])
+  })
+
+  it('cherche dans les commits sortants, même si un ajout est ensuite supprimé', async () => {
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    await git('config', 'remote.origin.url', repo)
+    await git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    await git('branch', '--set-upstream-to=origin/main')
+    write('.env', 'VARIABLE=exemple\n')
+    await commit()
+    rmSync(join(repo, '.env'))
+    await commit()
+    write('local.test.ts', 'test.only("local", () => {})\n')
+    expect(await reviewGuards(repo)).toEqual([{ path: '.env', reason: expect.stringContaining('.env') }])
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    expect(await reviewGuards(repo)).toEqual([])
+  })
+})

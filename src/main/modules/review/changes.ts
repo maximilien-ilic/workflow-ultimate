@@ -125,7 +125,7 @@ async function readSubmodule(repo: string, path: string): Promise<Buffer> {
 
 // Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
 // sans jamais la suivre (elle pourrait pointer hors du worktree).
-async function readAfter(repo: string, path: string): Promise<Buffer> {
+export async function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer> {
   const parts = path.split(sep)
   const name = parts.pop()
   const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
@@ -147,12 +147,12 @@ async function readAfter(repo: string, path: string): Promise<Buffer> {
     const info = await lstat(fullPath)
     if (info.isSymbolicLink()) return Buffer.from(await readlink(fullPath))
     if (info.isDirectory()) return await readSubmodule(repo, path)
-    if (!info.isFile() || info.size > MAX_BYTES) return TOO_LARGE
+    if (!info.isFile() || info.size > maxBytes) return Buffer.alloc(maxBytes + 1)
 
     const file = await open(fullPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      if (!(await file.stat()).isFile()) return TOO_LARGE
-      const buffer = Buffer.alloc(MAX_BYTES + 1)
+      if (!(await file.stat()).isFile()) return Buffer.alloc(maxBytes + 1)
+      const buffer = Buffer.alloc(maxBytes + 1)
       let offset = 0
       while (offset < buffer.length) {
         const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset)

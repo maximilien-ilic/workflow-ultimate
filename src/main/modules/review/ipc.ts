@@ -6,6 +6,7 @@ import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
 import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
+import { reviewGuards } from './guards'
 import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
 import { createWorktreePrCache } from './worktree-pr-cache'
 
@@ -58,6 +59,15 @@ export function registerReviewHandlers(
   handle('review:comparison', async ({ projectId, worktreePath }) =>
     changedFiles(await checkedWorktree(db, projectId, worktreePath)),
   )
+  handle('review:guards', async ({ projectId, worktreePath, paths }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    const selection = paths?.map((path) => insideWorktree(worktree, path))
+    // Les erreurs Git peuvent contenir des extraits de la sortie analysée.
+    return reviewGuards(worktree, selection).catch(() => {
+      throw new Error('Impossible d’analyser les changements avant le commit ou le push.')
+    })
+  })
+  // shortcut: le formulaire applique les garde-fous, faire bloquer le main si un autre appelant de commit/push apparaît.
   handle('review:commit', async ({ projectId, worktreePath, message, paths }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     return { sha: await commitChanges(worktree, message, paths?.map((path) => insideWorktree(worktree, path))) }
