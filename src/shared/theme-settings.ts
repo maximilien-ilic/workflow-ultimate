@@ -19,8 +19,8 @@ export const colorTokens = [
 
 export type ColorToken = (typeof colorTokens)[number]
 
-export const skins = ['soft', 'neon', 'crt'] as const
-export const radii = [2, 6, 8, 12, 14, 16, 20, 22] as const
+export const skins = ['soft', 'neon', 'crt', 'tube', 'glass', 'blueprint', 'hud'] as const
+export const radii = [0, 2, 6, 8, 12, 14, 16, 20, 22, 26] as const
 
 // Une valeur inconnue est ignorée : le thème reste utilisable et ne peut pas injecter de CSS.
 const lookFields = {

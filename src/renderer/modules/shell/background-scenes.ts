@@ -45,6 +45,29 @@ export const softScenes: Record<SoftKind, SoftScene> = {
       x, y, radius * (1 + 0.1 * wave(phase, 0.8, index)), color, 0.34 + 0.14 * wave(phase, frequency, index),
     ]),
   },
+  reflets: {
+    stops: [['sky-top', 0], ['sky-low', 1]],
+    halos: (phase) => [
+      [0.2 + wave(phase, 0.2, 0) * 0.1, 0.25, 0.4, 'accent', 0.55],
+      [0.8, 0.3 + wave(phase, 0.16, 1) * 0.1, 0.42, 'lake', 0.7],
+      [0.5 + wave(phase, 0.13, 2) * 0.14, 0.95, 0.46, 'warn', 0.4],
+      [0.05, 0.95, 0.36, 'tree', 0.6],
+    ],
+  },
+  nuit: {
+    stops: [['sky-top', 0], ['ridge', 0.6], ['lake-deep', 1]],
+    halos: (phase) => [
+      [0.2 + wave(phase, 0.15, 0) * 0.05, 0.2, 0.46, 'accent', 0.42],
+      [0.85, 0.72 + wave(phase, 0.13, 1) * 0.05, 0.5, 'blue', 0.4],
+    ],
+  },
+  azur: {
+    stops: [['sky-top', 0], ['ridge', 0.5], ['lake-deep', 1]],
+    halos: (phase) => [
+      [0.75 + wave(phase, 0.12, 0) * 0.06, 0.2, 0.5, 'lake', 0.5],
+      [0.1, 0.9, 0.46, 'sky-low', 0.45],
+    ],
+  },
   phosphore: {
     stops: [['lake-deep', 0], ['lake-deep', 1]],
     halos: () => [[0.5, 0.45, 0.62, 'lake', 0.75]],

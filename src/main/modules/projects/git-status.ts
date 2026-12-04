@@ -1,7 +1,7 @@
 import { execFile, type ExecFileException } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { GitStatus } from '../../../shared/ipc'
-import { gitEnv } from './git-env'
+import { gitEnv, NO_FSMONITOR } from './git-env'
 
 const exec = promisify(execFile)
 
@@ -58,7 +58,7 @@ export async function gitStatus(path: string): Promise<GitStatus> {
   try {
     const { stdout } = await exec(
       'git',
-      ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--ahead-behind'],
+      [...NO_FSMONITOR, 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--ahead-behind'],
       {
         cwd: path,
         encoding: 'utf8',

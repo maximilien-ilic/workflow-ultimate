@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { app } from 'electron'
+import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
-import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type Settings, type StoredSettings } from '../../../shared/settings'
+import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type NtfySettings, type Settings, type StoredSettings } from '../../../shared/settings'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
 
@@ -35,6 +37,10 @@ const settingsFile = () => join(appDirectory('config'), 'settings.json')
 export function readAppSettings(): Settings {
   const { layout, keybindings, orcaImport, theme, appearance } = readSettings(settingsFile())
   return { layout, keybindings, orcaImport, theme, appearance }
+}
+
+export function readNtfySettings(): NtfySettings | undefined {
+  return readSettings(settingsFile()).ntfy
 }
 
 export function notificationSound(): boolean {
@@ -72,16 +78,81 @@ export function saveOrcaImport(workspaces?: string): void {
   })
 }
 
+const sliderSaveDelayMs = 250
+const sliderFields = new Set<string>(['panelOpacity', 'terminalOpacity', 'effectIntensity'] satisfies (keyof Appearance)[])
+
+function saveSettings({ layout, keybindings, theme, appearance }: Settings): null {
+  // L'import Orca peut avoir mis à jour son dossier depuis le dernier chargement du renderer.
+  const file = settingsFile()
+  const saved = readSettings(file)
+  writeSettings(file, {
+    ...saved, layout, keybindings, ...(theme && { theme }),
+    ...(appearance && { appearance: { ...saved.appearance, ...appearance } }),
+  })
+  return null
+}
+
+function createSettingsBatch(settings: Settings) {
+  let write!: (settings: Settings) => void
+  const result = new Promise<null>((resolve, reject) => {
+    write = (next) => {
+      try {
+        resolve(saveSettings(next))
+      } catch (error) {
+        reject(error)
+      }
+    }
+  })
+  return { settings, result, write }
+}
+
 export function registerSettings(): void {
-  handle('settings:get', readAppSettings)
-  handle('settings:set', ({ layout, keybindings, theme, appearance }) => {
-    // L'import Orca peut avoir mis à jour son dossier depuis le dernier chargement du renderer.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let pending: ReturnType<typeof createSettingsBatch> | undefined
+
+  function flush() {
+    clearTimeout(timer)
+    const batch = pending
+    pending = undefined
+    batch?.write(batch.settings)
+  }
+
+  handle('settings:getNtfy', () => {
+    const ntfy = readNtfySettings()
+    return ntfy ? { url: ntfy.url, hasToken: Boolean(ntfy.token) } : null
+  })
+  handle('settings:setNtfy', (next) => {
     const file = settingsFile()
     const saved = readSettings(file)
-    writeSettings(file, {
-      ...saved, layout, keybindings, ...(theme && { theme }),
-      ...(appearance && { appearance: { ...saved.appearance, ...appearance } }),
-    })
+    const previous = saved.ntfy?.url === next?.url ? saved.ntfy?.token : undefined
+    const ntfy = next ? { url: next.url, token: next.token ?? (next.clearToken ? undefined : previous) } : undefined
+    writeSettings(file, { ...saved, ntfy })
     return null
+  })
+
+  app.once('will-quit', flush)
+  handle('settings:get', () => {
+    flush()
+    return readAppSettings()
+  })
+  handle('settings:set', (settings) => {
+    const fields = Object.keys(settings.appearance ?? {})
+    const slidersOnly = fields.length > 0 && fields.every((field) => sliderFields.has(field))
+    if (!pending && !slidersOnly) return saveSettings(settings)
+
+    const batch = pending ?? createSettingsBatch(settings)
+    batch.settings = {
+      ...settings,
+      theme: settings.theme ?? batch.settings.theme,
+      appearance: { ...batch.settings.appearance, ...settings.appearance },
+    }
+    pending = batch
+    if (slidersOnly) {
+      clearTimeout(timer)
+      timer = setTimeout(flush, sliderSaveDelayMs)
+    } else {
+      flush()
+    }
+    return batch.result
   })
 }

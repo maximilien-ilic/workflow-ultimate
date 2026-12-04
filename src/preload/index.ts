@@ -4,6 +4,7 @@ import type { AutomationChanged } from '../shared/schedule'
 import type {
   AgentDesktopEvent,
   AgentEvent,
+  OrchestrationChanged,
   QuickAgentStarted,
   IpcChannel,
   IpcRequest,
@@ -60,6 +61,11 @@ const api = {
     const wrapped = (_: unknown, event: AutomationChanged) => listener(event)
     ipcRenderer.on('automation:changed', wrapped)
     return () => ipcRenderer.removeListener('automation:changed', wrapped)
+  },
+  onOrchestrationChanged: (listener: (event: OrchestrationChanged) => void): (() => void) => {
+    const wrapped = (_: unknown, event: OrchestrationChanged) => listener(event)
+    ipcRenderer.on('orchestration:changed', wrapped)
+    return () => ipcRenderer.removeListener('orchestration:changed', wrapped)
   },
   onTaskAgentStarted: (listener: (event: TaskAgentStarted) => void): (() => void) => {
     const wrapped = (_: unknown, event: TaskAgentStarted) => listener(event)

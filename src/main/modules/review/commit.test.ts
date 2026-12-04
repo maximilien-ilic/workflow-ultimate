@@ -139,6 +139,18 @@ describe('commitChanges', () => {
 })
 
 describe('pushBranch', () => {
+  it('avec une branche attendue, refuse avant tout push si HEAD est ailleurs, puis pousse la branche attendue', async () => {
+    const remote = join(dir, 'remote.git')
+    git(repo, 'commit', '-qm', 'à publier', '--allow-empty')
+    git(repo, 'switch', '-q', '-c', 'autre')
+    await expect(pushBranch(repo, 'feat/1-x')).rejects.toThrow(/a changé/)
+    expect(git(remote, 'branch', '--list')).toBe('')
+    git(repo, 'switch', '-q', 'feat/1-x')
+    await pushBranch(repo, 'feat/1-x')
+    expect(git(remote, 'log', '-1', '--format=%s', 'feat/1-x')).toBe('à publier')
+    expect(git(remote, 'branch', '--list')).not.toContain('autre')
+  })
+
   it("crée l'upstream au premier push, puis pousse normalement", async () => {
     writeFileSync(join(repo, 'a.txt'), 'v2\n')
     await commitChanges(repo, 'feat: v2')

@@ -1,5 +1,7 @@
 import { app, dialog, powerMonitor } from 'electron'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { createNtfyPublisher } from './modules/shell/ntfy'
+import { repoRoot } from './modules/projects/registry'
 import { registerAgentDesktop } from './modules/shell/agent-desktop'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
@@ -16,12 +18,16 @@ import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
+import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
+import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
+import { registerRecipes } from './modules/orchestration/recipes-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
+import { registerSessionSearch } from './modules/palette/ipc'
 import { startPtyHost } from './modules/terminals/pty-host'
-import { registerSettings } from './modules/shell/settings'
+import { readNtfySettings, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { startupSandboxError } from './modules/shell/startup-sandbox'
@@ -81,6 +87,7 @@ async function startWhenReady(): Promise<void> {
   const ptyHost = startPtyHost()
   const terminals = registerTerminalHandlers(ptyHost)
   const flushTerminalHistory = registerTerminalHistory(join(dataDir(), 'terminal-history'), terminals)
+  registerSessionSearch(db, join(dataDir(), 'terminal-history'))
 
   // Agents : les hooks appellent wu-notify avec le Node embarqué (ELECTRON_RUN_AS_NODE) ; il écrit sur le socket.
   // Toute erreur de socket (EACCES sur XDG_RUNTIME_DIR, chemin occupé…) est isolée : la fenêtre s'ouvre,
@@ -89,11 +96,13 @@ async function startWhenReady(): Promise<void> {
     console.error(`Chemin du socket des agents indisponible : ${String(error)}`)
     return null
   })
-  const bins = {
+  const publishNtfy = createNtfyPublisher(readNtfySettings, async (cwd) =>
+    basename(await repoRoot(cwd).catch(() => cwd)))
+  const agentBins = {
     'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
-  const automation = createAutomation(db, { codexBin: bins.codex })
+  const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     notify: {
       node: process.execPath,
@@ -108,10 +117,13 @@ async function startWhenReady(): Promise<void> {
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
-    bins,
+    bins: agentBins,
   })
+  registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents, automation.activity.recordPullRequest)
+  registerAgentQueue(db, agents)
+  const recipes = registerRecipes(db, agents, tasks)
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
@@ -134,6 +146,7 @@ async function startWhenReady(): Promise<void> {
     if (closing) return
     closing = true
     tasks.close()
+    recipes.close()
     void socket?.close()
     const quotaStopped = scheduling.stop()
     const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
@@ -146,7 +159,7 @@ async function startWhenReady(): Promise<void> {
     })
   })
   const window = createMainWindow()
-  const onAgentStateChange = registerAgentDesktop(window)
+  const onAgentStateChange = registerAgentDesktop(window, publishNtfy)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
 }

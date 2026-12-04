@@ -23,6 +23,8 @@ type Live = {
   activityTimer?: ReturnType<typeof setTimeout>
 }
 
+const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
+
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
   tests: 10 * 60_000,
@@ -54,6 +56,12 @@ export type AgentSessions = {
   // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
   // Avec `unchangedSince`, refuse aussi si la session a bougé depuis (elle a déjà repris par ailleurs).
   sendPrompt(sessionId: string, text: string, allowed: AgentState[], unchangedSince?: number): Promise<void>
+  // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
+  writePrompt(sessionId: string, message: string): Promise<void>
+  // État d'une session dont le processus vit dans cette exécution, sinon undefined.
+  liveState(sessionId: string): AgentState | undefined
+  // Vrai quand writePrompt est accepté maintenant : tour fini et rien n'a encore été écrit dans ce tour.
+  promptable(sessionId: string): boolean
 }
 
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
@@ -285,6 +293,16 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function promptable(sessionId: string): boolean {
+    return live.has(sessionId) && row(sessionId)?.state === 'done'
+  }
+
+  async function writePrompt(sessionId: string, message: string): Promise<void> {
+    const session = live.get(sessionId)
+    if (!session || row(sessionId)?.state !== 'done') throw new Error(NOT_AVAILABLE)
+    await deliver(sessionId, session, message)
+  }
+
   // Chemin commun de toute écriture dans le PTY d'un agent (revue, prompt programmé, reprise) : le tour est
   // réservé tout de suite (état « travaille »), pour qu'un second envoi ne voie pas encore « terminé » avant le hook suivant.
   async function deliver(sessionId: string, session: Live, message: string): Promise<void> {
@@ -315,10 +333,9 @@ export function registerAgentHandlers(
     }).length,
     async writeReview(sessionId, cwd, owner, message) {
       const session = live.get(sessionId)
-      const saved = row(sessionId)
-      if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
-        throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
-      await deliver(sessionId, session, message)
+      if (!session || session.owner !== owner || row(sessionId)?.cwd !== cwd)
+        throw new Error(NOT_AVAILABLE)
+      return writePrompt(sessionId, message)
     },
     async sendPrompt(sessionId, text, allowed, unchangedSince) {
       const session = live.get(sessionId)
@@ -330,6 +347,9 @@ export function registerAgentHandlers(
         throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
       await deliver(sessionId, session, pastedPrompt(text))
     },
+    writePrompt,
+    promptable,
+    liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
       const session = live.get(sessionId)

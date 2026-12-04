@@ -1,5 +1,5 @@
 import { Boxes, ChevronRight, PanelLeft, PanelRight, PencilLine, Plus, Sparkles, Users } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { themeChoice } from '../../../shared/appearance-settings'
 import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
@@ -7,6 +7,7 @@ import type { Settings } from '../../../shared/settings'
 import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
+import { NtfySettings } from './NtfySettings'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import type { useSettings } from './use-settings'
@@ -154,6 +155,7 @@ export function ShellLayout({
   selection,
   showAtelier,
   discoverCommands,
+  searchSessions,
 }: {
   settingsState: ReturnType<typeof useSettings>
   children: ReactNode
@@ -164,6 +166,7 @@ export function ShellLayout({
   selection?: WorktreeSelection
   showAtelier: () => void
   discoverCommands?: () => Promise<readonly Command[]>
+  searchSessions?: ComponentProps<typeof CommandPalette>['searchSessions']
 }) {
   const { settings, ready, error, update, appearance } = settingsState
   const { background, liveBackground, panelOpacity } = appearance
@@ -295,6 +298,7 @@ export function ShellLayout({
         <CommandPalette
           enabled={ready}
           discover={discoverCommands}
+          searchSessions={searchSessions}
           keybindings={settings.keybindings}
           onKeybindingChange={(id, keybinding) =>
             update((previous) => ({
@@ -333,6 +337,7 @@ export function ShellLayout({
         {layout.right.visible && rightPanel && panel('right', rightPanel)}
       </main>
       <Diagnostics />
+      <NtfySettings />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}
     </div>
   )

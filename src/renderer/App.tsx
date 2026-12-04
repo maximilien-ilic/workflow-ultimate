@@ -8,7 +8,9 @@ import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
 import { AgentSidebar } from './modules/agents/AgentSidebar'
 import { ThemeWorkspace } from './modules/shell/ThemeEditor'
-import { agentStore } from './modules/agents/agent-store'
+import { agentStore, startAgent } from './modules/agents/agent-store'
+import { agentLabel } from '../shared/agent-label'
+import type { SessionHit } from '../shared/ipc'
 import { PullRequestPanel } from './modules/review/PullRequestPanel'
 import { ReviewView } from './modules/review/ReviewView'
 import { TerminalArea } from './modules/terminals/TerminalArea'
@@ -17,6 +19,7 @@ import { AwaySummaryCard } from './modules/agents/AwaySummaryCard'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
+import { sessionHitCommands } from './modules/palette/session-hits'
 
 import { useProjectPicker } from './modules/projects/use-project-picker'
 import { Home } from './modules/shell/Home'
@@ -119,6 +122,23 @@ export function App() {
     }))
     return [...targets, ...sessions, ...results.flat()]
   }, [expand, groups, select, selection])
+  const openSessionHit = useCallback(async (hit: SessionHit) => {
+    if (hit.source === 'terminal') return terminalStore.showPane(hit.id)
+    const open = agentStore.openPanes().find(([, info]) => info.sessionId === hit.sessionId)
+    if (open) return terminalStore.showPane(open[0])
+    const session = (await window.wu.invoke('agents:resumable', {})).find(({ id }) => id === hit.sessionId)
+    if (!session) return
+    const title = `${agentLabel[session.agent]} · ${hit.project}`
+    const terminalId = await startAgent(session.cwd, title, { agent: session.agent, resumeOf: session.id })
+    terminalStore.openAttachedTab(session.cwd, title, terminalId, true)
+  }, [])
+  const searchSessions = useCallback(async (query: string) => {
+    const { hits, unavailable } = await window.wu.invoke('palette:searchSessions', { query })
+    const commands = sessionHitCommands(hits, (hit) => void openSessionHit(hit).catch(console.error))
+    return unavailable
+      ? { commands, message: 'ripgrep (rg) est introuvable : installez-le (pacman -S ripgrep) pour chercher dans les sessions.' }
+      : { commands }
+  }, [openSessionHit])
   const boardProject = taskFocus?.projectId ?? selection?.project.id
   // Le premier ajustement du PTY doit connaître la largeur du panneau restauré.
   const terminalLayoutReady = workspace.ready && (shellSettings.ready || Boolean(shellSettings.error))
@@ -133,6 +153,7 @@ export function App() {
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
+      searchSessions={searchSessions}
       notice={picker.source === 'atelier' && picker.messages.length > 0 &&
         <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}

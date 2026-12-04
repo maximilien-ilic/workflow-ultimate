@@ -8,6 +8,8 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
   const pending: Entry[] = []
   const failures = new Map<number, { projectId: string; message: string }>()
   let starting: Entry | undefined
+  // Envois annulés pendant leur préparation : sans place, ils ne sont pas remis en file.
+  const cancelled = new Set<number>()
   let draining: Promise<void> | undefined
   let drainRequested = false
 
@@ -19,6 +21,20 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
     if (has(task.id)) throw new Error('Cette tâche est déjà en file d’attente ou en cours d’envoi.')
     pending.push({ task, launch })
     notify()
+  }
+
+  // Retire un envoi en attente de place, y compris pendant sa préparation (il perd alors sa place et s'arrête).
+  // Un agent déjà en train de démarrer ne s'interrompt pas.
+  function cancel(id: number): boolean {
+    if (starting?.task.id === id) {
+      cancelled.add(id)
+      return true
+    }
+    const index = pending.findIndex(({ task }) => task.id === id)
+    if (index < 0) return false
+    pending.splice(index, 1)
+    notify()
+    return true
   }
 
   function move(id: number, direction: -1 | 1): void {
@@ -36,9 +52,13 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
     notify()
     const { id, projectId, title } = entry.task
     try {
-      if (await entry.launch(hasSlot)) {
+      if (await entry.launch(() => !cancelled.has(id) && hasSlot())) {
         failures.delete(id)
         notify(projectId)
+        return true
+      }
+      if (cancelled.has(id)) {
+        notify()
         return true
       }
       pending.unshift(entry)
@@ -50,6 +70,7 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
       notify(projectId, message)
       return true
     } finally {
+      cancelled.delete(id)
       starting = undefined
     }
   }
@@ -77,6 +98,7 @@ export function createTaskQueue(hasSlot: () => boolean, notify: Notify) {
   return {
     has,
     enqueue,
+    cancel,
     move,
     list: () => pending.map(({ task }) => task),
     failures: (projectId: string) => [...failures].flatMap(([id, failure]) =>

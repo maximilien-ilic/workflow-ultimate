@@ -88,3 +88,38 @@ it('relance la file si une place se libère pendant la fin du cycle précédent'
   expect(launch).toHaveBeenCalledTimes(2)
   expect(queue.list()).toEqual([])
 })
+
+it('annule un envoi qui attend une place : il ne part pas quand la place se libère', async () => {
+  let active = 3
+  const launch = vi.fn().mockResolvedValue(true)
+  const queue = createTaskQueue(() => active < 3, vi.fn())
+  queue.enqueue(job(1), launch)
+  await queue.drain()
+  expect(queue.cancel(1)).toBe(true)
+  expect(queue.cancel(1)).toBe(false)
+  active = 0
+  await queue.drain()
+  expect(launch).not.toHaveBeenCalled()
+  expect(queue.has(1)).toBe(false)
+})
+
+it('annuler pendant la préparation : l’envoi perd sa place, n’est pas remis en file et ne repart pas', async () => {
+  const active = 0
+  let prepared!: () => void
+  const queue = createTaskQueue(() => active < 1, vi.fn())
+  const preparation = new Promise<void>((resolve) => { prepared = resolve })
+  const launch = vi.fn(async (hasSlot: () => boolean) => {
+    await preparation
+    return hasSlot()
+  })
+  queue.enqueue(job(1), launch)
+  const draining = queue.drain()
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce())
+  expect(queue.cancel(1)).toBe(true)
+  prepared()
+  await draining
+  expect(queue.list()).toEqual([])
+  expect(queue.has(1)).toBe(false)
+  await queue.drain()
+  expect(launch).toHaveBeenCalledOnce()
+})

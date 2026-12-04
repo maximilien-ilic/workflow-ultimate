@@ -18,19 +18,22 @@ const quotaWindow = z.strictObject({
   resetsAt: z.number().int().nonnegative().nullable(),
   windowMinutes: z.number().int().positive().nullable(),
 }) satisfies z.ZodType<QuotaWindow>
-const event = z.union([
+export const agentHookEventSchema = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
-  z.strictObject({ type: z.literal('pty-exit'), code: z.number().int().nullable() }),
   z.strictObject({
     type: z.literal('activity'),
     activity: z.enum(['code', 'tests', 'review', 'other']) satisfies z.ZodType<AgentActivity>,
   }),
   z.strictObject({ type: z.literal('rate-limits'), windows: z.array(quotaWindow).min(1).max(4) }),
-]) satisfies z.ZodType<AgentEvent | { type: 'activity'; activity: AgentActivity } | { type: 'rate-limits'; windows: QuotaWindow[] }>
+]) satisfies z.ZodType<
+  | Exclude<AgentEvent, { type: 'pty-exit' }>
+  | { type: 'activity'; activity: AgentActivity }
+  | { type: 'rate-limits'; windows: QuotaWindow[] }
+>
 const envelope = z.strictObject({
   sessionId: z.uuid(),
   agent: agentKind,
-  event,
+  event: agentHookEventSchema,
   ts: z.number().int().nonnegative(),
   externalId: z.uuid().optional(),
 })

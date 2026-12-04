@@ -9,6 +9,10 @@ export const effectThemeIds = {
   embers: 'braises',
   neonRain: 'pluie-neon',
   autumn: 'automne',
+  neon: 'neon',
+  glass: 'verre',
+  blueprint: 'plan-architecte',
+  hud: 'hud',
 } as const
 
 export const effectThemes: readonly AppTheme[] = [
@@ -98,6 +102,50 @@ export const effectThemes: readonly AppTheme[] = [
       raised: '#fbecd9', line: '#e6c6a2', fg: '#38200f', muted: '#75533b',
       accent: '#a63a17', 'accent-fg': '#ffffff', blue: '#1c6080', warn: '#7b5200',
       ok: '#3f6212', error: '#6d35a3', add: '#e4f0d2', del: '#f9dccf',
+    },
+  },
+  {
+    id: effectThemeIds.neon, name: 'Néon', scheme: 'dark',
+    background: 'nuit', effect: 'none', radius: 16, skin: 'tube',
+    colors: {
+      'sky-top': '#0b0714', 'sky-low': '#2a1038', ridge: '#1c1226', salt: '#241630', lake: '#ff2d95',
+      'lake-deep': '#08050e', tree: '#ff5fae', panel: '#0d0814',
+      raised: '#1e1230', line: '#4a2d63', fg: '#fff0fa', muted: '#d6b3d8',
+      accent: '#ff5fb2', 'accent-fg': '#2b0418', blue: '#52e6ff', warn: '#ffd65c',
+      ok: '#62f0a8', error: '#ffa07a', add: '#0d3434', del: '#4a1030',
+    },
+  },
+  {
+    id: effectThemeIds.glass, name: 'Verre', scheme: 'light',
+    background: 'reflets', effect: 'bubbles', radius: 26, skin: 'glass',
+    colors: {
+      'sky-top': '#8fc5ff', 'sky-low': '#e9e3ff', ridge: '#b6c9f0', salt: '#ffffff', lake: '#ff9ecb',
+      'lake-deep': '#7d8fe0', tree: '#b48cff', panel: '#fbfcff',
+      raised: '#eef2ff', line: '#cfd8f2', fg: '#1d2340', muted: '#454c70',
+      accent: '#5a35c9', 'accent-fg': '#ffffff', blue: '#1c5fa8', warn: '#7a5200',
+      ok: '#14694a', error: '#8a2c86', add: '#daf1e6', del: '#f9dce6',
+    },
+  },
+  {
+    id: effectThemeIds.blueprint, name: 'Plan d’architecte', scheme: 'dark',
+    background: 'azur', effect: 'none', radius: 0, skin: 'blueprint',
+    colors: {
+      'sky-top': '#0b3a73', 'sky-low': '#1a5aa0', ridge: '#12467f', salt: '#1b5596', lake: '#2f7ad0',
+      'lake-deep': '#072b57', tree: '#9fd0ff', panel: '#0a3163',
+      raised: '#0f3f7c', line: '#2c67ad', fg: '#eaf4ff', muted: '#a9cdf2',
+      accent: '#9fd4ff', 'accent-fg': '#04203f', blue: '#9fe0ff', warn: '#ffd98a',
+      ok: '#92e8bd', error: '#ffb3c7', add: '#0f4a56', del: '#4a2a56',
+    },
+  },
+  {
+    id: effectThemeIds.hud, name: 'HUD', scheme: 'dark',
+    background: 'nuit', effect: 'stars', radius: 0, skin: 'hud',
+    colors: {
+      'sky-top': '#04121c', 'sky-low': '#0a2c3a', ridge: '#082430', salt: '#0c2f3c', lake: '#0e5f74',
+      'lake-deep': '#020a10', tree: '#3fd6e8', panel: '#061722',
+      raised: '#0b2533', line: '#1c5266', fg: '#e4faff', muted: '#9cc8d4',
+      accent: '#4fe3f5', 'accent-fg': '#01212a', blue: '#7fc8ff', warn: '#ffc861',
+      ok: '#6fe8a6', error: '#ffa3b5', add: '#0e3a36', del: '#43202e',
     },
   },
 ]

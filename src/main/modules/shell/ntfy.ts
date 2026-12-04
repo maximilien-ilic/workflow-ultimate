@@ -1,0 +1,43 @@
+import { performance } from 'node:perf_hooks'
+import { agentLabel } from '../../../shared/agent-label'
+import type { AgentSession } from '../../../shared/ipc'
+import type { NtfySettings } from '../../../shared/settings'
+
+const REQUEST_TIMEOUT_MS = 5_000
+const MIN_SEND_INTERVAL_MS = 10_000
+const MAX_PROJECT_LENGTH = 100
+const messages = { waiting: 'attend une réponse', error: 'a terminé en erreur' }
+
+export function createNtfyPublisher(
+  readSettings: () => NtfySettings | undefined,
+  projectName: (cwd: string) => Promise<string>,
+) {
+  let lastSent = -Infinity
+  let sending = false
+  return async ({ agent, cwd }: Pick<AgentSession, 'agent' | 'cwd'>, state: keyof typeof messages): Promise<void> => {
+    if (sending || performance.now() - lastSent < MIN_SEND_INTERVAL_MS) return
+    sending = true
+    try {
+      const settings = readSettings()
+      if (!settings) return
+      const project = (await projectName(cwd)).replace(/[\r\n]/g, ' ').slice(0, MAX_PROJECT_LENGTH)
+      // Le réglage a pu changer pendant la résolution du projet.
+      const current = readSettings()
+      if (settings.url !== current?.url || settings.token !== current.token) return
+      lastSent = performance.now()
+      const response = await fetch(settings.url, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        headers: settings.token ? { Authorization: `Bearer ${settings.token}` } : undefined,
+        body: `${project} · ${agentLabel[agent]} · ${messages[state]}`,
+      })
+      await response.body?.cancel()
+      if (!response.ok) console.warn('Échec de l’envoi de la notification ntfy.')
+    } catch {
+      console.warn('Échec de l’envoi de la notification ntfy.')
+    } finally {
+      sending = false
+    }
+  }
+}

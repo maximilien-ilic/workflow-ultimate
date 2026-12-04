@@ -3,7 +3,7 @@ import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
 import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
-import { agentConcurrency, settingsSchema, type Settings } from './settings'
+import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 
@@ -41,6 +41,16 @@ const terminalScreenSchema = z.object({
 }).strict()
 export const terminalHistorySchema = terminalScreenSchema.extend({ cwd: absolutePath })
 
+export type SessionHit = {
+  source: 'claude-code' | 'codex' | 'terminal'
+  id: string
+  sessionId?: string // session de l'appli correspondante, absente pour un journal d'une autre origine
+  project: string
+  date: string
+  excerpt: string
+}
+export type SessionSearchResult = { hits: SessionHit[]; unavailable: boolean }
+
 export type TerminalLayout = z.infer<typeof terminalLayoutSchema>
 export type TerminalHistory = z.infer<typeof terminalHistorySchema>
 
@@ -56,6 +66,17 @@ const launchChoice = {
 export const TASK_BODY_MAX_LENGTH = 20_000
 const taskDraft = { title: z.string().trim().min(1, 'titre vide').max(256), body: z.string().max(TASK_BODY_MAX_LENGTH) }
 const taskId = z.number().int().positive()
+// Plan rendu par l'agent planificateur : validé avant affichage, puis avant ajout au tableau.
+export const MAX_PLANNED_TASKS = 12
+export const MAX_PLAN_GOAL_LENGTH = 2_000
+export const plannedTaskSizes = ['small', 'medium', 'large'] as const
+export const plannedTaskSchema = z.object({ ...taskDraft, size: z.enum(plannedTaskSizes) })
+export type PlannedTask = z.infer<typeof plannedTaskSchema>
+
+export const MAX_MULTI_SEND_AGENTS = 20
+export const recipeSteps = ['worktree', 'agent', 'tests', 'pr'] as const
+const queuedPromptId = z.number().int().positive()
+const queuedPromptBody = z.string().trim().min(1, 'prompt vide').max(maxAgentPromptLength)
 
 const reviewCommentSide = z.enum(['before', 'after'])
 export const bubbleKinds = ['note', 'rappel', 'bravo', 'pensée'] as const
@@ -97,6 +118,8 @@ export const ipcRequestSchemas = {
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
+  'settings:getNtfy': z.strictObject({}),
+  'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:status': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:snapshot': z.object({ projectId: z.uuid() }).strict(),
@@ -120,6 +143,7 @@ export const ipcRequestSchemas = {
   'terminal:loadHistory': z.object({ id: z.uuid() }).strict(),
   'terminal:saveHistory': terminalScreenSchema.extend({ id: z.uuid() }),
   'terminal:historyFlushed': z.object({}).strict(),
+  'palette:searchSessions': z.object({ query: z.string().trim().min(2).max(200) }).strict(),
   // Lien cliqué dans un terminal : ouvert dans le navigateur du système, http(s) seulement.
   'shell:kdePalette': z.object({}).strict(),
   'shell:openUrl': z.object({ url: z.url({ protocol: /^https?$/ }).max(4096) }).strict(),
@@ -159,6 +183,11 @@ export const ipcRequestSchemas = {
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:guards': z.object({
+    projectId: z.uuid(),
+    worktreePath: absolutePath,
+    paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
+  }).strict(),
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
   'review:commit': z
     .object({
@@ -201,11 +230,33 @@ export const ipcRequestSchemas = {
         .strict(),
     })
     .strict(),
+  // File « quand il a fini » : un prompt n'est écrit que quand l'agent a fini son tour.
+  'agentQueue:list': z.strictObject({}),
+  'agentQueue:add': z.strictObject({ sessionId: z.uuid(), body: queuedPromptBody }),
+  'agentQueue:update': z.strictObject({ id: queuedPromptId, body: queuedPromptBody }),
+  'agentQueue:remove': z.strictObject({ id: queuedPromptId }),
+  'agentQueue:move': z.strictObject({ id: queuedPromptId, direction: z.union([z.literal(-1), z.literal(1)]) }),
+  // `expectedCount` est le nombre d'agents confirmé par l'utilisateur : il doit égaler le nombre d'identifiants.
+  'agentQueue:sendMany': z.strictObject({
+    sessionIds: z.array(z.uuid()).min(1).max(MAX_MULTI_SEND_AGENTS),
+    expectedCount: z.number().int().positive(),
+    body: queuedPromptBody,
+  }),
+  // Prépare, sans l'envoyer, un prompt « corriger cette erreur » depuis la CI en échec du worktree.
+  'fixError:ci': z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath }),
+  'recipes:list': z.strictObject({ projectId: z.uuid() }),
+  'recipes:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
+  'recipes:stop': z.strictObject({ id: z.number().int().positive() }),
+  'recipes:resume': z.strictObject({ id: z.number().int().positive() }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
   'settings:setAgentConcurrency': z.strictObject({ max: agentConcurrency }),
   'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind, ...launchChoice }),
+  'tasks:plan': z.strictObject({
+    projectId: z.uuid(), goal: z.string().trim().min(1, 'objectif vide').max(MAX_PLAN_GOAL_LENGTH), agent: agentKind, ...launchChoice,
+  }),
+  'tasks:addPlanned': z.strictObject({ projectId: z.uuid(), tasks: z.array(plannedTaskSchema).min(1).max(MAX_PLANNED_TASKS) }),
   'bubbles:list': z.object({}).strict(),
   'bubbles:add': z.object({
     sessionId: z.uuid(), kind: z.enum(bubbleKinds), text: z.string().trim().min(1).max(maxBubbleLength),
@@ -298,6 +349,22 @@ export type QuickAgentStarted = Omit<AgentSession, 'terminalId'> & { terminalId:
 // Poussé sur le canal `agent:event` à la fenêtre qui a lancé l'agent.
 export type AgentDesktopEvent = { type: 'show-terminal'; terminalId: string } | { type: 'play-sound' }
 export type ShellAgentAction = 'agents.next-waiting' | 'agents.overview'
+export type QueuedPrompt = { id: number; sessionId: string; body: string }
+export type PromptSendResult = { sessionId: string; status: 'sent' | 'queued' | 'refused'; message?: string }
+export type RecipeStep = (typeof recipeSteps)[number]
+export type RecipeStatus = 'running' | 'stopped' | 'failed' | 'done'
+export type RecipeRun = {
+  id: number
+  taskId: number
+  agent: AgentSession['agent']
+  step: RecipeStep
+  status: RecipeStatus
+  detail: string
+  branch: string | null
+  prUrl: string | null
+}
+// Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
+export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }
@@ -354,6 +421,7 @@ interface IpcResponses {
   'terminal:loadHistory': TerminalHistory | null
   'terminal:saveHistory': null
   'terminal:historyFlushed': null
+  'palette:searchSessions': SessionSearchResult
   'shell:kdePalette': KdePalette
   'shell:openUrl': null
   'agents:start': AgentSession
@@ -372,6 +440,7 @@ interface IpcResponses {
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
+  'review:guards': ReviewGuardAlert[]
   'review:commit': { sha: string }
   'review:push': { output: string }
   'review:worktreePrState': WorktreePrState
@@ -380,11 +449,24 @@ interface IpcResponses {
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
   'review:createPr': { url: string }
+  'agentQueue:list': QueuedPrompt[]
+  'agentQueue:add': QueuedPrompt[]
+  'agentQueue:update': QueuedPrompt[]
+  'agentQueue:remove': QueuedPrompt[]
+  'agentQueue:move': QueuedPrompt[]
+  'agentQueue:sendMany': PromptSendResult[]
+  'fixError:ci': { prompt: string }
+  'recipes:list': RecipeRun[]
+  'recipes:start': RecipeRun[]
+  'recipes:stop': RecipeRun[]
+  'recipes:resume': RecipeRun[]
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue
   'settings:setAgentConcurrency': TaskQueue
   'tasks:dispatch': Task[]
+  'tasks:plan': PlannedTask[]
+  'tasks:addPlanned': Task[]
   'bubbles:list': AgentBubble[]
   'bubbles:add': AgentBubble[]
   'bubbles:remove': AgentBubble[]
@@ -398,6 +480,8 @@ interface IpcResponses {
   'diagnostics:report': string
   'settings:get': Settings
   'settings:set': null
+  'settings:getNtfy': { url: string; hasToken: boolean } | null
+  'settings:setNtfy': null
 }
 
 export type IpcChannel = keyof typeof ipcRequestSchemas
@@ -412,3 +496,5 @@ export type TerminalEvent =
   | { type: 'error'; id: string; message: string }
   // Le pty-host a planté et redémarré : tous les terminaux ouverts sont perdus.
   | { type: 'host-restarted' }
+
+export type ReviewGuardAlert = { path: string; reason: string }
