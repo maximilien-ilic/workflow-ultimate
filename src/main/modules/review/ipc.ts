@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentSessions } from '../agents/sessions'
-import { getProject } from '../projects/registry'
+import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
 import { listWorktreeRecords } from '../projects/worktrees'
 import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
@@ -10,8 +10,8 @@ import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-
 import { createWorktreePrCache } from './worktree-pr-cache'
 
 // Le renderer désigne un worktree ; on vérifie qu'il appartient bien à ce projet avant toute lecture.
-async function checkedWorktreeRecord(db: DatabaseSync, projectId: string, worktreePath: string) {
-  const worktrees = await listWorktreeRecords(getProject(db, projectId).path)
+async function checkedWorktreeRecord(projectPath: string, worktreePath: string) {
+  const worktrees = await listWorktreeRecords(projectPath)
   const worktree = worktrees.find(({ path }) => path === worktreePath)
   if (!worktree)
     throw new Error(`${worktreePath} n'est pas un worktree de ce projet`)
@@ -19,7 +19,18 @@ async function checkedWorktreeRecord(db: DatabaseSync, projectId: string, worktr
 }
 
 export async function checkedWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
-  return (await checkedWorktreeRecord(db, projectId, worktreePath)).path
+  return (await checkedWorktreeRecord(getProject(db, projectId).path, worktreePath)).path
+}
+
+async function checkedMutationWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
+  const project = await checkedProjectRepo(db, projectId)
+  const worktree = await checkedWorktreeRecord(project.path, worktreePath)
+  const target = await repoInfo(worktree.path)
+  if (target.gitDir !== project.gitDir)
+    throw new Error(`${worktree.path} n’est plus un worktree de ce projet`)
+  if (target.checkoutRoot !== worktree.path)
+    throw new Error(`${worktree.path} ne correspond pas à la racine du worktree`)
+  return worktree.path
 }
 
 export function registerReviewHandlers(
@@ -31,12 +42,12 @@ export function registerReviewHandlers(
     return comments.list(target)
   })
   handle('review:addComment', async ({ projectId, worktreePath, path, line, side, body }) => {
-    const target = { projectId, worktreePath: await checkedWorktree(db, projectId, worktreePath) }
+    const target = { projectId, worktreePath: await checkedMutationWorktree(db, projectId, worktreePath) }
     comments.add(target, { path: insideWorktree(target.worktreePath, path), line, side, body })
     return comments.list(target)
   })
   handle('review:sendComments', async ({ projectId, worktreePath, sessionId }, event) => {
-    const target = { projectId, worktreePath: await checkedWorktree(db, projectId, worktreePath) }
+    const target = { projectId, worktreePath: await checkedMutationWorktree(db, projectId, worktreePath) }
     await comments.send(target, (message) => agents.writeReview(sessionId, target.worktreePath, event.sender, message))
     return comments.list(target)
   })
@@ -48,21 +59,21 @@ export function registerReviewHandlers(
     changedFiles(await checkedWorktree(db, projectId, worktreePath)),
   )
   handle('review:commit', async ({ projectId, worktreePath, message, paths }) => {
-    const worktree = await checkedWorktree(db, projectId, worktreePath)
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     return { sha: await commitChanges(worktree, message, paths?.map((path) => insideWorktree(worktree, path))) }
   })
   handle('review:push', async ({ projectId, worktreePath }) => ({
-    output: await pushBranch(await checkedWorktree(db, projectId, worktreePath)),
+    output: await pushBranch(await checkedMutationWorktree(db, projectId, worktreePath)),
   }))
   const worktreePr = createWorktreePrCache(readWorktreePrState)
   handle('review:worktreePrState', async ({ projectId, worktreePath }) =>
-    worktreePr(worktreePath, () => checkedWorktreeRecord(db, projectId, worktreePath)),
+    worktreePr(worktreePath, () => checkedWorktreeRecord(getProject(db, projectId).path, worktreePath)),
   )
   handle('review:pr', async ({ projectId, worktreePath }) =>
     readPullRequest(await checkedWorktree(db, projectId, worktreePath), (branch) => !ownsLocalBranch(projectId, branch)),
   )
   handle('review:createPr', async ({ projectId, worktreePath, branch, title, body }) =>
-    createPullRequest(await checkedWorktree(db, projectId, worktreePath), branch, title, body),
+    createPullRequest(await checkedMutationWorktree(db, projectId, worktreePath), branch, title, body),
   )
   handle('review:file', async ({ projectId, worktreePath, mergeBase, file }) =>
     fileVersions(await checkedWorktree(db, projectId, worktreePath), mergeBase, file),
