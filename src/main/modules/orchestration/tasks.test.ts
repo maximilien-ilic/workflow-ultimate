@@ -88,3 +88,24 @@ it('reconnaît une ancienne branche de tâche locale sans masquer celle d’une 
   expect(tasks.ownsLocalBranch(OTHER_PROJECT, branch)).toBe(false)
   expect(tasks.ownsLocalBranch(PROJECT, 'feat/7-autre')).toBe(false)
 })
+
+it('ajoute en bloc des tâches planifiées « À faire », avec leur taille en label', () => {
+  const tasks = createTasks(db)
+  tasks.createPlanned(PROJECT, [
+    { title: 'Petite', body: 'a', size: 'small' },
+    { title: 'Grande', body: 'b', size: 'large' },
+  ])
+  expect(tasks.list(PROJECT)).toMatchObject([
+    { title: 'Petite', status: 'todo', labels: ['size:S'] },
+    { title: 'Grande', status: 'todo', labels: ['size:L'] },
+  ])
+})
+
+it('n’ajoute aucune tâche planifiée si l’une échoue', () => {
+  const tasks = createTasks(db)
+  expect(() => tasks.createPlanned(PROJECT, [
+    { title: 'Valide', body: '', size: 'small' },
+    { title: null as unknown as string, body: '', size: 'small' },
+  ])).toThrow()
+  expect(tasks.list(PROJECT)).toEqual([])
+})

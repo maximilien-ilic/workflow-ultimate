@@ -54,6 +54,12 @@ const launchChoice = {
 export const TASK_BODY_MAX_LENGTH = 20_000
 const taskDraft = { title: z.string().trim().min(1, 'titre vide').max(256), body: z.string().max(TASK_BODY_MAX_LENGTH) }
 const taskId = z.number().int().positive()
+// Plan rendu par l'agent planificateur : validé avant affichage, puis avant ajout au tableau.
+export const MAX_PLANNED_TASKS = 12
+export const MAX_PLAN_GOAL_LENGTH = 2_000
+export const plannedTaskSizes = ['small', 'medium', 'large'] as const
+export const plannedTaskSchema = z.object({ ...taskDraft, size: z.enum(plannedTaskSizes) })
+export type PlannedTask = z.infer<typeof plannedTaskSchema>
 
 const reviewCommentSide = z.enum(['before', 'after'])
 export const bubbleKinds = ['note', 'rappel', 'bravo', 'pensée'] as const
@@ -191,6 +197,10 @@ export const ipcRequestSchemas = {
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
   'settings:setAgentConcurrency': z.strictObject({ max: agentConcurrency }),
   'tasks:dispatch': z.strictObject({ projectId: z.uuid(), id: taskId, agent: agentKind, ...launchChoice }),
+  'tasks:plan': z.strictObject({
+    projectId: z.uuid(), goal: z.string().trim().min(1, 'objectif vide').max(MAX_PLAN_GOAL_LENGTH), agent: agentKind, ...launchChoice,
+  }),
+  'tasks:addPlanned': z.strictObject({ projectId: z.uuid(), tasks: z.array(plannedTaskSchema).min(1).max(MAX_PLANNED_TASKS) }),
   'bubbles:list': z.object({}).strict(),
   'bubbles:add': z.object({
     sessionId: z.uuid(), kind: z.enum(bubbleKinds), text: z.string().trim().min(1).max(maxBubbleLength),
@@ -364,6 +374,8 @@ interface IpcResponses {
   'tasks:reorderQueue': TaskQueue
   'settings:setAgentConcurrency': TaskQueue
   'tasks:dispatch': Task[]
+  'tasks:plan': PlannedTask[]
+  'tasks:addPlanned': Task[]
   'bubbles:list': AgentBubble[]
   'bubbles:add': AgentBubble[]
   'bubbles:remove': AgentBubble[]
