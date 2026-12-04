@@ -43,7 +43,7 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
     WU_CODEX_BIN: agent,
     WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
     WU_TEST_PROMPT: promptFile,
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
     ...env,
   }))
   const page = await app.firstWindow()

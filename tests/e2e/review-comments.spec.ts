@@ -18,8 +18,8 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
   writeFileSync(file, 'nouvelle ligne\nune autre insertion\npremière ligne\ndernière ligne\n')
   const app = await _electron.launch(electronOptions(dir, {
-    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'review',
-    FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'review',
+    WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
   }))
   try {
     const page = await app.firstWindow()

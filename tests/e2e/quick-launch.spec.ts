@@ -78,7 +78,7 @@ exec "$WU_REAL_GIT" "$@"
     WU_CLAUDE_BIN: agent,
     WU_CODEX_BIN: agent,
     WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   })
   const app = await _electron.launch(options)
   try {

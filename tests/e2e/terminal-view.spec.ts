@@ -24,7 +24,7 @@ test('le raccourci ferme le volet dont un contrôle a le focus', async () => {
   const app = await _electron.launch(electronOptions(dir, {
     SHELL: '/bin/bash',
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()

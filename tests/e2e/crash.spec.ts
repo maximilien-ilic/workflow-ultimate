@@ -17,7 +17,7 @@ function isolatedProfile(profileDir: string) {
       SHELL: '/bin/bash',
       INPUTRC: '/dev/null',
       WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
+      WU_FAKE_AGENT_SCENARIO: 'question',
       ...env,
     })),
   }

@@ -13,11 +13,17 @@ const AGENT_ENV_NAMES = new Set([
   'SSH_AUTH_SOCK',
   'GH_TOKEN',
   'GITHUB_TOKEN',
+  'SHELL',
+  'USER',
+  'LOGNAME',
+  'TMPDIR',
+  'EDITOR',
+  'VISUAL',
 ])
 
-// `WU_` : variables de l'appli lues par les hooks (socket, id de session).
-// shortcut: `FAKE_AGENT_` sert aux e2e (scénario du faux agent), à retirer si les e2e passent par WU_.
-const AGENT_ENV_PREFIXES = ['XDG_', 'LC_', 'WU_', 'FAKE_AGENT_']
+// `WU_` : variables de l'appli (socket et id de session des hooks, scénario du faux agent des e2e).
+// COLORTERM est fixé par l'appli (AGENT_TERMINAL_ENV), pas hérité.
+const AGENT_ENV_PREFIXES = ['XDG_', 'LC_', 'WU_']
 
 // Clés du fournisseur : seul l'agent lancé reçoit les siennes.
 const PROVIDER_ENV_PREFIXES: Record<AgentKind, string[]> = {

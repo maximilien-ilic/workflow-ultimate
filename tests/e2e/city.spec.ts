@@ -35,7 +35,7 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
 
   const app = await _electron.launch(electronOptions(sandbox.path, {
     WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()

@@ -13,6 +13,12 @@ const BASE = {
   XDG_RUNTIME_DIR: '/run/user/1000',
   LANG: 'fr_FR.UTF-8',
   LC_ALL: 'C',
+  SHELL: '/bin/zsh',
+  USER: 'u',
+  LOGNAME: 'u',
+  TMPDIR: '/tmp/u',
+  EDITOR: 'nvim',
+  VISUAL: 'nvim',
 }
 
 describe('agentEnv', () => {
@@ -24,7 +30,7 @@ describe('agentEnv', () => {
     expect(env).toMatchObject({ PATH: '/usr/bin', HOME: '/home/u', SSH_AUTH_SOCK: '/run/ssh.sock', GH_TOKEN: 'gh-token' })
   })
 
-  it('garde la liste fermée : session graphique, locale, XDG, jetons git et gh', () => {
+  it('garde la liste fermée : session graphique, locale, XDG, shell, utilisateur, éditeur, jetons git et gh', () => {
     expect(agentEnv('codex', BASE)).toMatchObject(BASE)
   })
 

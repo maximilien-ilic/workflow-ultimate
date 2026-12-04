@@ -16,7 +16,7 @@ test('le Kanban affiche un envoi échoué pendant sa fermeture et efface l’err
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--allow-empty'])
   const app = await _electron.launch(electronOptions(profileDir, {
-    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
   }))
 
   try {

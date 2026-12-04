@@ -22,7 +22,7 @@ exec "$WU_TEST_AGENT" "$@"
 `, { mode: 0o700 })
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CODEX_BIN: agent, WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-    WU_RETRY_MARKER: join(profileDir, 'premier-essai'), FAKE_AGENT_SCENARIO: 'question',
+    WU_RETRY_MARKER: join(profileDir, 'premier-essai'), WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()
