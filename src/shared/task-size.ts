@@ -27,6 +27,8 @@ const LABEL_POINTS: Record<string, Signal> = {
   'size:M': { points: 1, reason: 'ticket size:M' },
   'size:L': { points: 2, reason: 'ticket size:L' },
 }
+// Labels qui influencent la taille : à garder en priorité quand une liste est tronquée.
+export const SIZE_LABELS = Object.keys(LABEL_POINTS)
 
 const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0
 
