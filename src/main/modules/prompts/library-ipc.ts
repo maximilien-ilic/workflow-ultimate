@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { checkedWorktree } from '../review/ipc'
 import { changedFiles } from '../review/changes'
-import { runGit } from '../projects/git-env'
+import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { handle } from '../shell/ipc'
 import { promptLibrary } from './library'
 
@@ -11,7 +11,9 @@ export function registerLibrary(db: DatabaseSync) {
     const cwd = await checkedWorktree(db, projectId, worktreePath)
     const { base, mergeBase, files } = await changedFiles(cwd)
     if (!files.length) throw new Error('Aucun fichier modifié.')
-    const patch = await runGit(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', mergeBase, '--'])
+    const patch = await runGit(cwd, [
+      ...NO_FSMONITOR, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', mergeBase, '--',
+    ])
     const paths = files.map(file => file.path).join('\n')
     const context = `@diff (base ${base})\n${paths}\n${patch}`.trimEnd()
     const maxDiffCharacters = 8_000

@@ -5,6 +5,7 @@ import { registerCommand } from '../palette/commands'
 import { TaskCardMetadata } from './TaskCardMetadata'
 import { TaskDispatchForm, type SendTask } from './TaskDispatchForm'
 import { RecipePanel, useRecipes } from './RecipePanel'
+import { TaskPlanner } from './TaskPlanner'
 import { TaskQueuePanel } from './TaskQueuePanel'
 import './task-board.css'
 
@@ -295,6 +296,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
             Importer les issues GitHub
           </button>
         )}
+        {projectId && <TaskPlanner projectId={projectId} onAdded={setTasks} />}
         {queue && <TaskQueuePanel queue={queue} update={updateQueue} />}
         <button type="button" onClick={onClose}>Fermer</button>
       </header>

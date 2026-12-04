@@ -78,6 +78,9 @@
 
 .task-edit-form :is(input, textarea) { width: 100%; }
 .task-dispatch-form { flex-basis: 100%; }
+.task-planner { flex-basis: 100%; }
+.task-planner ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.task-planner textarea { width: 100%; }
 .task-dispatch-form label { display: grid; gap: 4px; }
 
 .task-queue input { width: 6ch; }

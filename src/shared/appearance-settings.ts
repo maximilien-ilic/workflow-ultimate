@@ -11,6 +11,9 @@ export const backgroundLabels = {
   braises: 'Braises',
   pluie: 'Nuit pluvieuse',
   phosphore: 'Phosphore',
+  reflets: 'Reflets',
+  nuit: 'Nuit',
+  azur: 'Azur',
 } as const
 const selectableBackgrounds = Object.keys(backgroundLabels) as (keyof typeof backgroundLabels)[]
 // « Horizon néon » est réservé aux thèmes : il n’est pas proposé dans la liste des fonds.

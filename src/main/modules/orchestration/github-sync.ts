@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { TASK_BODY_MAX_LENGTH } from '../../../shared/ipc'
+import { SIZE_LABELS } from '../../../shared/task-size'
 import { bindGithubRepo, checkedProjectPath } from '../projects/registry'
 import { gh } from '../review/pull-request'
 import { createTasks, type IssueTask } from './tasks'
@@ -16,6 +17,10 @@ const PAGE_FILTER = '{count: length, issues: [.[] | select(.pull_request | not) 
 const GITHUB_HOST = 'github.com'
 const MAX_LABELS = 50
 const MAX_LABEL_LENGTH = 100
+// Au-delà du plafond, les labels de taille passent d'abord : une issue trop étiquetée ne fait pas rejeter la page.
+const capLabels = (labels: string[]) =>
+  [...labels.filter((label) => SIZE_LABELS.includes(label)), ...labels.filter((label) => !SIZE_LABELS.includes(label))]
+    .slice(0, MAX_LABELS)
 const githubRepo = z.object({ nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/), url: z.url() })
 const issuePage = z.object({
   count: z.number().int().min(0),
@@ -26,7 +31,7 @@ const issuePage = z.object({
       body: z.string(),
       state: z.enum(['open', 'closed']),
       url: z.url({ protocol: /^https$/ }),
-      labels: z.array(z.string().max(MAX_LABEL_LENGTH)).max(MAX_LABELS).default([]),
+      labels: z.array(z.string().max(MAX_LABEL_LENGTH)).default([]).transform(capLabels),
     }),
   ),
 })

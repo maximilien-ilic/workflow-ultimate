@@ -7,10 +7,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { agentSocketPath, startAgentSocket, type AgentSocket } from './socket'
+import { agentHookEventSchema, agentSocketPath, startAgentSocket, type AgentSocket } from './socket'
 
 const exec = promisify(execFile)
 const notify = resolve('resources/wu-notify')
+
+it('réserve la sortie du PTY au terminal et la refuse dans les événements de hook', () => {
+  expect(agentHookEventSchema.safeParse({ type: 'pty-exit', code: 0 }).success).toBe(false)
+})
 
 describe('agent events socket', () => {
   let directory: string

@@ -7,7 +7,7 @@ import { runGit } from './git-env'
 
 const git = (cwd: string, ...args: string[]) => runGit(cwd, args, 5000)
 
-export type RepoInfo = { root: string; gitDir: string }
+export type RepoInfo = { root: string; gitDir: string; checkoutRoot: string }
 
 // Identité d'un dépôt : son dossier git commun (le même depuis un sous-dossier ou un worktree lié).
 // Racine : le dossier de travail principal. shortcut: avec --separate-git-dir, git ne connaît pas le dossier
@@ -27,13 +27,13 @@ export async function repoInfo(path: string): Promise<RepoInfo> {
     throw new Error(`${path} n'est pas un dépôt git (ou c'est un dépôt nu, sans dossier de travail)`)
   }
   // Dans le worktree principal, --show-toplevel est toujours juste (même avec un --separate-git-dir nommé .git).
-  if (ownGitDir === gitDir) return { gitDir, root: toplevel }
+  if (ownGitDir === gitDir) return { gitDir, root: toplevel, checkoutRoot: toplevel }
   // Depuis un worktree lié : git donne le worktree principal en premier. Avec un stockage séparé, il ne le
   // connaît pas : il renvoie le stockage (ou son parent s'il s'appelle .git). shortcut: ce cas rare n'est pas
   // détectable ; l'identité par gitDir évite tout doublon, et un ajout depuis le checkout principal est juste.
   const list = await git(path, 'worktree', 'list', '--porcelain', '-z')
   const first = list.split('\0')[0]?.replace(/^worktree /, '')
-  return { gitDir, root: first && first !== gitDir ? first : toplevel }
+  return { gitDir, root: first && first !== gitDir ? first : toplevel, checkoutRoot: toplevel }
 }
 
 export const repoRoot = async (path: string) => (await repoInfo(path)).root
@@ -71,13 +71,16 @@ export const getProject = (db: DatabaseSync, id: string): Project => toProject(p
 
 // Le dossier enregistré peut avoir changé (dépôt supprimé, dossier recréé dans un autre dépôt) :
 // avant d'y lancer une commande, on vérifie qu'il mène toujours au même dossier git commun.
-export async function checkedProjectPath(db: DatabaseSync, id: string): Promise<string> {
+export async function checkedProjectRepo(db: DatabaseSync, id: string): Promise<{ path: string; gitDir: string }> {
   const row = projectRow(db, id)
   const { gitDir } = await repoInfo(row.path)
   if (gitDir !== row.git_dir)
     throw new Error(`${row.path} n'est plus le dépôt du projet ${row.name} : retirez-le puis ajoutez-le de nouveau.`)
-  return row.path
+  return { path: row.path, gitDir }
 }
+
+export const checkedProjectPath = async (db: DatabaseSync, id: string): Promise<string> =>
+  (await checkedProjectRepo(db, id)).path
 
 // Un autre clone peut remplacer le dépôt au même chemin : ses issues ne doivent pas réécrire les tâches.
 // La première source vue est enregistrée, toute autre est refusée.
