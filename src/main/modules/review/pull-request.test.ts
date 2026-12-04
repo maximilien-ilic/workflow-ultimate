@@ -74,7 +74,7 @@ it('conserve une directive de fermeture déjà présente à la limite du brouill
 it.each([['pending', 8], ['fail', 1]])('conserve les checks %s même si gh sort avec le code %i', async (bucket, code) => {
   fakeGh(`
     case "$2" in
-      list) echo '[{"number":9,"title":"Contexte","url":"https://github.com/example/projet/pull/9","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
+      list) echo '[{"number":9,"title":"Contexte","url":"https://github.com/example/projet/pull/9","state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
       checks) echo '[{"name":"CI","bucket":"${bucket}"}]'; exit ${code} ;;
     esac
   `)
@@ -113,7 +113,7 @@ it('cherche et publie dans le même dépôt avec le nom de branche distant', asy
 it('ignore une PR issue d’une branche homonyme sur un fork', async () => {
   fakeGh(`
     [ "$2" = list ] || exit 8
-    echo '[{"number":9,"title":"Autre dépôt","url":"https://github.com/example/projet/pull/9","state":"OPEN","headRepository":{"nameWithOwner":"autre/projet"}}]'
+    echo '[{"number":9,"title":"Autre dépôt","url":"https://github.com/example/projet/pull/9","state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"autre/projet"}}]'
   `)
   await expect(readPullRequest(repo)).resolves.toMatchObject({ kind: 'draft' })
 })
@@ -152,7 +152,7 @@ it.each(['CLOSED', 'MERGED'])('permet une nouvelle PR après une PR %s', async (
     case "$1 $2" in
       'pr list')
         if [ "$5" = '--state=open' ]; then echo '[]'; exit 0; fi
-        echo '[{"number":9,"title":"Ancienne PR","url":"https://github.com/example/projet/pull/9","state":"${state}","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
+        echo '[{"number":9,"title":"Ancienne PR","url":"https://github.com/example/projet/pull/9","state":"${state}","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
       'pr checks') echo '[]' ;;
       'api --hostname') echo '{"object":{"sha":"${publishedSha}"}}' ;;
       'pr create') echo 'https://github.com/example/projet/pull/10' ;;
@@ -176,7 +176,7 @@ it('lit une PR ouverte sur la branche mémorisée même depuis un autre worktree
   git('branch', 'feat/123-tableau')
   fakeGh(`
     [ "$1 $2 $3 $4 $5" = "pr list --repo=github.com/example/projet --head=feat/123-tableau --state=all" ] || exit 9
-    echo '[{"number":11,"title":"Tableau","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null,"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":null},{"status":"COMPLETED","conclusion":"FAILURE"},{"state":"SUCCESS"}]}]'
+    echo '[{"number":11,"title":"Tableau","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRefName":"feat/123-tableau","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null,"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":null},{"status":"COMPLETED","conclusion":"FAILURE"},{"state":"SUCCESS"}]}]'
   `)
   await expect(readBranchPullRequest(repo, 'feat/123-tableau', Date.now())).resolves.toEqual({
     number: 11, state: 'OPEN', ci: 'fail',
@@ -186,8 +186,8 @@ it('lit une PR ouverte sur la branche mémorisée même depuis un autre worktree
 it('écarte les forks et les anciennes fusions lors d’une réutilisation de branche', async () => {
   fakeGh(`
     echo '[
-      {"number":12,"title":"Fork","url":"https://github.com/example/projet/pull/12","state":"MERGED","headRepository":{"nameWithOwner":"autre/projet"},"mergedAt":"2026-11-26T12:00:00Z"},
-      {"number":11,"title":"Ancienne","url":"https://github.com/example/projet/pull/11","state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":"2026-11-25T12:00:00Z"}
+      {"number":12,"title":"Fork","url":"https://github.com/example/projet/pull/12","state":"MERGED","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"autre/projet"},"mergedAt":"2026-11-26T12:00:00Z"},
+      {"number":11,"title":"Ancienne","url":"https://github.com/example/projet/pull/11","state":"MERGED","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":"2026-11-25T12:00:00Z"}
     ]'
   `)
   const branch = 'feat/42-contexte'
@@ -204,7 +204,7 @@ it('cherche la PR d’une branche supprimée sans adopter l’upstream d’une b
   git('branch', '--set-upstream-to=origin/autre', 'archive/suite')
   fakeGh(`
     [ "$1 $2 $3 $4" = "pr list --repo=github.com/example/projet --head=archive" ] || exit 9
-    echo '[{"number":11,"title":"Archive","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}]'
+    echo '[{"number":11,"title":"Archive","url":"https://github.com/example/projet/pull/11","state":"OPEN","headRefName":"archive","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}]'
   `)
 
   await expect(readBranchPullRequest(repo, deletedBranch, Date.now())).resolves.toEqual({ number: 11, state: 'OPEN', ci: null })
@@ -218,16 +218,16 @@ it.each([
   writeFileSync(join(repo, 'gh'), `#!/bin/sh
 [ "$1 $2" = 'pr list' ] && [ "$3" = '--repo=github.com/example/projet' ] &&
   [ "$4" = '--head=feat/42-contexte' ] &&
-  [ "$8" = 'state,headRepository,headRefOid' ] || exit 2
-echo '[{"state":"${state}","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"}]'
+  [ "$8" = 'state,headRepository,headRefOid,headRefName' ] || exit 2
+echo '[{"state":"${state}","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"}]'
 `, { mode: 0o700 })
   await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe(expected)
 })
 
 it('écarte les PR d’un fork', async () => {
   fakeGh(`echo '[
-    {"state":"OPEN","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"},
-    {"state":"MERGED","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"}
+    {"state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"},
+    {"state":"MERGED","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"autre/projet"},"headRefOid":"${publishedSha}"}
   ]'`)
   await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe('none')
 })
@@ -235,15 +235,44 @@ it('écarte les PR d’un fork', async () => {
 it('écarte une fusion d’un autre commit quand le nom de la branche est réutilisé', async () => {
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'Autre travail')
   const mergeDate = new Date(Date.now() + 60_000).toISOString()
-  fakeGh(`echo '[{"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}","closedAt":"${mergeDate}"}]'`)
+  fakeGh(`echo '[{"state":"MERGED","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}","closedAt":"${mergeDate}"}]'`)
   const currentSha = git('rev-parse', 'HEAD').toString().trim()
   await expect(readWorktreePrState(repo, 'feat/42-contexte', currentSha)).resolves.toBe('none')
 })
 
 it('donne la priorité à la PR ouverte pour la branche même si le HEAD local est différent', async () => {
   fakeGh(`echo '[
-    {"state":"MERGED","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"},
-    {"state":"OPEN","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"autre-commit"}
+    {"state":"MERGED","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"${publishedSha}"},
+    {"state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"},"headRefOid":"autre-commit"}
   ]'`)
   await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe('open')
+})
+
+const openPr = (head: string) => `{"number":9,"title":"PR de ${head}","url":"https://github.com/example/projet/pull/9","state":"OPEN","headRefName":"${head}","headRepository":{"nameWithOwner":"example/projet"},"mergedAt":null}`
+
+it('ne reprend jamais la PR d’une autre branche renvoyée par la recherche de gh', async () => {
+  fakeGh(`
+    case "$2" in
+      list) echo '[${openPr('feat/42-contexte-bis')}, ${openPr('feat/42')}]' ;;
+      *) echo '[]' ;;
+    esac
+  `)
+  await expect(readPullRequest(repo)).resolves.toMatchObject({ kind: 'draft', branch: 'feat/42-contexte' })
+  await expect(readBranchPullRequest(repo, 'feat/42-contexte', 0)).resolves.toBeUndefined()
+  await expect(readWorktreePrState(repo, 'feat/42-contexte', publishedSha)).resolves.toBe('none')
+})
+
+it('demande aussi headRefName à gh et retient la PR de la branche exacte', async () => {
+  fakeGh(`
+    case "$*" in *headRefName*) ;; *) exit 11 ;; esac
+    echo '[${openPr('feat/42-contexte-bis')}, ${openPr('feat/42-contexte')}]'
+  `)
+  await expect(readBranchPullRequest(repo, 'feat/42-contexte', 0)).resolves.toMatchObject({ number: 9, state: 'OPEN' })
+})
+
+it('avec une branche attendue, refuse un HEAD ailleurs avant de chercher une PR', async () => {
+  fakeGh('echo "[]"')
+  git('switch', '-qc', 'autre-branche')
+  await expect(readPullRequest(repo, () => true, 'feat/42-contexte')).rejects.toThrow(/branche a changé/)
+  await expect(readPullRequest(repo, () => true, 'autre-branche')).resolves.toMatchObject({ kind: 'draft', branch: 'autre-branche' })
 })
