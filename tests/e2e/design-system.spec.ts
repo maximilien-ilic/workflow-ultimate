@@ -329,6 +329,49 @@ test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf 
   }
 })
 
+test('Verre respecte l’opacité des panneaux sous les reflets', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'Verre')
+    const slider = page.getByRole('slider', { name: 'Opacité des panneaux' })
+    await page.locator('.shell').evaluate((shell) => {
+      const probe = document.createElement('div')
+      probe.id = 'glass-probe'
+      probe.style.cssText = 'position:fixed; inset:0 auto auto 0; z-index:9999; pointer-events:none;'
+      const tile = document.createElement('div')
+      tile.className = 'shell-tile'
+      tile.style.cssText = 'width:100px; height:100px; border:0; border-radius:0; box-shadow:none;'
+      probe.append(tile)
+      shell.append(probe)
+    })
+    const probe = page.locator('#glass-probe')
+    const sample = async (background: string) => {
+      await probe.evaluate((element, color) => { element.style.backgroundColor = color }, background)
+      const png = (await probe.screenshot({ scale: 'css' })).toString('base64')
+      return app.evaluate(({ nativeImage }, data) => {
+        const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+        const bitmap = image.toBitmap()
+        return [5, 50, 95].map((x) => bitmap[(x * image.getSize().width + x) * 4 + 2]!)
+      }, png)
+    }
+    for (const [key, opacity] of [['Home', 74], ['End', 100]] as const) {
+      await slider.press(key)
+      await expect(slider).toHaveValue(String(opacity))
+      const black = await sample('black')
+      const white = await sample('white')
+      for (const [i, level] of white.entries()) {
+        const measured = 100 * (1 - (level - black[i]!) / 255)
+        expect(measured).toBeCloseTo(opacity, 0)
+      }
+      expect(black[0]).not.toBe(black[1])
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('Verre peint les ombres aux bords du conteneur défilant', async ({ profileDir }) => {
   const app = await _electron.launch(electronOptions(profileDir))
   try {
