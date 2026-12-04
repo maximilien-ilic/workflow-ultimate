@@ -17,8 +17,10 @@ import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
+import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
+import { registerRecipes } from './modules/orchestration/recipes-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
@@ -111,6 +113,8 @@ async function startWhenReady(): Promise<void> {
   registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents)
+  registerAgentQueue(db, agents)
+  const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   registerBubbleHandlers(db)
   const socket = socketPath
@@ -123,6 +127,7 @@ async function startWhenReady(): Promise<void> {
 
   app.on('will-quit', () => {
     tasks.close()
+    recipes.close()
     void socket?.close()
     ptyHost.stop()
     db.close()

@@ -61,6 +61,11 @@ export const plannedTaskSizes = ['small', 'medium', 'large'] as const
 export const plannedTaskSchema = z.object({ ...taskDraft, size: z.enum(plannedTaskSizes) })
 export type PlannedTask = z.infer<typeof plannedTaskSchema>
 
+export const MAX_MULTI_SEND_AGENTS = 20
+export const recipeSteps = ['worktree', 'agent', 'tests', 'pr'] as const
+const queuedPromptId = z.number().int().positive()
+const queuedPromptBody = z.string().trim().min(1, 'prompt vide').max(maxAgentPromptLength)
+
 const reviewCommentSide = z.enum(['before', 'after'])
 export const bubbleKinds = ['note', 'rappel', 'bravo', 'pensée'] as const
 export const maxBubbleLength = 60
@@ -199,6 +204,24 @@ export const ipcRequestSchemas = {
         .strict(),
     })
     .strict(),
+  // File « quand il a fini » : un prompt n'est écrit que quand l'agent a fini son tour.
+  'agentQueue:list': z.strictObject({}),
+  'agentQueue:add': z.strictObject({ sessionId: z.uuid(), body: queuedPromptBody }),
+  'agentQueue:update': z.strictObject({ id: queuedPromptId, body: queuedPromptBody }),
+  'agentQueue:remove': z.strictObject({ id: queuedPromptId }),
+  'agentQueue:move': z.strictObject({ id: queuedPromptId, direction: z.union([z.literal(-1), z.literal(1)]) }),
+  // `expectedCount` est le nombre d'agents confirmé par l'utilisateur : il doit égaler le nombre d'identifiants.
+  'agentQueue:sendMany': z.strictObject({
+    sessionIds: z.array(z.uuid()).min(1).max(MAX_MULTI_SEND_AGENTS),
+    expectedCount: z.number().int().positive(),
+    body: queuedPromptBody,
+  }),
+  // Prépare, sans l'envoyer, un prompt « corriger cette erreur » depuis la CI en échec du worktree.
+  'fixError:ci': z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath }),
+  'recipes:list': z.strictObject({ projectId: z.uuid() }),
+  'recipes:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
+  'recipes:stop': z.strictObject({ id: z.number().int().positive() }),
+  'recipes:resume': z.strictObject({ id: z.number().int().positive() }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -300,6 +323,22 @@ export type QuickAgentStarted = Omit<AgentSession, 'terminalId'> & { terminalId:
 // Poussé sur le canal `agent:event` à la fenêtre qui a lancé l'agent.
 export type AgentDesktopEvent = { type: 'show-terminal'; terminalId: string } | { type: 'play-sound' }
 export type ShellAgentAction = 'agents.next-waiting' | 'agents.overview'
+export type QueuedPrompt = { id: number; sessionId: string; body: string }
+export type PromptSendResult = { sessionId: string; status: 'sent' | 'queued' | 'refused'; message?: string }
+export type RecipeStep = (typeof recipeSteps)[number]
+export type RecipeStatus = 'running' | 'stopped' | 'failed' | 'done'
+export type RecipeRun = {
+  id: number
+  taskId: number
+  agent: AgentSession['agent']
+  step: RecipeStep
+  status: RecipeStatus
+  detail: string
+  branch: string | null
+  prUrl: string | null
+}
+// Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
+export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }
@@ -377,6 +416,17 @@ interface IpcResponses {
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
   'review:createPr': { url: string }
+  'agentQueue:list': QueuedPrompt[]
+  'agentQueue:add': QueuedPrompt[]
+  'agentQueue:update': QueuedPrompt[]
+  'agentQueue:remove': QueuedPrompt[]
+  'agentQueue:move': QueuedPrompt[]
+  'agentQueue:sendMany': PromptSendResult[]
+  'fixError:ci': { prompt: string }
+  'recipes:list': RecipeRun[]
+  'recipes:start': RecipeRun[]
+  'recipes:stop': RecipeRun[]
+  'recipes:resume': RecipeRun[]
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue
