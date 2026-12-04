@@ -7,6 +7,7 @@ import type { Settings } from '../../../shared/settings'
 import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
+import { NtfySettings } from './NtfySettings'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import type { useSettings } from './use-settings'
@@ -333,6 +334,7 @@ export function ShellLayout({
         {layout.right.visible && rightPanel && panel('right', rightPanel)}
       </main>
       <Diagnostics />
+      <NtfySettings />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}
     </div>
   )
