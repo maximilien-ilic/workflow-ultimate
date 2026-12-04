@@ -317,6 +317,45 @@ test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf 
     await chooseTheme(page, 'Lac Rouge, nuit')
     await expect(root).not.toHaveAttribute('data-skin')
     await expect(root).toHaveCSS('--radius', '14px')
+    // Néon et HUD gardent la police de base de l’appli (choix de l’utilisateur).
+    const space = page.getByRole('button', { name: 'Thèmes', exact: true })
+    const font = await space.evaluate((element) => getComputedStyle(element).font)
+    for (const name of ['Néon', 'HUD']) {
+      await chooseTheme(page, name)
+      await expect(space).toHaveCSS('font', font)
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('Verre peint les ombres aux bords du conteneur défilant', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'Verre')
+    await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass')
+
+    const checkShadow = async (x: number, y: number) => {
+      const clip = { x: Math.floor(x), y: Math.floor(y), width: 1, height: 1 }
+      const withShadow = await page.screenshot({ clip })
+      const withoutShadow = await page.screenshot({ clip, style: '.theme-editor .shell-tile { box-shadow: none !important; }' })
+      expect(withShadow.equals(withoutShadow), `ombre peinte en (${clip.x}, ${clip.y})`).toBe(false)
+    }
+    const catalog = page.getByRole('region', { name: 'Choisir un thème' })
+    const editor = page.getByRole('region', { name: 'Modifier le thème' })
+    const workspace = page.getByRole('region', { name: 'Thèmes', exact: true })
+    await workspace.evaluate((element) => { element.scrollTop = 0 })
+    const left = (await catalog.boundingBox())!
+    const right = (await editor.boundingBox())!
+    await checkShadow(left.x - 5, left.y + 32)
+    await checkShadow(right.x + right.width + 5, right.y + 32)
+
+    await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight })
+    const bottom = (await catalog.boundingBox())!
+    await checkShadow(bottom.x + bottom.width / 2, bottom.y + bottom.height + 5)
   } finally {
     await app.close()
   }
