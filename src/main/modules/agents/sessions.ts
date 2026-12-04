@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import { assertNotRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
@@ -169,6 +170,7 @@ export function registerAgentHandlers(
     owner: WebContents,
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
+    assertNotRestoring(cwd)
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))

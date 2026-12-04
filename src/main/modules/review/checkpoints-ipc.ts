@@ -20,14 +20,15 @@ export async function checkpointAfterTurn(db: DatabaseSync, sessionId: string): 
 }
 
 // Restaurer sous les pieds d'un agent qui écrit dans le même dossier corromprait son travail.
-function assertNoAgentWorking(db: DatabaseSync, worktreePath: string): void {
-  const busy = db
-    .prepare("SELECT 1 FROM agent_sessions WHERE cwd = ? AND state IN ('starting', 'working')")
-    .get(worktreePath)
-  if (busy) throw new Error('Un agent travaille dans ce worktree : attendez la fin de son tour.')
+// Une ligne restée « en cours » dont le terminal est fermé ne bloque pas.
+function assertNoAgentWorking(db: DatabaseSync, worktreePath: string, isOpen: (sessionId: string) => boolean): void {
+  const rows = db
+    .prepare("SELECT id FROM agent_sessions WHERE cwd = ? AND state IN ('starting', 'working', 'waiting')")
+    .all(worktreePath) as { id: string }[]
+  if (rows.some(({ id }) => isOpen(id))) throw new Error('Un agent est en cours de tour dans ce worktree : attendez la fin de son tour.')
 }
 
-export function registerCheckpointHandlers(db: DatabaseSync): void {
+export function registerCheckpointHandlers(db: DatabaseSync, isOpen: (sessionId: string) => boolean): void {
   handle('checkpoints:list', async ({ projectId, worktreePath, sessionId }) => {
     const worktree = await checkedWorktree(db, projectId, worktreePath)
     const [points, unsaved] = await Promise.all([
@@ -40,8 +41,9 @@ export function registerCheckpointHandlers(db: DatabaseSync): void {
   )
   handle('checkpoints:restore', async ({ projectId, worktreePath, sessionId, id, discardUnsaved }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
-    assertNoAgentWorking(db, worktree)
-    await restoreCheckpoint(worktree, sessionId, id, { discardUnsaved })
+    await restoreCheckpoint(worktree, sessionId, id, {
+      discardUnsaved, assertIdle: () => assertNoAgentWorking(db, worktree, isOpen),
+    })
     return null
   })
 }

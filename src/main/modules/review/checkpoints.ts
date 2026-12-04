@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gitEnv, NO_FSMONITOR, runGit } from '../projects/git-env'
+import { whileRestoring } from '../projects/worktree-busy'
 import { insideWorktree, parseNameStatus, type ChangedFile } from './changes'
 
 const exec = promisify(execFile)
@@ -65,10 +66,13 @@ async function withTemporaryIndex<T>(task: (index: string) => Promise<T>): Promi
   }
 }
 
-const gitRoot = (worktree: string) => runGit(worktree, ['rev-parse', '--show-toplevel'])
+// Toute lecture ou écriture git du module désactive fsmonitor, comme les autres lectures automatiques.
+const git = (cwd: string, args: string[], timeout?: number) => runGit(cwd, [...NO_FSMONITOR, ...args], timeout)
+
+const gitRoot = (worktree: string) => git(worktree, ['rev-parse', '--show-toplevel'])
 
 async function headCommit(root: string): Promise<string | null> {
-  return runGit(root, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => null)
+  return git(root, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => null)
 }
 
 // Arbre de l'état du dossier de travail (suivis et non suivis non ignorés), calculé dans un index
@@ -83,8 +87,8 @@ async function snapshotTree(root: string): Promise<string> {
 }
 
 async function listPoints(root: string, sessionId: string): Promise<Checkpoint[]> {
-  const raw = await runGit(root, [
-    ...NO_FSMONITOR, 'for-each-ref', '--sort=-refname',
+  const raw = await git(root, [
+    'for-each-ref', '--sort=-refname',
     '--format=%(refname:lstrip=4)%00%(objectname)%00%(committerdate:unix)', `${refPrefix(sessionId)}/`,
   ])
   return raw.split('\n').filter(Boolean).map((line) => {
@@ -93,7 +97,7 @@ async function listPoints(root: string, sessionId: string): Promise<Checkpoint[]
   })
 }
 
-const treeOf = (root: string, sha: string) => runGit(root, ['rev-parse', `${sha}^{tree}`])
+const treeOf = (root: string, sha: string) => git(root, ['rev-parse', `${sha}^{tree}`])
 
 export async function listCheckpoints(worktree: string, sessionId: string): Promise<Checkpoint[]> {
   return listPoints(await gitRoot(worktree), sessionId)
@@ -115,7 +119,7 @@ export async function hasUnsavedChanges(worktree: string, sessionId: string): Pr
 async function pruneOldPoints(root: string, sessionId: string): Promise<void> {
   const points = await listPoints(root, sessionId)
   for (const { id } of points.slice(MAX_CHECKPOINTS))
-    await runGit(root, ['update-ref', '-d', `${refPrefix(sessionId)}/${id}`])
+    await git(root, ['update-ref', '-d', `${refPrefix(sessionId)}/${id}`])
 }
 
 // Enregistre l'état du worktree ; renvoie null s'il est identique au dernier point.
@@ -129,7 +133,7 @@ export function createCheckpoint(worktree: string, sessionId: string): Promise<C
     const message = `wu checkpoint\n\nsession ${sessionId}\nhead ${head ?? 'none'}`
     const sha = await gitWithIndex(root, undefined, ['commit-tree', tree, '-m', message])
     const id = String(Number(latest?.id ?? 0) + 1).padStart(ID_WIDTH, '0')
-    await runGit(root, ['update-ref', `${prefix}/${id}`, sha, ''])
+    await git(root, ['update-ref', `${prefix}/${id}`, sha, ''])
     await pruneOldPoints(root, sessionId)
     return { id, sha, createdAt: Date.now() }
   }))
@@ -143,7 +147,7 @@ export async function checkpointDiff(
   const point = await pointNamed(root, sessionId, id)
   const current = await snapshotTree(root)
   const diff = (...flags: string[]) =>
-    runGit(root, [...NO_FSMONITOR, 'diff', '--no-ext-diff', '--no-textconv', '-M', ...flags, current, point.sha, '--'])
+    git(root, ['diff', '--no-ext-diff', '--no-textconv', '-M', ...flags, current, point.sha, '--'])
   const [names, patch] = await Promise.all([diff('--name-status', '-z'), diff('--no-color')])
   return { files: parseNameStatus(names), patch: patch.slice(0, MAX_PATCH_CHARS) }
 }
@@ -158,26 +162,54 @@ async function removeAdded(root: string, path: string): Promise<void> {
   await rm(full, { force: true })
 }
 
+// Chemins ignorés (absents de l'instantané) que l'écriture du point écraserait : un fichier du point sur un
+// dossier ignoré, un dossier du point sur un fichier ignoré, ou le même chemin.
+async function ignoredConflicts(root: string, currentTree: string, pointSha: string): Promise<string[]> {
+  const ignored = await withTemporaryIndex(async (index) => {
+    await gitWithIndex(root, index, ['read-tree', currentTree])
+    const raw = await gitWithIndex(root, index, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'])
+    return raw.split('\0').filter(Boolean).map((path) => path.replace(/\/$/, ''))
+  })
+  if (ignored.length === 0) return []
+  const files = new Set((await git(root, ['ls-tree', '-r', '--name-only', '-z', pointSha])).split('\0').filter(Boolean))
+  const folders = new Set([...files].flatMap((path) => parents(path)))
+  return ignored.filter((path) => files.has(path) || folders.has(path) || parents(path).some((p) => files.has(p)))
+}
+
+const parents = (path: string): string[] => {
+  const parts = path.split('/').slice(0, -1)
+  return parts.map((_, i) => parts.slice(0, i + 1).join('/'))
+}
+
+export type RestoreOptions = {
+  discardUnsaved: boolean
+  // Appelé une fois le verrou pris et les lancements d'agents bloqués ; il lève si un tour est en cours.
+  assertIdle?: () => void
+}
+
 // Remet le dossier de travail dans l'état du point. Les fichiers sont écrits depuis un index temporaire
-// (`checkout-index`) : l'index réel, la branche et le stash ne bougent pas.
+// (`checkout-index`) : l'index réel, la branche et le stash ne bougent pas. Rien n'est écrit si des fichiers
+// ignorés seraient écrasés.
 // shortcut: les dossiers devenus vides restent en place, à nettoyer si cela gêne.
 export async function restoreCheckpoint(
-  worktree: string, sessionId: string, id: string, { discardUnsaved }: { discardUnsaved: boolean },
+  worktree: string, sessionId: string, id: string, { discardUnsaved, assertIdle }: RestoreOptions,
 ): Promise<void> {
   const root = await gitRoot(worktree)
-  await serialized(root, async () => {
+  await serialized(root, () => whileRestoring(worktree, async () => {
+    assertIdle?.()
     const point = await pointNamed(root, sessionId, id)
     const [latest] = await listPoints(root, sessionId)
     const current = await snapshotTree(root)
     if (!discardUnsaved && latest && (await treeOf(root, latest.sha)) !== current)
       throw new Error('Des changements non sauvés seraient perdus : confirmez pour les écraser.')
-    const added = await runGit(root, [
-      ...NO_FSMONITOR, 'diff', '--name-only', '-z', '--diff-filter=A', point.sha, current, '--',
-    ])
+    const conflicts = await ignoredConflicts(root, current, point.sha)
+    if (conflicts.length > 0)
+      throw new Error(`Restauration refusée : des fichiers ignorés seraient écrasés (${conflicts.slice(0, 5).join(', ')}).`)
+    const added = await git(root, ['diff', '--name-only', '--no-renames', '-z', '--diff-filter=A', point.sha, current, '--'])
     await withTemporaryIndex(async (index) => {
       await gitWithIndex(root, index, ['read-tree', point.sha])
       await gitWithIndex(root, index, ['checkout-index', '-a', '-f'])
     })
     for (const path of added.split('\0').filter(Boolean)) await removeAdded(root, path)
-  })
+  }))
 }

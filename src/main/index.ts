@@ -119,7 +119,7 @@ async function startWhenReady(): Promise<void> {
   registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
-  registerCheckpointHandlers(db)
+  registerCheckpointHandlers(db, agents.isOpen)
   registerBubbleHandlers(db)
   const socket = socketPath
     ? await startAgentSocket({

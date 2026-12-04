@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isRestoring } from '../projects/worktree-busy'
 import {
-  checkpointDiff, createCheckpoint, listCheckpoints, MAX_CHECKPOINTS, restoreCheckpoint,
+  checkpointDiff, createCheckpoint, hasUnsavedChanges, listCheckpoints, MAX_CHECKPOINTS, restoreCheckpoint,
 } from './checkpoints'
 
 let dir: string
@@ -119,6 +120,26 @@ describe('createCheckpoint', () => {
   })
 })
 
+it('lance chaque commande git du module avec core.fsmonitor=false', async () => {
+  const log = join(dir, 'git-calls.log')
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$(printf '%s' "$*" | tr '\\n' ' ')" >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+  vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`)
+  write('a.txt', 'a\n')
+  const point = await createCheckpoint(repo, session)
+  write('a.txt', 'b\n')
+  await createCheckpoint(repo, session)
+  await listCheckpoints(repo, session)
+  await hasUnsavedChanges(repo, session)
+  await checkpointDiff(repo, session, point!.id)
+  await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })
+  const calls = readFileSync(log, 'utf8').trim().split('\n')
+  expect(calls.length).toBeGreaterThan(10)
+  expect(calls.filter((call) => !call.includes('core.fsmonitor=false'))).toEqual([])
+})
+
 describe('listCheckpoints', () => {
   it('liste du plus récent au plus ancien', async () => {
     write('a.txt', '1\n')
@@ -187,6 +208,74 @@ describe('restoreCheckpoint', () => {
     expect(read('suivi.txt')).toBe('non sauvé\n')
     await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })
     expect(read('suivi.txt')).toBe('v2\n')
+  })
+
+  it('retire l’ancien nom d’un fichier renommé depuis le point, sans détection de renommage', async () => {
+    write('avant.txt', 'contenu assez long pour être reconnu comme renommé\n'.repeat(5))
+    const point = await createCheckpoint(repo, session)
+    rmSync(join(repo, 'avant.txt'))
+    write('apres.txt', 'contenu assez long pour être reconnu comme renommé\n'.repeat(5))
+    await createCheckpoint(repo, session)
+    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    expect(existsSync(join(repo, 'avant.txt'))).toBe(true)
+    expect(existsSync(join(repo, 'apres.txt'))).toBe(false)
+  })
+
+  it('refuse d’écraser des fichiers ignorés qui gêneraient la restauration, sans rien écrire', async () => {
+    write('.gitignore', '*.log\n')
+    write('rapport', 'un fichier\n')
+    write('autre.txt', 'v1\n')
+    const point = await createCheckpoint(repo, session)
+    rmSync(join(repo, 'rapport'))
+    mkdirSync(join(repo, 'rapport'))
+    write('rapport/notes.log', 'notes ignorées\n')
+    write('autre.txt', 'v2\n')
+    await createCheckpoint(repo, session) // l’instantané n'a aucune trace du dossier ignoré
+    await expect(restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })).rejects.toThrow('ignorés')
+    expect(read('rapport/notes.log')).toBe('notes ignorées\n')
+    expect(read('autre.txt')).toBe('v2\n')
+  })
+
+  it('garde les fichiers ignorés sans conflit, comme node_modules', async () => {
+    write('.gitignore', 'cache/\n')
+    const point = await createCheckpoint(repo, session)
+    mkdirSync(join(repo, 'cache'))
+    write('cache/x', 'x\n')
+    write('suivi.txt', 'v9\n')
+    await createCheckpoint(repo, session)
+    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    expect(read('cache/x')).toBe('x\n')
+    expect(read('suivi.txt')).toBe('v1\n')
+  })
+
+  it('contrôle l’activité de l’agent une fois le verrou obtenu et bloque les lancements pendant la restauration', async () => {
+    write('a.txt', 'a\n')
+    const point = await createCheckpoint(repo, session)
+    write('a.txt', 'b\n')
+    await createCheckpoint(repo, session)
+    const slow = createCheckpoint(repo, randomUUID()) // tient le verrou du dépôt
+    const seen: boolean[] = []
+    const assertIdle = () => { seen.push(isRestoring(repo)) }
+    const restoring = restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false, assertIdle })
+    await Promise.resolve()
+    expect(seen).toEqual([]) // pas avant l'obtention du verrou
+    await slow
+    await restoring
+    expect(seen).toEqual([true]) // les lancements sont déjà refusés quand on contrôle
+    expect(isRestoring(repo)).toBe(false)
+  })
+
+  it('n’écrit rien quand le contrôle d’activité refuse la restauration', async () => {
+    write('a.txt', 'a\n')
+    const point = await createCheckpoint(repo, session)
+    write('a.txt', 'b\n')
+    await createCheckpoint(repo, session)
+    const assertIdle = () => { throw new Error('agent au travail') }
+    await expect(
+      restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false, assertIdle }),
+    ).rejects.toThrow('agent au travail')
+    expect(read('a.txt')).toBe('b\n')
+    expect(isRestoring(repo)).toBe(false)
   })
 
   it('n’écrit pas à travers un lien symbolique qui a remplacé un dossier', async () => {

@@ -457,3 +457,13 @@ describe('modèle et effort choisis au lancement', () => {
     },
   )
 })
+
+it('refuse de lancer ou de reprendre un agent pendant la restauration de son worktree', async () => {
+  const { whileRestoring } = await import('../projects/worktree-busy')
+  await whileRestoring(dir, async () => {
+    await expect(
+      call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size }),
+    ).rejects.toThrow('restauré')
+  })
+  expect(spawn).not.toHaveBeenCalled()
+})

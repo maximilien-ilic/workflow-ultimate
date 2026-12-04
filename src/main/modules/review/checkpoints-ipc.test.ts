@@ -21,6 +21,7 @@ let repo: string
 let db: DatabaseSync
 let projectId: string
 const sessionId = randomUUID()
+const isOpen = vi.fn((id: string) => id === sessionId)
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString()
 
 function invoke(channel: IpcChannel, request: unknown): Promise<unknown> {
@@ -50,7 +51,7 @@ beforeEach(async () => {
   db.prepare(
     `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, 'done', 1, 1)`,
   ).run(sessionId, repo)
-  registerCheckpointHandlers(db)
+  registerCheckpointHandlers(db, isOpen)
 })
 afterEach(() => {
   db.close()
@@ -96,16 +97,29 @@ it('liste les points avec l’alerte de changements non sauvés, puis restaure a
   expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
 })
 
-it('refuse de restaurer pendant que l’agent travaille dans ce worktree', async () => {
+it.each(['starting', 'working', 'waiting'])('refuse de restaurer pendant que l’agent est en cours de tour (%s)', async (state) => {
   writeFileSync(join(repo, 'a.txt'), 'v2\n')
   await checkpointAfterTurn(db, sessionId)
   const id = (await listCheckpoints(repo, sessionId))[0]!.id
-  setState('working')
+  setState(state)
   await expect(
     invoke('checkpoints:restore', {
       projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,
     }),
-  ).rejects.toThrow('agent travaille')
+  ).rejects.toThrow('en cours de tour')
+})
+
+it('ignore une ligne de session restée en cours de tour alors que son terminal est fermé', async () => {
+  writeFileSync(join(repo, 'a.txt'), 'v2\n')
+  await checkpointAfterTurn(db, sessionId)
+  const id = (await listCheckpoints(repo, sessionId))[0]!.id
+  setState('working')
+  isOpen.mockReturnValueOnce(false)
+  writeFileSync(join(repo, 'a.txt'), 'v3\n')
+  await invoke('checkpoints:restore', {
+    projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,
+  })
+  expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
 })
 
 it('refuse un worktree qui n’appartient pas au projet', async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgentSession, Checkpoint, IpcResponse } from '../../../shared/ipc'
 import { agentLabel } from '../../../shared/agent-label'
+import { pointsOfSession, type LoadedCheckpoints } from './checkpoint-view'
 
 type Props = { projectId: string; worktreePath: string; onRestored: () => Promise<void> }
 type Diff = IpcResponse<'checkpoints:diff'>
@@ -11,18 +12,16 @@ const formatDate = (ms: number) => new Date(ms).toLocaleString('fr-FR')
 export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [sessionId, setSessionId] = useState('')
-  const [points, setPoints] = useState<Checkpoint[]>([])
-  const [unsaved, setUnsaved] = useState(false)
-  const [diff, setDiff] = useState<{ id: string; value: Diff } | null>(null)
-  const [confirming, setConfirming] = useState<Checkpoint | null>(null)
+  const [loaded, setLoaded] = useState<LoadedCheckpoints | null>(null)
+  const [diff, setDiff] = useState<{ sessionId: string; id: string; value: Diff } | null>(null)
+  const [confirming, setConfirming] = useState<{ sessionId: string; point: Checkpoint } | null>(null)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
 
   const load = useCallback(async (id: string) => {
     try {
       const listed = await window.wu.invoke('checkpoints:list', { projectId, worktreePath, sessionId: id })
-      setPoints(listed.points)
-      setUnsaved(listed.unsaved)
+      setLoaded({ sessionId: id, ...listed })
     } catch (cause) {
       setError(String(cause))
     }
@@ -44,31 +43,34 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
     let cancelled = false
     void window.wu.invoke('checkpoints:list', { projectId, worktreePath, sessionId }).then((listed) => {
       if (cancelled) return
-      setPoints(listed.points)
-      setUnsaved(listed.unsaved)
+      setLoaded({ sessionId, ...listed })
     }).catch((cause: unknown) => setError(String(cause)))
     return () => { cancelled = true }
   }, [projectId, worktreePath, sessionId])
 
-  const target = { projectId, worktreePath, sessionId }
+  const view = pointsOfSession(loaded, sessionId)
+  const points = view?.points ?? []
+  const shownDiff = diff?.sessionId === sessionId ? diff : null
+  const shownConfirmation = confirming?.sessionId === sessionId ? confirming : null
   const showDiff = async (id: string) => {
     setError('')
     try {
-      setDiff({ id, value: await window.wu.invoke('checkpoints:diff', { ...target, id }) })
+      const value = await window.wu.invoke('checkpoints:diff', { projectId, worktreePath, sessionId, id })
+      setDiff({ sessionId, id, value })
     } catch (cause) {
       setError(String(cause))
     }
   }
-  const restore = async (point: Checkpoint) => {
+  const restore = async ({ sessionId: id, point }: { sessionId: string; point: Checkpoint }) => {
     setError('')
     try {
       await window.wu.invoke('checkpoints:restore', {
-        ...target, id: point.id, confirmed: true, discardUnsaved: unsaved,
+        projectId, worktreePath, sessionId: id, id: point.id, confirmed: true, discardUnsaved: view?.unsaved ?? false,
       })
       setStatus(`Worktree restauré au point du ${formatDate(point.createdAt)}.`)
       setConfirming(null)
       setDiff(null)
-      await Promise.all([load(sessionId), onRestored()])
+      await Promise.all([load(id), onRestored()])
     } catch (cause) {
       setError(String(cause))
     }
@@ -94,31 +96,35 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
           </select>
         </label>
       )}
-      {points.length === 0 && <p>Aucun point : un point est enregistré à la fin de chaque tour de l’agent.</p>}
+      {!view && <p>Chargement des points…</p>}
+      {view && points.length === 0 && <p>Aucun point : un point est enregistré à la fin de chaque tour de l’agent.</p>}
       <ul aria-label="Points enregistrés">
         {points.map((point) => (
           <li key={point.id}>
             <span>{formatDate(point.createdAt)}</span>{' '}
             <button type="button" onClick={() => void showDiff(point.id)}>Voir le diff</button>{' '}
-            <button type="button" onClick={() => setConfirming(point)}>Restaurer…</button>
+            <button type="button" onClick={() => setConfirming({ sessionId, point })}>Restaurer…</button>
           </li>
         ))}
       </ul>
-      {diff && (
+      {shownDiff && (
         <div>
-          <p>Ce que la restauration de ce point changerait ({diff.value.files.length} fichier(s)) :</p>
-          <pre aria-label="Diff du point de reprise" tabIndex={0}>{diff.value.patch || 'Aucune différence.'}</pre>
+          <p>Ce que la restauration de ce point changerait ({shownDiff.value.files.length} fichier(s)) :</p>
+          <pre aria-label="Diff du point de reprise" tabIndex={0}>{shownDiff.value.patch || 'Aucune différence.'}</pre>
         </div>
       )}
-      {confirming && (
+      {shownConfirmation && (
         <div role="alertdialog" aria-label="Confirmer la restauration">
-          <p>Restaurer le worktree au point du {formatDate(confirming.createdAt)} ? Les fichiers seront remplacés.</p>
-          {unsaved && (
+          <p>
+            Restaurer le worktree au point du {formatDate(shownConfirmation.point.createdAt)} ?
+            Les fichiers seront remplacés.
+          </p>
+          {view?.unsaved && (
             <p role="alert">
               Des changements non sauvés par un point de reprise seront perdus.
             </p>
           )}
-          <button type="button" className="primary-action" onClick={() => void restore(confirming)}>
+          <button type="button" className="primary-action" onClick={() => void restore(shownConfirmation)}>
             Confirmer la restauration
           </button>{' '}
           <button type="button" onClick={() => setConfirming(null)}>Annuler</button>
