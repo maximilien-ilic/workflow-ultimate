@@ -91,6 +91,7 @@ test('créer, éditer et déplacer une tâche sans la souris', async () => {
 
     await page.keyboard.press('Tab') // Ajouter
     await page.keyboard.press('Tab') // Importer les issues GitHub
+    await page.keyboard.press('Tab') // Découper un objectif
     await page.keyboard.press('Tab')
     await expect(board.locator('summary').filter({ hasText: 'File d’attente' })).toBeFocused()
     await page.keyboard.press('Tab') // Fermer, sur la même barre

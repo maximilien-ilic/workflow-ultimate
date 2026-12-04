@@ -15,6 +15,7 @@ import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
+import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
@@ -85,6 +86,10 @@ async function startWhenReady(): Promise<void> {
     console.error(`Chemin du socket des agents indisponible : ${String(error)}`)
     return null
   })
+  const agentBins = {
+    'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
+    codex: process.env['WU_CODEX_BIN'] || 'codex',
+  }
   const agents = registerAgentHandlers(db, terminals, {
     notify: {
       node: process.execPath,
@@ -97,11 +102,9 @@ async function startWhenReady(): Promise<void> {
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
-    bins: {
-      'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
-      codex: process.env['WU_CODEX_BIN'] || 'codex',
-    },
+    bins: agentBins,
   })
+  registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)

@@ -1,8 +1,11 @@
 import type { DatabaseSync, StatementResultingChanges } from 'node:sqlite'
-import type { Task, TaskStatus } from '../../../shared/ipc'
+import type { PlannedTask, Task, TaskStatus } from '../../../shared/ipc'
 
 type TaskDraft = Pick<Task, 'title' | 'body'>
 export type IssueTask = Omit<Task, 'id' | 'issueNumber' | 'issueUrl'> & { issueNumber: number; issueUrl: string }
+
+// La taille estimée par le planificateur voyage dans les labels, que l'évaluation locale de la taille lit déjà.
+const plannedSizeLabel: Record<PlannedTask['size'], string> = { small: 'size:S', medium: 'size:M', large: 'size:L' }
 
 export const taskColumns =
   'id, title, body, status, issue_number AS issueNumber, issue_url AS issueUrl, github_labels AS labels'
@@ -22,6 +25,9 @@ export function createTasks(db: DatabaseSync) {
   const select = db.prepare(`SELECT ${taskColumns} FROM tasks WHERE project_id = ? ORDER BY id`)
   const insert = db.prepare(
     `INSERT INTO tasks (project_id, title, body, status) VALUES (?, ?, ?, 'todo') RETURNING ${taskColumns}`,
+  )
+  const insertPlanned = db.prepare(
+    "INSERT INTO tasks (project_id, title, body, status, github_labels) VALUES (?, ?, ?, 'todo', ?)",
   )
   const edit = db.prepare('UPDATE tasks SET title = ?, body = ? WHERE id = ? AND project_id = ?')
   const setStatus = db.prepare('UPDATE tasks SET status = ? WHERE id = ? AND project_id = ?')
@@ -49,6 +55,18 @@ export function createTasks(db: DatabaseSync) {
     list: (projectId: string) => (select.all(projectId) as Record<string, unknown>[]).map(parseTaskRow) as Task[],
     create: (projectId: string, { title, body }: TaskDraft) =>
       parseTaskRow(insert.get(projectId, title, body) as Record<string, unknown>) as Task,
+    // Tout ou rien : un plan à moitié ajouté serait plus difficile à rattraper qu'à refaire.
+    createPlanned(projectId: string, planned: readonly PlannedTask[]) {
+      db.exec('BEGIN')
+      try {
+        for (const { title, body, size } of planned)
+          insertPlanned.run(projectId, title, body, JSON.stringify([plannedSizeLabel[size]]))
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     update(projectId: string, id: number, { title, body }: TaskDraft) {
       expectOneTask(edit.run(title, body, id, projectId), id)
     },
