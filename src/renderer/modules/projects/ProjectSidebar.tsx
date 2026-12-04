@@ -67,12 +67,13 @@ export function ProjectSidebar({ workspace, picker }: {
   const label = selected && selectionLabel(selected)
   const pickerMessages = picker.source === 'sidebar' ? picker.messages : []
 
-  // Le bouton est désactivé pendant l’opération : le focus attend la fin de l’état occupé.
+  // Le bouton est désactivé pendant une opération ou un scan : le focus attend qu’il soit actif.
+  const addDisabled = busy || picker.pending
   useEffect(() => {
-    if (busy || !focusAddAfterRemoval.current) return
+    if (addDisabled || !focusAddAfterRemoval.current) return
     focusAddAfterRemoval.current = false
     addButton.current?.focus()
-  }, [busy])
+  }, [addDisabled])
 
   async function run(action: () => Promise<unknown>) {
     setMessages([])
@@ -232,7 +233,7 @@ export function ProjectSidebar({ workspace, picker }: {
     <section aria-label="Projets" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
       <header className="project-toolbar">
         <h2>Projets</h2>
-        <button ref={addButton} type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Ajouter un dépôt…"
+        <button ref={addButton} type="button" className="project-icon" disabled={addDisabled} aria-label="Ajouter un dépôt…"
           title="Ajouter un dépôt…" onClick={() => void picker.pick('repo', 'sidebar')}>
           <FolderPlus size={16} aria-hidden="true" />
         </button>
