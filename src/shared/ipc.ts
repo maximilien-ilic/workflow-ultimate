@@ -39,6 +39,16 @@ const terminalScreenSchema = z.object({
 }).strict()
 export const terminalHistorySchema = terminalScreenSchema.extend({ cwd: absolutePath })
 
+export type SessionHit = {
+  source: 'claude-code' | 'codex' | 'terminal'
+  id: string
+  sessionId?: string // session de l'appli correspondante, absente pour un journal d'une autre origine
+  project: string
+  date: string
+  excerpt: string
+}
+export type SessionSearchResult = { hits: SessionHit[]; unavailable: boolean }
+
 export type TerminalLayout = z.infer<typeof terminalLayoutSchema>
 export type TerminalHistory = z.infer<typeof terminalHistorySchema>
 
@@ -131,6 +141,7 @@ export const ipcRequestSchemas = {
   'terminal:loadHistory': z.object({ id: z.uuid() }).strict(),
   'terminal:saveHistory': terminalScreenSchema.extend({ id: z.uuid() }),
   'terminal:historyFlushed': z.object({}).strict(),
+  'palette:searchSessions': z.object({ query: z.string().trim().min(2).max(200) }).strict(),
   // Lien cliqué dans un terminal : ouvert dans le navigateur du système, http(s) seulement.
   'shell:kdePalette': z.object({}).strict(),
   'shell:openUrl': z.object({ url: z.url({ protocol: /^https?$/ }).max(4096) }).strict(),
@@ -395,6 +406,7 @@ interface IpcResponses {
   'terminal:loadHistory': TerminalHistory | null
   'terminal:saveHistory': null
   'terminal:historyFlushed': null
+  'palette:searchSessions': SessionSearchResult
   'shell:kdePalette': KdePalette
   'shell:openUrl': null
   'agents:start': AgentSession
