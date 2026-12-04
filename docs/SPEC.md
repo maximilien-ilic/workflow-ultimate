@@ -65,6 +65,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Plusieurs terminaux par worktree, en onglets et en splits horizontaux/verticaux.
 - « Nouveau terminal » dans la palette et Ctrl+Maj+T ouvrent un onglet dans le dossier de l’onglet actif ou, sans onglet, dans le worktree sélectionné.
 - Rendu GPU (addon WebGL de xterm.js), liens cliquables, recherche dans le scrollback, avec un repli si le GPU est indisponible. La prise en charge des images Sixel et iTerm est reportée après la v1.
+- Quand un terminal affiche une URL locale (`http(s)://localhost`, `127.0.0.1` ou `[::1]`, avec un port), l'appli garde la dernière par worktree et propose un bouton « Ouvrir <hôte:port> dans le navigateur » sous les onglets. Après vérification du frame demandeur, `shell:openUrl` ouvre directement les URL sans identifiants vers une origine autorisée ou vers l'un de ces trois hôtes locaux écrits littéralement dans l'autorité. Une confirmation est requise dans les autres cas.
 - L'appli sauvegarde jusqu'à 10 000 lignes par terminal toutes les cinq secondes quand le contenu change et à la fermeture de la fenêtre. Elle restaure les onglets et splits, affiche « session restaurée » et ouvre un nouveau shell dans le dernier dossier sauvegardé. Les fichiers d'historique (permissions 0600) sont supprimés quand on ferme leur volet.
 
 ### agents

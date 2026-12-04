@@ -8,6 +8,7 @@ import { selectionLabel, worktreeLabel, type ProjectGroup, type WorktreeSelectio
 import { Tabs } from '../shell/design-primitives'
 import { paneIds } from './pane-tree'
 import type { PaneTree } from './pane-tree'
+import { localLinks } from './local-links'
 import { terminalStore, type Tab } from './terminal-store'
 import './terminals.css'
 
@@ -107,6 +108,8 @@ export function TerminalArea({ selection, groups, visible, opacity, emptyState }
 }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
+  const activeCwd = tabs.find((tab) => tab.id === activeTab)?.cwd
+  const localUrl = useSyncExternalStore(localLinks.subscribe, () => localLinks.get(activeCwd))
   const tabList = useRef<HTMLDivElement>(null)
   const tabCount = tabs.length
   const hasTabs = tabCount > 0
@@ -187,6 +190,14 @@ export function TerminalArea({ selection, groups, visible, opacity, emptyState }
             </Tabs.Tab>
           ))}
         </Tabs.List>
+        {localUrl && (
+          <div className="terminal-local-link">
+            <button type="button" title={localUrl}
+              onClick={() => void window.wu.invoke('shell:openUrl', { url: localUrl })}>
+              Ouvrir {new URL(localUrl).host} dans le navigateur
+            </button>
+          </div>
+        )}
         {/* Les terminaux continuent à recevoir leur sortie dans les onglets inactifs. */}
         {tabs.map((tab) => (
           <Tabs.Content key={tab.id} value={tab.id} forceMount className="terminal-tab" hidden={tab.id !== activeTab}>
