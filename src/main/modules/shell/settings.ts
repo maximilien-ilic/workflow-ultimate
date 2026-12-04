@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { app } from 'electron'
+import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
 import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type Settings, type StoredSettings } from '../../../shared/settings'
@@ -72,16 +74,68 @@ export function saveOrcaImport(workspaces?: string): void {
   })
 }
 
+const sliderSaveDelayMs = 250
+const sliderFields = new Set<string>(['panelOpacity', 'terminalOpacity', 'effectIntensity'] satisfies (keyof Appearance)[])
+
+function saveSettings({ layout, keybindings, theme, appearance }: Settings): null {
+  // L'import Orca peut avoir mis à jour son dossier depuis le dernier chargement du renderer.
+  const file = settingsFile()
+  const saved = readSettings(file)
+  writeSettings(file, {
+    ...saved, layout, keybindings, ...(theme && { theme }),
+    ...(appearance && { appearance: { ...saved.appearance, ...appearance } }),
+  })
+  return null
+}
+
+function createSettingsBatch(settings: Settings) {
+  let write!: (settings: Settings) => void
+  const result = new Promise<null>((resolve, reject) => {
+    write = (next) => {
+      try {
+        resolve(saveSettings(next))
+      } catch (error) {
+        reject(error)
+      }
+    }
+  })
+  return { settings, result, write }
+}
+
 export function registerSettings(): void {
-  handle('settings:get', readAppSettings)
-  handle('settings:set', ({ layout, keybindings, theme, appearance }) => {
-    // L'import Orca peut avoir mis à jour son dossier depuis le dernier chargement du renderer.
-    const file = settingsFile()
-    const saved = readSettings(file)
-    writeSettings(file, {
-      ...saved, layout, keybindings, ...(theme && { theme }),
-      ...(appearance && { appearance: { ...saved.appearance, ...appearance } }),
-    })
-    return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let pending: ReturnType<typeof createSettingsBatch> | undefined
+
+  function flush() {
+    clearTimeout(timer)
+    const batch = pending
+    pending = undefined
+    batch?.write(batch.settings)
+  }
+
+  app.once('will-quit', flush)
+  handle('settings:get', () => {
+    flush()
+    return readAppSettings()
+  })
+  handle('settings:set', (settings) => {
+    const fields = Object.keys(settings.appearance ?? {})
+    const slidersOnly = fields.length > 0 && fields.every((field) => sliderFields.has(field))
+    if (!pending && !slidersOnly) return saveSettings(settings)
+
+    const batch = pending ?? createSettingsBatch(settings)
+    batch.settings = {
+      ...settings,
+      theme: settings.theme ?? batch.settings.theme,
+      appearance: { ...batch.settings.appearance, ...settings.appearance },
+    }
+    pending = batch
+    if (slidersOnly) {
+      clearTimeout(timer)
+      timer = setTimeout(flush, sliderSaveDelayMs)
+    } else {
+      flush()
+    }
+    return batch.result
   })
 }

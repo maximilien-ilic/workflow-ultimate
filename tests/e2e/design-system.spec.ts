@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { watch } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
@@ -269,6 +270,63 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
     await expect(snow).toHaveValue('always')
   } finally {
     await app.close()
+  }
+})
+
+test('regroupe les écritures des trois curseurs et conserve les derniers réglages à la relance', async ({ profileDir }) => {
+  const file = join(profileDir, 'config', 'workflow-ultimate', 'settings.json')
+  await mkdir(dirname(file), { recursive: true })
+  const app = await _electron.launch(electronOptions(profileDir))
+  let writes = 0
+  const watcher = watch(dirname(file), (event, name) => {
+    if (event === 'rename' && name === 'settings.json') writes++
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await page.evaluate(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      for (let step = 1; step <= 6; step++) {
+        for (const [id, start] of [['panelOpacity', 78], ['terminalOpacity', 74], ['effectIntensity', 60]] as const) {
+          const slider = document.querySelector<HTMLInputElement>(`#${id}`)!
+          setValue.call(slider, String(start + step))
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+          if (slider.getAttribute('aria-valuetext') !== `${start + step} %`) {
+            throw new Error(`La valeur affichée du curseur ${id} n’a pas suivi le déplacement`)
+          }
+        }
+        await new Promise(requestAnimationFrame)
+      }
+    })
+    await expect(page.locator('.shell')).toHaveCSS('--panel-opacity', '84%')
+    await expect.poll(() => writes).toBeGreaterThan(0)
+    expect(JSON.parse(await readFile(file, 'utf8')).appearance).toMatchObject({
+      panelOpacity: 84, terminalOpacity: 80, effectIntensity: 66,
+    })
+    expect(writes).toBe(1)
+
+    const slider = page.getByRole('slider', { name: 'Intensité de l’effet' })
+    await slider.press('ArrowRight')
+    await chooseTheme(page, 'Verre')
+    await page.getByRole('checkbox', { name: 'Fond vivant' }).uncheck()
+    await slider.press('ArrowRight')
+    await page.getByRole('button', { name: 'Atelier', exact: true }).click()
+  } finally {
+    watcher.close()
+    await app.close()
+  }
+
+  const relaunched = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await relaunched.firstWindow()
+    await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass')
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await expect(page.getByRole('slider', { name: 'Opacité des panneaux' })).toHaveValue('84')
+    await expect(page.getByRole('slider', { name: 'Opacité des terminaux' })).toHaveValue('80')
+    await expect(page.getByRole('slider', { name: 'Intensité de l’effet' })).toHaveValue('68')
+    await expect(page.getByRole('checkbox', { name: 'Fond vivant' })).not.toBeChecked()
+  } finally {
+    await relaunched.close()
   }
 })
 
