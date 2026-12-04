@@ -12,6 +12,9 @@ export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv 
 
 const exec = promisify(execFile)
 
+// Une lecture de l'index peut lancer le programme fsmonitor configuré dans le dépôt.
+export const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'] as const
+
 // Lance git sans shell, avec l'environnement nettoyé et un délai. Renvoie stdout sans le \n final
 // (un seul \n retiré : un chemin qui contient un retour à la ligne reste intact).
 export async function runGit(cwd: string, args: string[], timeout = 10_000): Promise<string> {

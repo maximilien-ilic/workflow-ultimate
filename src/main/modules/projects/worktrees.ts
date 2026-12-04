@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { mkdir, mkdtemp, realpath, rmdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Worktree } from '../../../shared/ipc'
-import { githubCliEnv, runGit } from './git-env'
+import { githubCliEnv, NO_FSMONITOR, runGit } from './git-env'
 
 const exec = promisify(execFile)
 const ISSUE_LOOKUP_TIMEOUT_MS = 15_000
@@ -155,7 +155,9 @@ export async function removeWorktree(repo: string, path: string, opts: { force: 
   if (target.main) throw new Error(`${path} est le worktree principal : il ne se supprime pas`)
   if (!opts.force) {
     // Git supprime aussi les fichiers ignorés, y compris ceux que le dépôt ne peut pas restaurer.
-    const status = await runGit(path, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching'])
+    const status = await runGit(path, [
+      ...NO_FSMONITOR, 'status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching',
+    ])
     const files = status.split('\0').filter(Boolean).length
     if (files > 0) throw new DirtyWorktreeError(path, files)
   }
@@ -165,5 +167,5 @@ export async function removeWorktree(repo: string, path: string, opts: { force: 
   if (real !== path) throw new Error(`${path} passe par un lien symbolique (${real}) : suppression refusée`)
   // `worktree remove` nettoie l'enregistrement de CE worktree ; pas de `prune` global, qui effacerait
   // aussi les worktrees temporairement absents (disque démonté…).
-  await runGit(repo, ['worktree', 'remove', ...(opts.force ? ['--force'] : []), path], 60_000)
+  await runGit(repo, [...NO_FSMONITOR, 'worktree', 'remove', ...(opts.force ? ['--force'] : []), path], 60_000)
 }
