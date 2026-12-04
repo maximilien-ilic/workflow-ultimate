@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gitStatus, parseGitStatus } from './git-status'
 
 describe('parseGitStatus', () => {
@@ -66,7 +66,27 @@ describe('gitStatus', () => {
     git('commit', '--no-gpg-sign', '-m', 'Initial')
   })
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('désactive fsmonitor pour la lecture de l’état sans modifier la configuration du dépôt', async () => {
+    git('config', '--local', 'core.fsmonitor', 'true')
+    const executable = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const trace = join(dir, 'git-trace')
+    writeFileSync(join(dir, 'git'), '#!/bin/sh\nGIT_TRACE2_EVENT="$WU_TEST_GIT_TRACE" exec "$WU_TEST_GIT" "$@"\n', { mode: 0o700 })
+    vi.stubEnv('WU_TEST_GIT', executable)
+    vi.stubEnv('WU_TEST_GIT_TRACE', trace)
+    vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+
+    await expect(gitStatus(repo)).resolves.toMatchObject({ branch: 'main', modified: 0 })
+    const start = readFileSync(trace, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line))
+      .find(({ event }) => event === 'start')
+    expect(start?.argv.slice(1, 4)).toEqual(['-c', 'core.fsmonitor=false', 'status'])
+    expect(git('config', '--local', '--get', 'core.fsmonitor')).toBe('true')
+  })
 
   it('lit une branche propre sans upstream', async () => {
     expect(await gitStatus(repo)).toEqual({

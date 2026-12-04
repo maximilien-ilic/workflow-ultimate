@@ -55,6 +55,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ### projects
 - Ajouter un repo (glisser-déposer, sélecteur de dossier, ou scan d’un dossier choisi comme `~/orca/projects`).
 - Barre latérale : projets → worktrees, avec la branche, le nombre de fichiers modifiés et les commits d'avance ou de retard.
+- Les lectures de l’état Git et des diffs du worktree désactivent `core.fsmonitor` pour la durée de la commande.
 - Créer un worktree depuis une branche ou un ticket GitHub (`#12` → branche `feat/12-slug`), et le supprimer proprement (alerte s'il reste des changements non commités).
 
 - **Import Orca au premier lancement** : on lit `~/.config/orca/profiles/*/profile-state.db` (SQLite, **lecture seule**, table `profile_state_documents`, domaines `repos`, `worktreeMeta` et `settings.workspaceDir`), on affiche un aperçu (repos, worktrees, dossier de workspaces) et l'utilisateur coche ce qu'il importe. Les worktrees sont revérifiés avec `git worktree list` : ceux qui n'existent plus sont ignorés. On ne touche jamais aux fichiers d'Orca. L'import peut se relancer depuis la palette.

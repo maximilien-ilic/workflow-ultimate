@@ -108,7 +108,7 @@ test('un rafraîchissement énumère une fois chaque projet, même si un état G
 if [ "$1" = "-C" ] && [ "$3" = "worktree" ] && [ "$4" = "list" ]; then
   printf '%s\n' "$2" >> "$WU_GIT_LOG"
 fi
-if [ "$1" = "-C" ] && [ "$2" = "$WU_FAIL_STATUS" ] && [ "$3" = "status" ]; then
+if [ "$PWD" = "$WU_FAIL_STATUS" ] && [ "$3" = "status" ]; then
   exit 1
 fi
 exec "$WU_REAL_GIT" "$@"
