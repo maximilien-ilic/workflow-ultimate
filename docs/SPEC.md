@@ -26,7 +26,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `projects` | Registre des repos, état git, création/suppression de worktrees | `shell` |
 | `terminals` | PTY (node-pty) + xterm.js, onglets/splits, scrollback persistant | `shell` |
 | `agents` | Adaptateurs Claude Code / Codex : lancement dans un worktree, détection d'état, reprise de session | `projects`, `terminals` |
-| `review` | Diff d'un worktree, commentaires, commit, push, PR via `gh` | `projects` |
+| `review` | Diff d'un worktree, commentaires, commit, push, PR via `gh` | `projects`, `agents`, `prompts` |
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
@@ -81,6 +81,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.
 - Le diff suit le thème clair ou sombre et les couleurs KDE actives. Un changement de thème s’applique au diff ouvert.
 - Commentaires sur les lignes du diff, conservés en SQLite par worktree. Les commentaires en attente sont envoyés en un seul message à un agent disponible du worktree. Leur statut passe à « Envoyé » après confirmation de l’écriture dans le PTY.
+- « Faire relire » lance l’autre agent en lecture seule sur le diff du worktree, sans PR. La taille du diff détermine le modèle et l’effort via le routage existant. La sortie JSON est validée avant enregistrement. Les constats hors des lignes modifiées ou sur des fichiers inconnus sont ignorés et comptés. Les commentaires indiquent le relecteur et les constats bloquants. Ils sont envoyés en un lot à la session de l’auteur, sans les brouillons de l’utilisateur. Si l’envoi échoue, les constats restent à envoyer. Le diff transmis est limité à 1 Mo et la relecture à 5 minutes.
 - Commit des fichiers sélectionnés avec un message saisi ou demandé à un agent, push et création de PR (`gh pr create`) depuis l'appli. Le push cible la branche courante et son upstream. Le panneau affiche l'état CI de la PR.
 - Avant un commit dans la revue, l’application inspecte les ajouts des fichiers cochés. Avant un push, elle inspecte les commits à envoyer d’après les références distantes connues localement. Elle signale les motifs courants de secrets (clés privées et jetons GitHub, AWS, OpenAI et Anthropic), les fichiers .env, les nouveaux fichiers de plus de 5 Mo et les marqueurs de test désactivé ou exclusif. Les alertes affichent le chemin et le motif sans reproduire la valeur détectée. Une action explicite permet de poursuivre malgré les alertes.
 - Avant toute mutation de la revue, l’application vérifie que le chemin désigne la racine du worktree et partage le dossier Git commun du projet enregistré.

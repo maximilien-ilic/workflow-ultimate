@@ -47,6 +47,7 @@ export type AgentSessions = {
   // Pour le socket : seule une session lancée dans cette exécution accepte des événements.
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
+  reviewAuthor(sessionId: string, cwd: string, owner: WebContents): AgentKind
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
 }
 
@@ -255,6 +256,14 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function reviewRecipient(sessionId: string, cwd: string, owner: WebContents) {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
+      throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
+    return { session, agent: saved.agent }
+  }
+
   return {
     start,
     isOpen: (id) => live.has(id),
@@ -263,13 +272,11 @@ export function registerAgentHandlers(
       const state = row(id)?.state
       return state === 'starting' || state === 'working' || state === 'waiting'
     }).length,
+    reviewAuthor: (sessionId, cwd, owner) => reviewRecipient(sessionId, cwd, owner).agent,
     async writeReview(sessionId, cwd, owner, message) {
-      const session = live.get(sessionId)
-      const saved = row(sessionId)
-      if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
-        throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
+      const { session, agent } = reviewRecipient(sessionId, cwd, owner)
       // Codex signale la fin du tour. L'envoi depuis la revue donne aussi son point de départ.
-      const codex = saved.agent === 'codex'
+      const codex = agent === 'codex'
       if (codex) apply(sessionId, { type: 'prompt-submitted' })
       try {
         await terminals.writeConfirmed(session.terminalId, owner, message)

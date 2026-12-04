@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
@@ -154,5 +154,54 @@ test('le brouillon et sa ligne restent propres à chaque fichier pendant la revu
   } finally {
     await app.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('fait relire le diff par l’autre agent et transmet ses constats à l’auteur', async () => {
+  using profile = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-review-'))
+  const dir = realpathSync(profile.path)
+  const repo = join(dir, 'projet')
+  const capture = join(dir, 'message')
+  const reviewer = join(dir, 'codex')
+  execFileSync('git', ['init', '-qb', 'main', repo])
+  execFileSync('git', [
+    '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-qm', 'Base',
+  ])
+  writeFileSync(join(repo, 'a.txt'), 'nouvelle ligne\n')
+  writeFileSync(reviewer, `#!/bin/sh
+[ "$1" = exec ] || exit 1
+[ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
+cat >/dev/null
+printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression simulée","blocking":true},{"path":"a.txt","line":4,"side":"after","body":"Hors du diff","blocking":false}]'
+`, { mode: 0o700 })
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_CODEX_BIN: reviewer,
+    FAKE_AGENT_SCENARIO: 'review', FAKE_AGENT_REVIEW_CAPTURE: capture,
+  }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('terminé')
+    await page.locator('.terminal-host').first().click()
+    await page.keyboard.press('Control+Shift+G')
+    const comments = page.getByRole('region', { name: 'Commentaires de revue' })
+    await comments.getByRole('button', { name: 'Faire relire' }).click()
+    await expect(comments.getByText('1 constat(s), 1 ignoré(s).', { exact: true })).toBeVisible()
+    const finding = comments.getByRole('listitem').filter({ hasText: 'Régression simulée' })
+    await expect(finding).toContainText('Relecteur Codex')
+    await expect(finding).toContainText('Bloquant')
+    await expect(finding).toContainText('Envoyé')
+    await expect.poll(() => existsSync(capture) ? readFileSync(capture, 'utf8') : '').toBe(
+      '\x1b[200~Commentaires de revue :\na.txt:1 (après) — [Relecteur Codex · Bloquant] Régression simulée\x1b[201~\r',
+    )
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    await page.keyboard.press('Control+Shift+G')
+    await expect(finding).toContainText('Relecteur Codex')
+    await expect(finding).toContainText('Envoyé')
+  } finally {
+    await app.close()
   }
 })

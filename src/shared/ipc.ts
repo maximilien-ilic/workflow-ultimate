@@ -178,6 +178,9 @@ export const ipcRequestSchemas = {
   'review:sendComments': z.object({
     projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid(),
   }).strict(),
+  'review:requestReview': z.object({
+    projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid(),
+  }).strict(),
   'review:createPr': z.object({
     projectId: z.uuid(),
     worktreePath: absolutePath,
@@ -248,6 +251,7 @@ export type TaskCardDetails = {
 export type AgentBubble = { id: number; sessionId: string; kind: (typeof bubbleKinds)[number]; text: string }
 export type ReviewCommentSide = z.infer<typeof reviewCommentSide>
 export type ReviewComment = {
+  reviewer?: z.infer<typeof agentKind>; blocking?: boolean
   id: number; path: string; line: number; side: ReviewCommentSide | null; body: string; sentAt: number | null
 }
 export type WorktreePrState = 'none' | 'open' | 'merged' | 'closed' | 'unknown'
@@ -376,6 +380,7 @@ interface IpcResponses {
   'review:comments': ReviewComment[]
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
+  'review:requestReview': { added: number; ignored: number; sent: boolean }
   'review:createPr': { url: string }
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]

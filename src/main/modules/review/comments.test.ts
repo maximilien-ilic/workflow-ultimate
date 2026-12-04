@@ -73,3 +73,24 @@ it('migre les anciens commentaires avec un côté indéterminé', async () => {
   await expect(comments.send(target, write)).resolves.toBe(1)
   expect(write).toHaveBeenCalledWith(expect.stringContaining('a.txt:3 (côté indéterminé) — Commentaire existant'))
 })
+
+it('migre depuis la version précédente et conserve les commentaires utilisateur', async () => {
+  using previous = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true })
+  const index = migrations.findIndex(({ name }) => name === 'review-comment-reviewer')
+  expect(index).toBeGreaterThanOrEqual(14)
+  migrate(previous, migrations.slice(0, index))
+  previous.exec(`
+    INSERT INTO projects (id, path, git_dir, name, added_at) VALUES ('project', '/repo', '/repo/.git', 'repo', 0);
+    INSERT INTO review_comments (project_id, worktree_path, path, line, side, body, sent_at)
+    VALUES ('project', '/repo', 'ancien.txt', 2, 'after', 'Commentaire existant', 42);
+  `)
+  migrate(previous, migrations)
+  const comments = createReviewComments(previous)
+  const [id] = comments.addFindings(target, 'claude-code', [
+    { path: 'a.txt', line: 2, side: 'before', body: 'Régression', blocking: true },
+  ])
+  expect(comments.list(target)).toEqual([
+    { id: 1, path: 'ancien.txt', line: 2, side: 'after', body: 'Commentaire existant', sentAt: 42 },
+    { id, path: 'a.txt', line: 2, side: 'before', body: 'Régression', reviewer: 'claude-code', blocking: true, sentAt: null },
+  ])
+})
