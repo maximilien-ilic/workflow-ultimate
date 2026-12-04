@@ -16,6 +16,7 @@ type Row = Identity & { state: AgentState; updated_at: number; model: string | n
 type Live = {
   terminalId: string
   owner: WebContents
+  propose?: (value: string) => void
   activitySince?: number
   activityTimer?: ReturnType<typeof setTimeout>
   // Instant de la fin de tour dans laquelle un prompt a déjà été écrit : un seul envoi par fin de tour.
@@ -67,6 +68,7 @@ export function registerAgentHandlers(
     notify: NotifyTarget
     socketPath: string
     bins: Record<AgentKind, string>
+    memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
     onStateChange?: (session: AgentSession) => void
   },
 ): AgentSessions {
@@ -170,20 +172,27 @@ export function registerAgentHandlers(
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
+    const memory = !resume && req.prompt && opts.memory
+      ? await opts.memory(cwd, req.prompt).catch(() => {
+        console.warn('Contexte mémoire indisponible pour ce lancement.')
+        return undefined
+      })
+      : undefined
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
+    const prompt = memory?.text ? memory.text + '\n\n' + req.prompt : req.prompt
     const args =
       agent === 'codex'
         ? codexArgs({
             resumeId: resume ? (externalId ?? undefined) : undefined,
-            prompt: req.prompt,
+            prompt,
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
           })
         : claudeArgs({
-            sessionId: id, resume, prompt: req.prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, prompt, notify: opts.notify, model: req.model, effort: req.effort,
           })
     const now = Date.now()
     const before = resume ? row(id) : undefined // dernier état durable, restauré si le PTY refuse la reprise
@@ -195,7 +204,7 @@ export function registerAgentHandlers(
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
     if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
-    live.set(id, { terminalId: req.terminalId, owner })
+    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose })
     byTerminal.set(req.terminalId, id)
     try {
       await terminals.spawn({
@@ -204,7 +213,7 @@ export function registerAgentHandlers(
         cwd,
         file: opts.bins[agent],
         args,
-        env: { ...shellEnv(), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
+        env: { ...shellEnv(), ...(memory && { WU_MEMORY_PROPOSALS: '1' }), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
         cols: req.cols,
         rows: req.rows,
       })
@@ -225,6 +234,7 @@ export function registerAgentHandlers(
       notifyAvailable()
       throw error
     }
+    memory?.started()
     return toSession(row(id)!)
   }
 
@@ -312,7 +322,10 @@ export function registerAgentHandlers(
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
-    onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+    onSocketEvent({ agent, sessionId, event, externalId, ts, proposal }) {
+      if (event.type === 'turn-finished' && proposal) {
+        try { live.get(sessionId)?.propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
+      }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
         return
