@@ -56,13 +56,15 @@
   20%, 55% { opacity: 0.82; }
 }
 
-/* Les voiles reprennent la couleur du panneau : ils ne peuvent que renforcer le contraste du texte. */
+/* Chaque arrêt du reflet conserve l’opacité choisie pour le fond. */
 :root[data-skin='glass'] .shell-tile {
   border-color: color-mix(in srgb, var(--panel) 65%, transparent);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--panel) 50%, transparent), transparent 45%,
-      color-mix(in srgb, var(--panel) 30%, transparent)),
-    var(--panel-surface);
+  --glass-reflection-start: color-mix(in srgb, var(--panel), var(--raised));
+  --glass-reflection-end: color-mix(in srgb, var(--panel) 70%, var(--raised));
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--glass-reflection-start) var(--panel-opacity), transparent),
+    var(--panel-surface) 45%,
+    color-mix(in srgb, var(--glass-reflection-end) var(--panel-opacity), transparent));
 }
 :root[data-skin='glass'] :is(.shell-tile, .terminal-pane) {
   box-shadow:
