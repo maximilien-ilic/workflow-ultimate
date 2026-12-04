@@ -6,7 +6,10 @@ import { ModelChoicePanel } from '../prompts/ModelChoicePanel'
 
 export type SendTask = (agent: AgentSession['agent'], choice?: LaunchChoice) => Promise<boolean>
 
-export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'body' | 'labels'>; send: SendTask }) {
+// `recipe` : la recette lance l'agent avec ses réglages par défaut, sans choix de modèle.
+export function TaskDispatchForm({ task, send, recipe = false }: {
+  task: Pick<Task, 'title' | 'body' | 'labels'>; send: SendTask; recipe?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [agent, setAgent] = useState<AgentSession['agent']>('claude-code')
@@ -29,7 +32,7 @@ export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'b
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)}>
-        Envoyer à un agent
+        {recipe ? 'Lancer la recette' : 'Envoyer à un agent'}
       </button>
     )
   return (
@@ -42,10 +45,12 @@ export function TaskDispatchForm({ task, send }: { task: Pick<Task, 'title' | 'b
           <option value="codex">{agentLabel.codex}</option>
         </select>
       </label>
-      <ModelChoicePanel agent={agent} text={`${task.title}\n${task.body}`} labels={task.labels}
-        onAgentChange={setAgent} onChange={setChoice} />
+      {!recipe && (
+        <ModelChoicePanel agent={agent} text={`${task.title}\n${task.body}`} labels={task.labels}
+          onAgentChange={setAgent} onChange={setChoice} />
+      )}
       <button type="submit" disabled={sending}>
-        {sending ? 'Envoi…' : 'Envoyer'}
+        {sending ? 'Envoi…' : recipe ? 'Lancer' : 'Envoyer'}
       </button>
       <button type="button" disabled={sending} onClick={() => setOpen(false)}>
         Annuler l’envoi

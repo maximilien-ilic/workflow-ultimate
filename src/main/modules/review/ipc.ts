@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { fixCiPrompt } from '../../../shared/fix-error-prompt'
 import type { AgentSessions } from '../agents/sessions'
 import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
 import { listWorktreeRecords } from '../projects/worktrees'
@@ -6,6 +7,7 @@ import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
 import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
+import { reviewGuards } from './guards'
 import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
 import { createWorktreePrCache } from './worktree-pr-cache'
 
@@ -58,6 +60,15 @@ export function registerReviewHandlers(
   handle('review:comparison', async ({ projectId, worktreePath }) =>
     changedFiles(await checkedWorktree(db, projectId, worktreePath)),
   )
+  handle('review:guards', async ({ projectId, worktreePath, paths }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    const selection = paths?.map((path) => insideWorktree(worktree, path))
+    // Les erreurs Git peuvent contenir des extraits de la sortie analysée.
+    return reviewGuards(worktree, selection).catch(() => {
+      throw new Error('Impossible d’analyser les changements avant le commit ou le push.')
+    })
+  })
+  // shortcut: le formulaire applique les garde-fous, faire bloquer le main si un autre appelant de commit/push apparaît.
   handle('review:commit', async ({ projectId, worktreePath, message, paths }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     return { sha: await commitChanges(worktree, message, paths?.map((path) => insideWorktree(worktree, path))) }
@@ -72,6 +83,13 @@ export function registerReviewHandlers(
   handle('review:pr', async ({ projectId, worktreePath }) =>
     readPullRequest(await checkedWorktree(db, projectId, worktreePath), (branch) => !ownsLocalBranch(projectId, branch)),
   )
+  // Prépare seulement le texte : l'envoi reste une action explicite de l'utilisateur.
+  handle('fixError:ci', async ({ projectId, worktreePath }) => {
+    const pr = await readPullRequest(await checkedWorktree(db, projectId, worktreePath))
+    if (pr.kind !== 'existing') throw new Error('Aucune pull request ouverte pour ce worktree.')
+    const failing = pr.checks.filter(({ bucket }) => bucket === 'fail').map(({ name }) => name)
+    return { prompt: fixCiPrompt({ title: pr.title, url: pr.url, failing }) }
+  })
   handle('review:createPr', async ({ projectId, worktreePath, branch, title, body }) =>
     createPullRequest(await checkedMutationWorktree(db, projectId, worktreePath), branch, title, body),
   )

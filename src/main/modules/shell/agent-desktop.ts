@@ -68,7 +68,10 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, sou
   notification.show()
 }
 
-export function registerAgentDesktop(window: BrowserWindow): (session: AgentSession) => void {
+export function registerAgentDesktop(
+  window: BrowserWindow,
+  publishNtfy: (session: AgentSession, state: 'waiting' | 'error') => Promise<void>,
+): (session: AgentSession) => void {
   const appIcon = nativeImage.createFromPath(trayIconPath)
   const waitingIcon = nativeImage.createFromPath(waitingIconPath)
   const tray = new Tray(appIcon)
@@ -115,7 +118,9 @@ export function registerAgentDesktop(window: BrowserWindow): (session: AgentSess
     else waitingSessions.delete(id)
     const hasWaiting = waitingSessions.size > 0
     if (wasWaiting !== hasWaiting) tray.setImage(hasWaiting ? waitingIcon : appIcon)
-    if (window.isDestroyed() || window.isFocused() || (state !== 'waiting' && state !== 'done')) return
+    if (window.isDestroyed() || window.isFocused()) return
+    if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
+    if (state !== 'waiting' && state !== 'done') return
     const { symbol, text } = notificationLabels[state]
     notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, soundEnabled)
   }

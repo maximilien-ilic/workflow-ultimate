@@ -12,7 +12,6 @@ dialog.agent-overview {
 
 .agent-overview-card {
   display: grid;
-  grid-template-rows: auto 1fr auto;
   gap: 10px;
   min-width: 0;
   padding: 14px;
@@ -55,4 +54,29 @@ dialog.agent-overview {
   flex-wrap: wrap;
   justify-content: space-between;
   color: var(--muted);
+}
+
+.agent-prompt-send,
+.agent-prompt-queue {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-prompt-send textarea,
+.agent-prompt-queue textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.agent-prompt-queue ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-prompt-queue h4,
+.agent-prompt-queue p {
+  margin: 0;
 }

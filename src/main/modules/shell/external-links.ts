@@ -1,12 +1,15 @@
 import { BrowserWindow, dialog, shell } from 'electron'
+import { isLoopbackOrigin } from '../../../shared/local-url'
 import { handle } from './ipc'
 
 // Liens cliqués (Ctrl+clic) dans un terminal. Le texte d'un terminal est arbitraire : refus par défaut.
-// Une origine de la liste exacte s'ouvre directement ; toute autre demande une confirmation qui montre
-// l'adresse complète. Le schéma IPC n'accepte déjà que http(s), et `handle` vérifie le frame appelant.
+// L'ouverture directe exige une URL sans identifiants, vers une origine autorisée ou un serveur local.
+// Le schéma IPC n'accepte que http(s), et `handle` vérifie le frame appelant.
 export function registerExternalLinks(trustedOrigins: readonly string[]): void {
   handle('shell:openUrl', async ({ url }, event) => {
-    if (!trustedOrigins.includes(new URL(url).origin)) {
+    const { origin, username, password } = new URL(url)
+    const opensDirectly = !username && !password && (trustedOrigins.includes(origin) || isLoopbackOrigin(url))
+    if (!opensDirectly) {
       const parent = BrowserWindow.fromWebContents(event.sender)
       const options = {
         type: 'question' as const,

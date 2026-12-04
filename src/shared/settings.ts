@@ -59,10 +59,29 @@ export const settingsSchema = z.strictObject({
 export type Settings = z.output<typeof settingsSchema>
 export const DEFAULT_AGENT_CONCURRENCY = 3
 export const agentConcurrency = z.int().positive()
+const ntfyTopicUrl = z.string().trim().max(2048).transform((value, ctx) => {
+  const url = URL.canParse(value) ? new URL(value) : undefined
+  if (url && !url.username && !url.password && !url.href.includes('?') &&
+      !url.href.includes('#') && url.pathname !== '/') {
+    const loopback = url.hostname === 'localhost' || url.hostname === '[::1]' ||
+      /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
+    if (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) return url.href
+  }
+  ctx.addIssue({ code: 'custom', message: 'URL de sujet ntfy invalide.' })
+  return z.NEVER
+})
+
+export const ntfySettingsSchema = z.strictObject({
+  url: ntfyTopicUrl,
+  token: z.string().max(512).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
+})
+export type NtfySettings = z.output<typeof ntfySettingsSchema>
+
 export type StoredSettings = Settings & {
   notificationSound?: boolean
   maxConcurrentAgents?: number
   modelRouting?: ModelRouting
+  ntfy?: NtfySettings
 }
 
 function storedPanel(defaults: Settings['layout']['left']) {
@@ -86,6 +105,7 @@ const storedSettings = z
     notificationSound: z.boolean().optional().catch(undefined),
     maxConcurrentAgents: agentConcurrency.optional().catch(undefined),
     modelRouting: modelRoutingSchema.optional().catch(undefined),
+    ntfy: ntfySettingsSchema.optional().catch(undefined),
   })
   .catch(defaultSettings)
 

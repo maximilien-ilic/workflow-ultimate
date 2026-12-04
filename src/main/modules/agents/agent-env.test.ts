@@ -54,7 +54,18 @@ describe('agentEnv', () => {
   })
 
   it("garde les variables de l'appli nécessaires aux hooks", () => {
-    const env = agentEnv('claude-code', { ...BASE, WU_SESSION_ID: 's', WU_AGENT_SOCKET: '/run/wu.sock' })
-    expect(env).toMatchObject({ WU_SESSION_ID: 's', WU_AGENT_SOCKET: '/run/wu.sock' })
+    const app = {
+      WU_SESSION_ID: 's', WU_AGENT_SOCKET: '/run/wu.sock', WU_CLAUDE_BIN: '/bin/claude', WU_CODEX_BIN: '/bin/codex',
+    }
+    const env = agentEnv('claude-code', { ...BASE, ...app, WU_DEPLOY_SECRET: 'factice', WU_FAKE_AGENT_SCENARIO: 'question' })
+    expect(env).toMatchObject(app)
+    expect(env).not.toHaveProperty('WU_DEPLOY_SECRET')
+    expect(env).not.toHaveProperty('WU_FAKE_AGENT_SCENARIO')
+  })
+
+  it('ne transmet que les variables de test nommées lorsque les fixtures sont activées', () => {
+    const env = agentEnv('codex', { ...BASE, WU_FAKE_AGENT_SCENARIO: 'question', WU_FAKE_AGENT_SECRET: 'factice' }, true)
+    expect(env.WU_FAKE_AGENT_SCENARIO).toBe('question')
+    expect(env).not.toHaveProperty('WU_FAKE_AGENT_SECRET')
   })
 })

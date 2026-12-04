@@ -78,6 +78,9 @@
 
 .task-edit-form :is(input, textarea) { width: 100%; }
 .task-dispatch-form { flex-basis: 100%; }
+.task-planner { flex-basis: 100%; }
+.task-planner ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.task-planner textarea { width: 100%; }
 .task-dispatch-form label { display: grid; gap: 4px; }
 
 .task-queue input { width: 6ch; }
@@ -147,3 +150,20 @@
 .task-card-labels [data-ci='pass'] { color: var(--ok); }
 .task-card-labels [data-ci='pending'] { color: var(--warn); }
 .task-card-labels [data-ci='fail'] { color: var(--error); }
+
+.recipe-panel ul {
+  display: grid;
+  gap: var(--gap);
+  padding: 0;
+  list-style: none;
+}
+
+.recipe-panel li[data-status='failed'] {
+  border-left: 3px solid var(--warn);
+}
+
+.recipe-panel pre {
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}

@@ -9,6 +9,7 @@ const GH_TIMEOUT_MS = 15_000
 // Sans limite explicite, Node coupe la sortie à 1 Mio ; une longue liste d'issues peut dépasser cette taille.
 export const GH_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 const MAX_BUFFER_EXCEEDED = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+const BRANCH_CHANGED = 'La branche a changé. Rafraîchissez le panneau de contexte.'
 const PUSH_REQUIRED = 'Poussez le commit courant vers GitHub avant de créer sa pull request.'
 const PR_HISTORY_LIMIT = 100
 const PR_BODY_LIMIT = 20_000
@@ -115,10 +116,15 @@ async function pullRequestTarget(repo: string, branch: string, resolvedRepositor
 
 type PullRequestTarget = Awaited<ReturnType<typeof pullRequestTarget>>
 
+// `--head` de gh passe par la recherche GitHub : on exige donc le nom exact de la branche (headRefName).
+// Une PR sans ce champ est écartée plutôt qu'adoptée.
 async function listBranchPullRequests(repo: string, { repository, head }: PullRequestTarget, args: string[]) {
-  const result = await gh(repo, ['pr', 'list', `--repo=github.com/${repository}`, `--head=${head}`, ...args])
+  const fields = args.indexOf('--json') + 1
+  const withHeadName = args.map((arg, index) => index === fields ? `${arg},headRefName` : arg)
+  const result = await gh(repo, ['pr', 'list', `--repo=github.com/${repository}`, `--head=${head}`, ...withHeadName])
   if (result.code !== 0) throw new Error(result.error)
-  return JSON.parse(result.stdout) as unknown
+  const list = z.array(z.object({ headRefName: z.string().nullish() }).loose()).parse(JSON.parse(result.stdout))
+  return list.filter(({ headRefName }) => headRefName === head) as unknown
 }
 
 function sameRepository(pr: Pick<z.infer<typeof pullRequest>, 'headRepository'>, repository: string): boolean {
@@ -162,7 +168,7 @@ export async function readWorktreePrState(repo: string, branch: string, commit: 
 }
 
 async function draftFor(repo: string, branch: string, inferIssue: boolean): Promise<PullRequestContext> {
-  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b'])).split('\0')
+  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b', `refs/heads/${branch}`, '--'])).split('\0')
   const body = parts.join('\0').trim()
   const issue = inferIssue ? /^(?:feat|fix|chore)\/(\d+)(?:-|$)/.exec(branch)?.[1] : undefined
   const closes = issue && `Closes #${issue}`
@@ -176,8 +182,15 @@ async function draftFor(repo: string, branch: string, inferIssue: boolean): Prom
   return { kind: 'draft', branch, title: (title || branch).slice(0, 256), body: description }
 }
 
-export async function readPullRequest(repo: string, inferIssue: (branch: string) => boolean = () => true): Promise<PullRequestContext> {
+// `expectedBranch` : la branche que l'appelant publie. Si HEAD en est parti, aucun contexte n'est lu :
+// la PR d'une autre branche ne doit jamais être rendue.
+export async function readPullRequest(
+  repo: string, inferIssue: (branch: string) => boolean = () => true, expectedBranch?: string,
+): Promise<PullRequestContext> {
   const [branch, remotes] = await Promise.all([currentBranch(repo), runGit(repo, ['remote'])])
+  if (expectedBranch !== undefined && branch !== expectedBranch) {
+    return { kind: 'unavailable', message: 'La branche du worktree a changé.' }
+  }
   if (!branch) return { kind: 'unavailable', message: 'Sélectionnez un worktree rattaché à une branche.' }
   if (!remotes) return { kind: 'unavailable', message: 'Aucun dépôt distant configuré.' }
   const target = await pullRequestTarget(repo, branch)
@@ -190,10 +203,10 @@ export async function readPullRequest(repo: string, inferIssue: (branch: string)
 
 export async function createPullRequest(repo: string, expectedBranch: string, title: string, body: string) {
   const branch = await currentBranch(repo)
-  if (branch !== expectedBranch) throw new Error('La branche a changé. Rafraîchissez le panneau de contexte.')
+  if (branch !== expectedBranch) throw new Error(BRANCH_CHANGED)
   const { repository, head } = await pullRequestTarget(repo, branch)
   await assertPublished(repo, repository, head)
-  if (await currentBranch(repo) !== branch) throw new Error('La branche a changé. Rafraîchissez le panneau de contexte.')
+  if (await currentBranch(repo) !== branch) throw new Error(BRANCH_CHANGED)
   // shortcut: GitHub crée une PR depuis un nom de branche. La vérification est un instantané
   // jusqu'à ce que l'API accepte de conditionner la création à un SHA.
   const result = await gh(repo, [

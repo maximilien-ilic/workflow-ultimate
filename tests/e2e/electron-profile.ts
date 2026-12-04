@@ -29,6 +29,7 @@ export function electronOptions(dir: string, overrides: NodeJS.ProcessEnv = {}, 
     ...(!process.env.CI && { chromiumSandbox: true }),
     env: {
       ...env,
+      WU_E2E: '1',
       HOME: home,
       TMPDIR: temporary,
       XDG_CONFIG_HOME: join(dir, 'config'),

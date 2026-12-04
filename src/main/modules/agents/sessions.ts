@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { WebContents } from 'electron'
+import { app, type WebContents } from 'electron'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
@@ -19,7 +19,11 @@ type Live = {
   owner: WebContents
   activitySince?: number
   activityTimer?: ReturnType<typeof setTimeout>
+  // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
+  promptReservation?: symbol
 }
+
+const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -49,6 +53,12 @@ export type AgentSessions = {
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
+  // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
+  writePrompt(sessionId: string, message: string): Promise<void>
+  // État d'une session dont le processus vit dans cette exécution, sinon undefined.
+  liveState(sessionId: string): AgentState | undefined
+  // Vrai quand writePrompt est accepté maintenant : tour fini et rien n'a encore été écrit dans ce tour.
+  promptable(sessionId: string): boolean
 }
 
 export function registerAgentHandlers(
@@ -121,6 +131,7 @@ export function registerAgentHandlers(
     if (state === current.state) return
     clearActivity(session)
     const updatedAt = Date.now()
+    if (state === 'done') session.promptReservation = undefined
     session.activitySince = undefined
     db.prepare('UPDATE agent_sessions SET state = ?, updated_at = ? WHERE id = ?').run(
       state,
@@ -195,7 +206,11 @@ export function registerAgentHandlers(
         cwd,
         file: opts.bins[agent],
         args,
-        env: { ...agentEnv(agent), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
+        env: {
+          ...agentEnv(agent, process.env, !app.isPackaged && process.env['WU_E2E'] === '1'),
+          WU_SESSION_ID: id,
+          WU_AGENT_SOCKET: opts.socketPath,
+        },
         cols: req.cols,
         rows: req.rows,
       })
@@ -256,6 +271,38 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function promptable(sessionId: string): boolean {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    return Boolean(session && saved?.state === 'done' && !session.promptReservation)
+  }
+
+  async function writePrompt(sessionId: string, message: string): Promise<void> {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    if (!session || !saved || !promptable(sessionId)) throw new Error(NOT_AVAILABLE)
+    const { owner } = session
+    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
+    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
+    const reservation = Symbol()
+    session.promptReservation = reservation
+    // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
+    const codex = saved.agent === 'codex'
+    if (codex) apply(sessionId, { type: 'prompt-submitted' })
+    try {
+      await terminals.writeConfirmed(session.terminalId, owner, message)
+    } catch (error) {
+      if (session.promptReservation === reservation) {
+        session.promptReservation = undefined
+        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+          apply(sessionId, { type: 'turn-finished' }, { announce: false })
+        }
+      }
+      throw error
+    }
+  }
+
   return {
     start,
     isOpen: (id) => live.has(id),
@@ -266,22 +313,13 @@ export function registerAgentHandlers(
     }).length,
     async writeReview(sessionId, cwd, owner, message) {
       const session = live.get(sessionId)
-      const saved = row(sessionId)
-      if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
-        throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
-      // Codex signale la fin du tour. L'envoi depuis la revue donne aussi son point de départ.
-      const codex = saved.agent === 'codex'
-      if (codex) apply(sessionId, { type: 'prompt-submitted' })
-      try {
-        await terminals.writeConfirmed(session.terminalId, owner, message)
-      } catch (error) {
-        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-          apply(sessionId, { type: 'turn-finished' }, { announce: false })
-        }
-        throw error
-      }
+      if (!session || session.owner !== owner || row(sessionId)?.cwd !== cwd)
+        throw new Error(NOT_AVAILABLE)
+      return writePrompt(sessionId, message)
     },
+    writePrompt,
+    promptable,
+    liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
       if (event.type === 'activity') {
