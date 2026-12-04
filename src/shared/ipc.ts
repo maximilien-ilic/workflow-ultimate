@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { efforts, type CodexModel } from './model-routing'
 import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
-import { agentConcurrency, settingsSchema, type Settings } from './settings'
+import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 
@@ -101,6 +101,8 @@ export const ipcRequestSchemas = {
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
+  'settings:getNtfy': z.strictObject({}),
+  'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:status': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:snapshot': z.object({ projectId: z.uuid() }).strict(),
@@ -389,6 +391,8 @@ interface IpcResponses {
   'diagnostics:report': string
   'settings:get': Settings
   'settings:set': null
+  'settings:getNtfy': { url: string; hasToken: boolean } | null
+  'settings:setNtfy': null
 }
 
 export type IpcChannel = keyof typeof ipcRequestSchemas

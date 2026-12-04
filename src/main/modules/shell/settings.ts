@@ -5,7 +5,7 @@ import { app } from 'electron'
 import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
-import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type Settings, type StoredSettings } from '../../../shared/settings'
+import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type NtfySettings, type Settings, type StoredSettings } from '../../../shared/settings'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
 
@@ -37,6 +37,10 @@ const settingsFile = () => join(appDirectory('config'), 'settings.json')
 export function readAppSettings(): Settings {
   const { layout, keybindings, orcaImport, theme, appearance } = readSettings(settingsFile())
   return { layout, keybindings, orcaImport, theme, appearance }
+}
+
+export function readNtfySettings(): NtfySettings | undefined {
+  return readSettings(settingsFile()).ntfy
 }
 
 export function notificationSound(): boolean {
@@ -112,6 +116,19 @@ export function registerSettings(): void {
     pending = undefined
     batch?.write(batch.settings)
   }
+
+  handle('settings:getNtfy', () => {
+    const ntfy = readNtfySettings()
+    return ntfy ? { url: ntfy.url, hasToken: Boolean(ntfy.token) } : null
+  })
+  handle('settings:setNtfy', (next) => {
+    const file = settingsFile()
+    const saved = readSettings(file)
+    const previous = saved.ntfy?.url === next?.url ? saved.ntfy?.token : undefined
+    const ntfy = next ? { url: next.url, token: next.token ?? (next.clearToken ? undefined : previous) } : undefined
+    writeSettings(file, { ...saved, ntfy })
+    return null
+  })
 
   app.once('will-quit', flush)
   handle('settings:get', () => {

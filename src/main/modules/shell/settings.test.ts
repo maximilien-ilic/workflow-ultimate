@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultSettings } from '../../../shared/layout-defaults'
-import { settingsSchema } from '../../../shared/settings'
+import { ntfySettingsSchema, settingsSchema } from '../../../shared/settings'
 import { builtInThemes, defaultThemeId } from '../../../shared/theme-settings'
 import { readSettings, writeSettings } from './settings'
 
@@ -158,4 +158,18 @@ describe('raccourcis persistés', () => {
     const keybindings = { 'shell.toggle-left': 'Ctrl+J', 'shell.toggle-right': 'Ctrl+B' }
     expect(settingsSchema.parse({ ...defaultSettings, keybindings }).keybindings).toEqual(keybindings)
   })
+})
+
+it.each([
+  ['https://ntfy.example/sujet', true],
+  ['http://127.0.0.2/sujet', true],
+  ['http://[::1]/sujet', true],
+  ['http://localhost/sujet', true],
+  ['http://localhost.example/sujet', false],
+  ['http://192.168.1.1/sujet', false],
+  ['file:///sujet', false],
+  ['https://identifiant:secret@ntfy.example/sujet', false],
+  ['https://ntfy.example/sujet?token=secret', false],
+])('valide le sujet ntfy %s', (url, accepted) => {
+  expect(ntfySettingsSchema.safeParse({ url }).success).toBe(accepted)
 })

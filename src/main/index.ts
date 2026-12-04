@@ -1,5 +1,7 @@
 import { app, dialog } from 'electron'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { createNtfyPublisher } from './modules/shell/ntfy'
+import { repoRoot } from './modules/projects/registry'
 import { registerAgentDesktop } from './modules/shell/agent-desktop'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
@@ -21,7 +23,7 @@ import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { startPtyHost } from './modules/terminals/pty-host'
-import { registerSettings } from './modules/shell/settings'
+import { readNtfySettings, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { startupSandboxError } from './modules/shell/startup-sandbox'
@@ -86,6 +88,8 @@ async function startWhenReady(): Promise<void> {
     console.error(`Chemin du socket des agents indisponible : ${String(error)}`)
     return null
   })
+  const publishNtfy = createNtfyPublisher(readNtfySettings, async (cwd) =>
+    basename(await repoRoot(cwd).catch(() => cwd)))
   const agentBins = {
     'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
     codex: process.env['WU_CODEX_BIN'] || 'codex',
@@ -124,7 +128,7 @@ async function startWhenReady(): Promise<void> {
     db.close()
   })
   const window = createMainWindow()
-  const onAgentStateChange = registerAgentDesktop(window)
+  const onAgentStateChange = registerAgentDesktop(window, publishNtfy)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
 }
