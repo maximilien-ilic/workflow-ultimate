@@ -74,6 +74,9 @@ export type PromptCatalog = {
 }
 
 const promptId = z.number().int().positive()
+const checkpointId = z.string().regex(/^\d{6}$/, 'identifiant de point de reprise attendu')
+const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
+
 export const ipcRequestSchemas = {
   'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'prompts:catalog': z.object({}).strict(),
@@ -199,6 +202,12 @@ export const ipcRequestSchemas = {
         .strict(),
     })
     .strict(),
+  // Points de reprise d'un agent (refs/wu/checkpoints/<session>) : liste, diff avec le worktree, restauration confirmée.
+  'checkpoints:list': checkpointTarget,
+  'checkpoints:diff': checkpointTarget.extend({ id: checkpointId }),
+  'checkpoints:restore': checkpointTarget.extend({
+    id: checkpointId, confirmed: z.literal(true), discardUnsaved: z.boolean(),
+  }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -309,6 +318,7 @@ export type AgentEvent = { sessionId: string; terminalId: string } & (
   | { state: AgentState; type?: never }
   | { state: 'working'; type: 'activity'; activity: AgentActivity | null }
 )
+export type Checkpoint = { id: string; createdAt: number }
 export type ChangedFile = {
   status: 'added' | 'modified' | 'deleted' | 'renamed'
   path: string
@@ -377,6 +387,9 @@ interface IpcResponses {
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
   'review:createPr': { url: string }
+  'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
+  'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:restore': null
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue

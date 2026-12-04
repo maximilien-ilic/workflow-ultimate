@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ChangedFile, ReviewCommentSide } from '../../../shared/ipc'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
+import { Checkpoints } from './Checkpoints'
 import { CommitForm } from './CommitForm'
 import { ReviewComments, type CommentAnchor, type ReviewCommentEditor } from './ReviewComments'
 import { terminalStore } from '../terminals/terminal-store'
@@ -356,6 +357,12 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
               ref={visible ? commentEditor : undefined}
               filePath={visible ? file?.path : undefined}
               anchor={visible ? activeAnchor : undefined}
+            />
+            <Checkpoints
+              {...worktree}
+              onRestored={async () => {
+                if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
+              }}
             />
             <CommitForm
               {...worktree}

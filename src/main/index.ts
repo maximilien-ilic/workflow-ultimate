@@ -16,6 +16,7 @@ import { startAgentSocket } from './modules/agents/socket'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
+import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
 import { registerReviewHandlers } from './modules/review/ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
@@ -112,12 +113,16 @@ async function startWhenReady(): Promise<void> {
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
+  registerCheckpointHandlers(db)
   registerBubbleHandlers(db)
   const socket = socketPath
     ? await startAgentSocket({
         path: socketPath,
         sessionAgent: agents.sessionAgent,
-        onEvent: agents.onSocketEvent,
+        onEvent: (event) => {
+          agents.onSocketEvent(event)
+          if (event.event.type === 'turn-finished') void checkpointAfterTurn(db, event.sessionId)
+        },
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 

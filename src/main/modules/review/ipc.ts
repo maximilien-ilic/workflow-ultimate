@@ -23,7 +23,7 @@ export async function checkedWorktree(db: DatabaseSync, projectId: string, workt
   return (await checkedWorktreeRecord(getProject(db, projectId).path, worktreePath)).path
 }
 
-async function checkedMutationWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
+export async function checkedMutationWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
   const project = await checkedProjectRepo(db, projectId)
   const worktree = await checkedWorktreeRecord(project.path, worktreePath)
   const target = await repoInfo(worktree.path)
