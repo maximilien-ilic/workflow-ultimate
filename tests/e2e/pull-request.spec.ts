@@ -46,7 +46,7 @@ case "$1 $2" in
       state=CLOSED
     fi
     number=$(cat .git/fake-pr)
-    printf '[{"number":%s,"title":"Contexte révisé","url":"https://github.com/example/projet/pull/%s","state":"%s","headRefName":"%s","headRepository":{"nameWithOwner":"example/projet"}}]\n' "$number" "$number" "$state" feat/42-contexte ;;
+    printf '[{"number":%s,"title":"Contexte révisé","url":"https://github.com/example/projet/pull/%s","state":"%s","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]\n' "$number" "$number" "$state" ;;
   'pr checks')
     if [ -f .git/fake-green ]; then echo '[{"name":"CI","bucket":"pass"}]'
     else echo '[{"name":"CI","bucket":"pending"}]'; exit 8; fi ;;

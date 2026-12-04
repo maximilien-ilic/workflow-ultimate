@@ -172,7 +172,7 @@ case "$1 $2" in
   'pr list')
     case "$*" in
       *--state=all*statusCheckRollup*)
-        printf '[{"number":24,"title":"PR de test","url":"https://github.com/example/projet/pull/24","state":"OPEN","headRefName":"%s","headRepository":{"nameWithOwner":"example/projet"},"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}]\\n' "\${4#--head=}"
+        echo '[{"number":24,"title":"PR de test","url":"https://github.com/example/projet/pull/24","state":"OPEN","headRefName":"feat/task-1-verifier-la-pr","headRepository":{"nameWithOwner":"example/projet"},"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}]'
         ;;
       *) echo '[]' ;;
     esac ;;
