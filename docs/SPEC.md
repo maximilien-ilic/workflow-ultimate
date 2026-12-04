@@ -30,11 +30,12 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
+| `knowledge` | Carte graphify d'un projet : construction à la demande, reconstruction en arrière-plan après une PR fusionnée, ouverture | `shell`, `projects`, `orchestration` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
-Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
+Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration` → `knowledge`.
 
-Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré), `knowledge` (graphify par projet),
+Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré),
 `automations` (tâches planifiées), `learning`, `plugins` (API d'extension).
 
 ## 3. Fonctionnalités v1 et critères d'acceptation
@@ -117,6 +118,13 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
 - Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
 - Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
+
+### knowledge
+- Les commandes « Construire la carte du projet » et « Ouvrir la carte du projet » (palette) agissent sur le projet sélectionné. La construction lance `graphify extract <projet> --code-only` puis `graphify cluster-only --no-label` (pas d'appel à un modèle), sans jamais écrire dans le repo ni dans son `graphify-out/` : la sortie va dans `$XDG_DATA_HOME/workflow-ultimate/knowledge/<id du projet>/`.
+- `graphify` est lancé par `execFile` (arguments en tableau) avec un délai maximal de 10 minutes ; `WU_GRAPHIFY_BIN` remplace l'exécutable. S'il est absent, l'appli le dit clairement (installation : `uv tool install graphifyy`) et ne fait rien d'autre.
+- Une seule construction à la fois dans toute l'appli ; une demande pour un projet déjà en file ou en cours rejoint celle-ci.
+- Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
+- Ouvrir la carte lance `graph.html` dans le navigateur système (`GRAPH_REPORT.md` à défaut). Sans carte, l'appli demande de la construire.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.

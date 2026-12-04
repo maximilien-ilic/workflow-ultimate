@@ -43,7 +43,11 @@ function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done'):
   )
 }
 
-export function createTaskTransitions(db: DatabaseSync, notify: (projectId: string) => void) {
+export function createTaskTransitions(
+  db: DatabaseSync,
+  notify: (projectId: string) => void,
+  onMerged: (projectId: string) => void = () => undefined,
+) {
   let closed = false
   let requested = false
   let running: Promise<void> | undefined
@@ -93,6 +97,7 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
         // La tâche peut avoir été déplacée ou la session reprise pendant la lecture réseau.
         const moved = Boolean(pr && task.status !== next && moveTask(db, task, next))
         if (refreshed || moved) notify(projectId)
+        if (moved && next === 'done') onMerged(projectId)
       } catch (error) {
         if (!closed) console.warn(`État PR de la tâche ${task.id} indisponible : ${String(error)}`)
       }

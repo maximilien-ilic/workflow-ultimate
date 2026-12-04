@@ -127,3 +127,17 @@ it('permet à un autre projet d’avancer alors qu’une lecture reste bloquée'
   expect(status()).toBe('review')
   expect(vi.mocked(resolveBranchPullRequestRepository).mock.calls.flat().sort()).toEqual(['/autre', '/projet'])
 })
+
+it('signale une seule fois le passage d’une PR liée à MERGED', async () => {
+  db.exec("UPDATE agent_sessions SET state = 'done'")
+  const onMerged = vi.fn()
+  const transitions = createTaskTransitions(db, notify, onMerged)
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'OPEN', ci: 'pass' })
+  await transitions.refresh()
+  expect(onMerged).not.toHaveBeenCalled()
+
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'MERGED', ci: 'pass' })
+  await transitions.refresh()
+  await transitions.refresh()
+  expect(onMerged).toHaveBeenCalledExactlyOnceWith('p')
+})
