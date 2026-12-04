@@ -14,23 +14,27 @@ export function createNtfyPublisher(
 ) {
   let lastSent = -Infinity
   let sending = false
-  return async ({ agent, cwd }: Pick<AgentSession, 'agent' | 'cwd'>, state: keyof typeof messages): Promise<void> => {
-    if (sending || performance.now() - lastSent < MIN_SEND_INTERVAL_MS) return
+  let timer: NodeJS.Timeout | undefined
+  const pending: string[] = []
+
+  // Une seule notification par fenêtre : les alertes reçues entre-temps sont regroupées.
+  const bodyOf = (alerts: string[]) =>
+    alerts.length === 1 ? alerts[0] : `${alerts.length} agents attendent\n${alerts.join('\n')}`
+
+  async function flush(): Promise<void> {
+    timer = undefined
+    const alerts = pending.splice(0)
+    const settings = readSettings()
+    if (!alerts.length || !settings) return
     sending = true
+    lastSent = performance.now()
     try {
-      const settings = readSettings()
-      if (!settings) return
-      const project = (await projectName(cwd)).replace(/[\r\n]/g, ' ').slice(0, MAX_PROJECT_LENGTH)
-      // Le réglage a pu changer pendant la résolution du projet.
-      const current = readSettings()
-      if (settings.url !== current?.url || settings.token !== current.token) return
-      lastSent = performance.now()
       const response = await fetch(settings.url, {
         method: 'POST',
         redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: settings.token ? { Authorization: `Bearer ${settings.token}` } : undefined,
-        body: `${project} · ${agentLabel[agent]} · ${messages[state]}`,
+        body: bodyOf(alerts),
       })
       await response.body?.cancel()
       if (!response.ok) console.warn('Échec de l’envoi de la notification ntfy.')
@@ -38,6 +42,26 @@ export function createNtfyPublisher(
       console.warn('Échec de l’envoi de la notification ntfy.')
     } finally {
       sending = false
+      schedule()
     }
+  }
+
+  function schedule(): Promise<void> | undefined {
+    if (sending || timer || !pending.length) return
+    const wait = lastSent + MIN_SEND_INTERVAL_MS - performance.now()
+    if (wait <= 0) return flush()
+    timer = setTimeout(() => void flush(), wait)
+    timer.unref()
+  }
+
+  return async ({ agent, cwd }: Pick<AgentSession, 'agent' | 'cwd'>, state: keyof typeof messages): Promise<void> => {
+    const settings = readSettings()
+    if (!settings) return
+    const project = (await projectName(cwd)).replace(/[\r\n]/g, ' ').slice(0, MAX_PROJECT_LENGTH)
+    // Le réglage a pu changer pendant la résolution du projet.
+    const current = readSettings()
+    if (settings.url !== current?.url || settings.token !== current.token) return
+    pending.push(`${project} · ${agentLabel[agent]} · ${messages[state]}`)
+    await schedule()
   }
 }
