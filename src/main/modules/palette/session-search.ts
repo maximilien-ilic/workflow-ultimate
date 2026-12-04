@@ -1,115 +1,182 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { open, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
-import { promisify } from 'node:util'
-import type { SessionHit, SessionSearchResult } from '../../../shared/ipc'
-
-const run = promisify(execFile)
+import { constants } from 'node:fs'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
+import { terminalHistorySchema, type SessionHit, type SessionSearchResult } from '../../../shared/ipc'
 
 export const MAX_RESULTS = 20
 const RG_TIMEOUT_MS = 5_000
 const RG_MAX_BUFFER = 32 * 1024 * 1024
+// Le JSON échappe chaque caractère de l'historique en six octets au maximum.
+const MAX_SCROLLBACK_BYTES = 32 * 1024 * 1024
 const EXCERPT_RADIUS = 60
 const CODEX_META_BYTES = 64 * 1024
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
-const ESCAPE = String.fromCharCode(0x1b)
-const ANSI = new RegExp(`${ESCAPE}\\[[0-9;?]*[ -/]*[@-~]`, 'g')
+const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
 export type SearchRoots = { claude: string; codex: string; scrollback: string }
 type Candidate = { path: string; text: string }
 
-async function runRipgrep(query: string, roots: string[], rg: string): Promise<string | 'missing'> {
+function runRipgrep(query: string, roots: string[], rg: string, signal?: AbortSignal): Promise<string> {
   // -F : motif littéral ; -m 1 : une ligne par fichier ; --sortr : les sessions récentes d'abord.
-  const args = ['--json', '-F', '-i', '-m', '1', '--sortr', 'modified', '-g', '*.json', '-g', '*.jsonl', '-e', query, ...roots]
-  try {
-    return (await run(rg, args, { timeout: RG_TIMEOUT_MS, maxBuffer: RG_MAX_BUFFER })).stdout
-  } catch (error) {
-    const failure = error as NodeJS.ErrnoException & { stdout?: string | Buffer }
-    if (failure.code === 'ENOENT') return 'missing'
-    // Code 1 : aucun résultat. Délai ou volume dépassé : on garde ce qui est déjà lu.
-    return failure.stdout?.toString() ?? ''
-  }
+  const args = ['--no-config', '--no-follow']
+  if (roots.length) args.push('--json', '-F', '-i', '-m', '1', '--sortr', 'modified', '-g', '*.jsonl', '-e', query, '--', ...roots)
+  else args.push('--version') // Sans chemin, vérifier seulement la présence de rg.
+  return new Promise((resolve) => {
+    let output = ''
+    const child = execFile(rg, args, {
+      signal, killSignal: 'SIGKILL', timeout: RG_TIMEOUT_MS, maxBuffer: RG_MAX_BUFFER,
+    }, (error, stdout) => {
+      // Délai ou volume dépassé : on garde ce qui est déjà lu.
+      output = error?.code === 'ENOENT' ? 'missing' : stdout
+    })
+    // L'annulation peut appeler le callback avant que le processus soit arrêté.
+    child.once('close', () => resolve(output))
+  })
 }
 
-function parseMatches(stdout: string): Candidate[] {
-  const matches: Candidate[] = []
+function* parseMatches(stdout: string): Iterable<Candidate> {
   for (const line of stdout.split('\n')) {
     try {
       const event = JSON.parse(line)
-      if (event.type === 'match' && event.data.lines.text) {
-        matches.push({ path: event.data.path.text, text: event.data.lines.text })
+      if (event.type === 'match' && typeof event.data?.path?.text === 'string' && typeof event.data.lines?.text === 'string') {
+        yield { path: event.data.path.text, text: event.data.lines.text }
       }
     } catch {
       // Dernière ligne coupée par le délai, ou sortie qui n'est pas un match.
     }
   }
-  return matches
 }
 
 function excerptAround(text: string, query: string): string {
-  const flat = text.replace(/\\[nrt"]/g, ' ').replace(/\s+/g, ' ')
-  const at = Math.max(0, flat.toLowerCase().indexOf(query.toLowerCase()))
+  const flat = text.replace(/\s+/g, ' ')
+  const at = Math.max(0, flat.toLowerCase().indexOf(query.toLowerCase().replace(/\s+/g, ' ')))
   return flat.slice(Math.max(0, at - EXCERPT_RADIUS), at + query.length + EXCERPT_RADIUS).trim()
 }
 
 const projectName = (cwd: unknown) => (typeof cwd === 'string' ? basename(cwd) : '')
 
-function parseObject(text: string): Record<string, unknown> {
+function parseJson(text: string): unknown {
   try {
-    return JSON.parse(text) as Record<string, unknown>
+    return JSON.parse(text) as unknown
   } catch {
-    return {}
+    return undefined
   }
 }
 
 async function codexProject(path: string): Promise<string> {
-  const file = await open(path, 'r')
   try {
+    await using file = await open(path, READ_FLAGS)
+    if (!(await file.stat()).isFile()) return ''
     const { buffer, bytesRead } = await file.read(Buffer.alloc(CODEX_META_BYTES), 0, CODEX_META_BYTES, 0)
     const cwd = /"cwd":("(?:[^"\\]|\\.)*")/.exec(buffer.toString('utf8', 0, bytesRead))?.[1]
-    return cwd ? projectName(JSON.parse(cwd)) : ''
+    return cwd ? projectName(parseJson(cwd)) : ''
   } catch {
     return ''
-  } finally {
-    await file.close()
   }
 }
 
-async function describe({ path, text }: Candidate, query: string, roots: SearchRoots): Promise<SessionHit | undefined> {
+async function realDirectory(path: string): Promise<string> {
+  const info = await lstat(path).catch(() => undefined)
+  return info?.isDirectory() ? realpath(path).catch(() => '') : ''
+}
+
+function isWithin(root: string, path: string): boolean {
+  if (!root || !isAbsolute(path)) return false
+  const child = relative(root, path)
+  return Boolean(child && child !== '..' && !child.startsWith(`..${sep}`))
+}
+
+async function fileInfo(path: string) {
+  // Les racines passées à rg sont déjà résolues. Un autre chemin réel indique un lien ou une substitution.
+  if (await realpath(path).catch(() => undefined) !== path) return
+  const info = await lstat(path).catch(() => undefined)
+  if (info?.isFile()) return info
+}
+
+async function describe({ path, text }: Candidate, query: string, claude: string, codex: string): Promise<SessionHit | undefined> {
   const id = UUID.exec(basename(path))?.[0]
-  if (!id) return
-  const date = (await stat(path).catch(() => undefined))?.mtime.toISOString()
-  if (!date) return
-  if (path.endsWith('.jsonl') && dirname(dirname(path)) === roots.claude) {
-    const project = projectName(parseObject(text)['cwd']) || basename(dirname(path))
-    return { source: 'claude-code', id, project, date, excerpt: excerptAround(text, query) }
+  if (!id || !path.endsWith('.jsonl')) return
+  const claudeJournal = isWithin(claude, path) && dirname(dirname(path)) === claude
+  if (!claudeJournal && !isWithin(codex, path)) return
+  const info = await fileInfo(path)
+  if (!info) return
+  const date = info.mtime.toISOString()
+  const excerpt = excerptAround(text.replace(/\\[nrt"]/g, ' '), query)
+  if (claudeJournal) {
+    const line = parseJson(text) as { cwd?: unknown } | null | undefined
+    const project = projectName(line?.cwd) || basename(dirname(path))
+    return { source: 'claude-code', id, project, date, excerpt }
   }
-  if (path.endsWith('.jsonl') && path.startsWith(roots.codex)) {
-    return { source: 'codex', id, project: await codexProject(path), date, excerpt: excerptAround(text, query) }
+  return { source: 'codex', id, project: await codexProject(path), date, excerpt }
+}
+
+async function readScrollback(path: string, signal: AbortSignal) {
+  try {
+    await using file = await open(path, READ_FLAGS)
+    const info = await file.stat()
+    if (!info.isFile() || info.size > MAX_SCROLLBACK_BYTES) return
+    const text = await file.readFile({ encoding: 'utf8', signal })
+    const history = terminalHistorySchema.safeParse(parseJson(text))
+    if (history.success) return history.data
+  } catch {
+    // Le volet peut avoir été fermé ou l'instantané supprimé pendant la recherche.
   }
-  if (path.endsWith('.json') && dirname(path) === roots.scrollback) {
-    const saved = parseObject(text)
-    const screen = typeof saved['data'] === 'string' ? saved['data'].replace(ANSI, '') : ''
-    return { source: 'terminal', id, project: projectName(saved['cwd']), date, excerpt: excerptAround(screen, query) }
+}
+
+async function searchScrollback(query: string, root: string, signal?: AbortSignal): Promise<SessionHit[]> {
+  if (!root) return []
+  const timeout = AbortSignal.timeout(RG_TIMEOUT_MS)
+  const readSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
+  const files = []
+  for (const entry of entries) {
+    if (readSignal.aborted) break
+    const id = UUID.exec(entry.name)?.[0]
+    if (!id || entry.name !== `${id}.json` || !entry.isFile()) continue
+    const path = join(root, entry.name)
+    const info = await fileInfo(path)
+    if (info) files.push({ id, path, date: info.mtime.toISOString() })
   }
+
+  const hits: SessionHit[] = []
+  const needle = query.toLowerCase()
+  for (const { id, path, date } of files.sort((a, b) => b.date.localeCompare(a.date))) {
+    if (readSignal.aborted || hits.length === MAX_RESULTS) break
+    const saved = await readScrollback(path, readSignal)
+    if (!saved) continue
+    const screen = stripVTControlCharacters(saved.data)
+    if (screen.toLowerCase().includes(needle)) {
+      hits.push({ source: 'terminal', id, project: projectName(saved.cwd), date, excerpt: excerptAround(screen, query) })
+    }
+  }
+  return hits
 }
 
 export async function searchSessions(
   query: string,
   roots: SearchRoots,
   rg = 'rg',
+  signal?: AbortSignal,
 ): Promise<SessionSearchResult> {
-  const existing = [roots.claude, roots.codex, roots.scrollback].filter((root) => existsSync(root))
-  const stdout = await runRipgrep(query, existing, rg)
+  const [claude, codex, scrollback] = await Promise.all([
+    realDirectory(roots.claude), realDirectory(roots.codex), realDirectory(roots.scrollback),
+  ])
+  signal?.throwIfAborted()
+  const stdout = await runRipgrep(query, [claude, codex].filter(Boolean), rg, signal)
+  signal?.throwIfAborted()
   if (stdout === 'missing') return { hits: [], unavailable: true }
   const hits: SessionHit[] = []
   for (const match of parseMatches(stdout)) {
-    const hit = await describe(match, query, roots)
+    signal?.throwIfAborted()
+    const hit = await describe(match, query, claude, codex)
     if (hit) hits.push(hit)
     if (hits.length === MAX_RESULTS) break
   }
-  return { hits, unavailable: false }
+  hits.push(...await searchScrollback(query, scrollback, signal))
+  signal?.throwIfAborted()
+  return { hits: hits.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_RESULTS), unavailable: false }
 }
 
 export const sessionRoots = (home: string, scrollback: string): SearchRoots => ({

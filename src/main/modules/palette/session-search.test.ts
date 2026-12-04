@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -39,9 +39,21 @@ it('passes the literal query as an argument array to ripgrep', async () => {
   const query = '--files; $(touch hacked)'
   await searchSessions(query, roots, fakeRg)
   const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
-  expect(args).toContain('-F')
+  expect(args).toEqual(expect.arrayContaining(['-F', '--no-config', '--no-follow']))
   expect(args[args.indexOf('-e') + 1]).toBe(query)
-  expect(args.slice(-3)).toEqual([roots.claude, roots.codex, roots.scrollback])
+  expect(args.slice(args.indexOf('--') + 1)).toEqual([roots.claude, roots.codex])
+})
+
+it('does not perform an implicit ripgrep search when the journal roots are missing', async () => {
+  installFakeRg([], 1)
+  rmSync(roots.claude, { recursive: true })
+  rmSync(roots.codex, { recursive: true })
+  rmSync(roots.scrollback, { recursive: true })
+
+  await expect(searchSessions('migration', roots, fakeRg)).resolves.toEqual({ hits: [], unavailable: false })
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args).toContain('--version')
+  expect(args).not.toContain('-e')
 })
 
 it('describes a Claude Code hit with its session, project, date and excerpt', async () => {
@@ -68,6 +80,21 @@ it('reads the project of a Codex session from its first line', async () => {
   expect(hits[0]).toMatchObject({ source: 'codex', id: codexId, project: 'codex-proj' })
 })
 
+it('rejects candidates in sibling directories and across symbolic links', async () => {
+  const sibling = `${roots.codex}-archive`
+  mkdirSync(sibling)
+  const outside = join(sibling, `${codexId}.jsonl`)
+  const content = JSON.stringify({ cwd: '/home/x/outside', text: 'migration' })
+  writeFileSync(outside, content)
+  const linkedDirectory = join(roots.codex, 'linked')
+  symlinkSync(sibling, linkedDirectory)
+  const link = join(roots.codex, `rollout-${codexId}.jsonl`)
+  symlinkSync(outside, link)
+  installFakeRg([outside, join(linkedDirectory, `${codexId}.jsonl`), link].map((path) => matchEvent(path, content)))
+
+  await expect(searchSessions('migration', roots, fakeRg)).resolves.toEqual({ hits: [], unavailable: false })
+})
+
 it('decodes and cleans a saved scrollback', async () => {
   const file = join(roots.scrollback, `${paneId}.json`)
   const content = JSON.stringify({ cwd: '/home/x/shell-proj', cols: 80, rows: 24, data: '\u001b[32mOK\u001b[0m build échoué\r\n' })
@@ -75,6 +102,21 @@ it('decodes and cleans a saved scrollback', async () => {
   installFakeRg([matchEvent(file, content)])
   const { hits } = await searchSessions('échoué', roots, fakeRg)
   expect(hits[0]).toMatchObject({ source: 'terminal', id: paneId, project: 'shell-proj', excerpt: 'OK build échoué' })
+})
+
+it('matches quoted terminal text after JSON decoding and ignores history metadata', async () => {
+  const file = join(roots.scrollback, `${paneId}.json`)
+  const text = 'status: "ready"'
+  writeFileSync(file, JSON.stringify({
+    cwd: '/home/x/metadata', cols: 80, rows: 24, data: 'status: \u001b[32m"ready"\u001b[0m\r\n',
+  }))
+  installFakeRg([], 1)
+  const linked = join(roots.scrollback, `${codexId}.json`)
+  symlinkSync(file, linked)
+
+  const { hits } = await searchSessions(text, roots, fakeRg)
+  expect(hits).toEqual([expect.objectContaining({ source: 'terminal', id: paneId, excerpt: text })])
+  await expect(searchSessions('metadata', roots, fakeRg)).resolves.toEqual({ hits: [], unavailable: false })
 })
 
 it('ignores files that are not sessions and caps the result count', async () => {
