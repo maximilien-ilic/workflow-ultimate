@@ -5,7 +5,8 @@ import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } 
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
-import { shellEnv, type Terminals } from '../terminals/ipc'
+import type { Terminals } from '../terminals/ipc'
+import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { codexArgs } from './codex'
 import type { AgentKind, AgentSocketEvent } from './socket'
@@ -194,7 +195,7 @@ export function registerAgentHandlers(
         cwd,
         file: opts.bins[agent],
         args,
-        env: { ...shellEnv(), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
+        env: { ...agentEnv(agent), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
         cols: req.cols,
         rows: req.rows,
       })
