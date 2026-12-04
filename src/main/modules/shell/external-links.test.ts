@@ -43,6 +43,27 @@ describe('liens externes des terminaux', () => {
     expect(showMessageBox.mock.calls.at(-1)?.at(-1)).toMatchObject({ detail: 'https://docs.example/page' })
   })
 
+  it.each(['http://localhost:5173/', 'http://127.0.0.1:3000/a', 'http://[::1]:8080/'])('ouvre directement le serveur local %s', async (url) => {
+    await open(url)
+    expect(showMessageBox).not.toHaveBeenCalled()
+    expect(openExternal).toHaveBeenCalledWith(url)
+  })
+
+  it.each(['http://localhost/', 'http://localhost.evil.example:3000/', 'http://127.0.0.2:3000/'])(
+    'garde la confirmation pour %s',
+    async (url) => {
+      showMessageBox.mockResolvedValueOnce({ response: 1 })
+      await open(url)
+      expect(showMessageBox).toHaveBeenCalled()
+      expect(openExternal).not.toHaveBeenCalled()
+    })
+
+  it('refuse un serveur local demandé depuis un autre frame', async () => {
+    const iframe = { sender: {}, senderFrame: { url: rendererUrl(), parent: {} } }
+    await expect(open('http://localhost:5173/', iframe)).rejects.toThrow(/non autorisé/)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
   it("une origine voisine n'est pas confondue avec une origine autorisée", async () => {
     showMessageBox.mockResolvedValueOnce({ response: 1 })
     await open('https://github.com.evil.example/x')
