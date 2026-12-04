@@ -8,16 +8,18 @@ const DOTENV_FILE = /^\.env(?:\.|$)/
 const PRIVATE_KEY = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/
 const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/
 const AWS_KEY = /\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}\b|aws_secret_access_key\s*['"]?\s*[:=]\s*['"]?[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/]))/i
-const OPENAI_KEY = /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/
+const OPENAI_KEY = /\bsk-(?:(?:proj-|svcacct-|admin-)[A-Za-z0-9_-]{48,}|[A-Za-z0-9]{48}(?![A-Za-z0-9_-]))/
 const ANTHROPIC_KEY = /\bsk-ant-[A-Za-z0-9_-]{20,}/
-const DISABLED_TEST = /\b(?:(?:test|it|describe|suite|specify|context)\.(?:skip|only|todo|fixme|skipIf|runIf|concurrent\.(?:skip|only)|serial\.(?:skip|only))|(?:xit|xtest|xdescribe|xspecify|fit|fdescribe|pending))\s*(?:\(|\.each\b|\??\.)|\b(?:pytest\.mark\.(?:skip|skipif)|unittest\.skip(?:If|Unless)?|(?:t|this)\.skip\s*\()/
-const CONTENT_RULES = [
+const DISABLED_TEST = /\b(?:(?:test|it|describe|suite|specify|context)\.(?:skip|only|todo|fixme|skipIf|runIf|concurrent\.(?:skip|only)|serial\.(?:skip|only))|(?:xit|xtest|xdescribe|xspecify|fdescribe))\s*(?:\(|\.each\b|\??\.)|\b(?:pytest\.mark\.(?:skip|skipif)|unittest\.skip(?:If|Unless)?|(?:t|this)\.skip\s*\()/
+const FOCUSED_TEST = /(?:^|;)[ \t]*fit[ \t]*(?:\(|\.each\b)/m
+const PENDING_TEST = /(?:^|;)[ \t]*pending[ \t]*\(/m
+const TEST_PATH = /(?:^|\/)(?:tests?|specs?|__tests__)\/|\.(?:test|spec)\.[^/]+$/
+const SECRET_RULES = [
   [PRIVATE_KEY, 'En-tête de clé privée'],
   [GITHUB_TOKEN, 'Jeton GitHub potentiel'],
   [AWS_KEY, 'Clé AWS potentielle'],
   [OPENAI_KEY, 'Clé OpenAI potentielle'],
   [ANTHROPIC_KEY, 'Clé Anthropic potentielle'],
-  [DISABLED_TEST, 'Marqueur de test désactivé ou exclusif'],
 ] as const
 
 const DIFF = [
@@ -58,9 +60,16 @@ async function inspectFile(repo: string, file: ChangedFile, refs: string[]): Pro
     : addedLines(await runGit(repo, [
       ...DIFF, '--unified=0', '--output-indicator-new=+', ...refs, '--', path,
     ]))
-  if (text === undefined) add('Nouveau fichier de plus de 5 Mo')
-  else for (const [pattern, reason] of CONTENT_RULES) {
+  if (text === undefined) {
+    add('Nouveau fichier de plus de 5 Mo')
+    return alerts
+  }
+  for (const [pattern, reason] of SECRET_RULES) {
     if (pattern.test(text)) add(reason)
+  }
+  // Jasmine appelle pending() sans argument, comme peuvent le faire des fonctions ordinaires.
+  if (DISABLED_TEST.test(text) || FOCUSED_TEST.test(text) || (TEST_PATH.test(path) && PENDING_TEST.test(text))) {
+    add('Marqueur de test désactivé ou exclusif')
   }
   return alerts
 }

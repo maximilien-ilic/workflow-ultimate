@@ -32,6 +32,7 @@ describe('garde-fous de revue', () => {
     ['AWS', () => 'AK' + 'IA' + 'B'.repeat(16)],
     ['AWS', () => 'AWS_SECRET_ACCESS_KEY=' + 'c'.repeat(40)],
     ['OpenAI', () => 'sk-' + 'proj-' + 'd'.repeat(60)],
+    ['OpenAI', () => 'sk-' + 'd'.repeat(48)],
     ['Anthropic', () => 'sk-' + 'ant-api03-' + 'e'.repeat(95)],
   ] as const)('détecte %s dans un fichier sélectionné sans renvoyer sa valeur', async (label, fake) => {
     write('config.txt', fake())
@@ -39,6 +40,26 @@ describe('garde-fous de revue', () => {
     expect(alerts).toEqual([{ path: 'config.txt', reason: expect.stringContaining(label) }])
     expect(JSON.stringify(alerts)).not.toContain(fake())
   })
+
+  it.each([
+    ['terminal.ts', 'x.fit()'],
+    ['terminal.ts', 'fitAddon.fit()'],
+    ['terminal.ts', 'model.fit(x)'],
+    ['terminal.ts', 'const pending = queue.isPending\npending()'],
+    ['spinner.css', '.sk-circle-fade-animation-slow { opacity: 0 }'],
+  ])('ignore les appels et sélecteurs ordinaires dans %s (%s)', async (path, content) => {
+    write(path, content)
+    expect(await reviewGuards(repo, [path])).toEqual([])
+  })
+
+  it.each(['  fit("seul", () => {})', '  pending()', '  xit("désactivé", () => {})'])(
+    'signale toujours un marqueur de test autonome (%s)', async (content) => {
+      write('suite.spec.ts', content)
+      expect(await reviewGuards(repo, ['suite.spec.ts'])).toEqual([
+        { path: 'suite.spec.ts', reason: expect.stringContaining('test') },
+      ])
+    },
+  )
 
   it('limite le commit aux fichiers cochés et aux lignes ajoutées', async () => {
     write('.env.local', 'VARIABLE=exemple\n')
