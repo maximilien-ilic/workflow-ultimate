@@ -12,18 +12,17 @@ const maxLineBytes = 64 * 1024
 const maxSocketPathBytes = 107
 const unavailableRuntimeErrors = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'])
 const agentKind = z.enum(['claude-code', 'codex'])
-const event = z.union([
+export const agentHookEventSchema = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
-  z.strictObject({ type: z.literal('pty-exit'), code: z.number().int().nullable() }),
   z.strictObject({
     type: z.literal('activity'),
     activity: z.enum(['code', 'tests', 'review', 'other']) satisfies z.ZodType<AgentActivity>,
   }),
-]) satisfies z.ZodType<AgentEvent | { type: 'activity'; activity: AgentActivity }>
+]) satisfies z.ZodType<Exclude<AgentEvent, { type: 'pty-exit' }> | { type: 'activity'; activity: AgentActivity }>
 const envelope = z.strictObject({
   sessionId: z.uuid(),
   agent: agentKind,
-  event,
+  event: agentHookEventSchema,
   ts: z.number().int().nonnegative(),
   externalId: z.uuid().optional(),
 })
