@@ -270,9 +270,11 @@ it('demande aussi headRefName à gh et retient la PR de la branche exacte', asyn
   await expect(readBranchPullRequest(repo, 'feat/42-contexte', 0)).resolves.toMatchObject({ number: 9, state: 'OPEN' })
 })
 
-it('avec une branche attendue, refuse un HEAD ailleurs avant de chercher une PR', async () => {
+it('avec une branche attendue, ne lit aucun contexte si HEAD est ailleurs', async () => {
   fakeGh('echo "[]"')
   git('switch', '-qc', 'autre-branche')
-  await expect(readPullRequest(repo, () => true, 'feat/42-contexte')).rejects.toThrow(/branche a changé/)
+  await expect(readPullRequest(repo, () => true, 'feat/42-contexte')).resolves.toEqual({
+    kind: 'unavailable', message: 'La branche du worktree a changé.',
+  })
   await expect(readPullRequest(repo, () => true, 'autre-branche')).resolves.toMatchObject({ kind: 'draft', branch: 'autre-branche' })
 })

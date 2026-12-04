@@ -168,7 +168,7 @@ export async function readWorktreePrState(repo: string, branch: string, commit: 
 }
 
 async function draftFor(repo: string, branch: string, inferIssue: boolean): Promise<PullRequestContext> {
-  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b'])).split('\0')
+  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b', `refs/heads/${branch}`, '--'])).split('\0')
   const body = parts.join('\0').trim()
   const issue = inferIssue ? /^(?:feat|fix|chore)\/(\d+)(?:-|$)/.exec(branch)?.[1] : undefined
   const closes = issue && `Closes #${issue}`
@@ -182,13 +182,15 @@ async function draftFor(repo: string, branch: string, inferIssue: boolean): Prom
   return { kind: 'draft', branch, title: (title || branch).slice(0, 256), body: description }
 }
 
-// `expectedBranch` : la branche que l'appelant publie. Le contexte est lu pour cette branche seulement ;
-// si HEAD en est parti, rien n'est lu (la PR d'une autre branche ne doit jamais être rendue).
+// `expectedBranch` : la branche que l'appelant publie. Si HEAD en est parti, aucun contexte n'est lu :
+// la PR d'une autre branche ne doit jamais être rendue.
 export async function readPullRequest(
   repo: string, inferIssue: (branch: string) => boolean = () => true, expectedBranch?: string,
 ): Promise<PullRequestContext> {
   const [branch, remotes] = await Promise.all([currentBranch(repo), runGit(repo, ['remote'])])
-  if (expectedBranch !== undefined && branch !== expectedBranch) throw new Error(BRANCH_CHANGED)
+  if (expectedBranch !== undefined && branch !== expectedBranch) {
+    return { kind: 'unavailable', message: 'La branche du worktree a changé.' }
+  }
   if (!branch) return { kind: 'unavailable', message: 'Sélectionnez un worktree rattaché à une branche.' }
   if (!remotes) return { kind: 'unavailable', message: 'Aucun dépôt distant configuré.' }
   const target = await pullRequestTarget(repo, branch)
