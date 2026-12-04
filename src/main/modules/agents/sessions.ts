@@ -18,7 +18,11 @@ type Live = {
   owner: WebContents
   activitySince?: number
   activityTimer?: ReturnType<typeof setTimeout>
+  // Instant de la fin de tour dans laquelle un prompt a déjà été écrit : un seul envoi par fin de tour.
+  promptedDone?: number
 }
+
+const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -48,6 +52,12 @@ export type AgentSessions = {
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
+  // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
+  writePrompt(sessionId: string, message: string): Promise<void>
+  // État d'une session dont le processus vit dans cette exécution, sinon undefined.
+  liveState(sessionId: string): AgentState | undefined
+  // Vrai quand writePrompt est accepté maintenant : tour fini et rien n'a encore été écrit dans ce tour.
+  promptable(sessionId: string): boolean
 }
 
 export function registerAgentHandlers(
@@ -255,6 +265,35 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function promptable(sessionId: string): boolean {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    return Boolean(session && saved?.state === 'done' && session.promptedDone !== saved.updated_at)
+  }
+
+  async function writePrompt(sessionId: string, message: string): Promise<void> {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    if (!session || !saved || !promptable(sessionId)) throw new Error(NOT_AVAILABLE)
+    const { owner } = session
+    // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
+    const codex = saved.agent === 'codex'
+    if (codex) apply(sessionId, { type: 'prompt-submitted' })
+    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
+    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
+    session.promptedDone = saved.updated_at
+    try {
+      await terminals.writeConfirmed(session.terminalId, owner, message)
+    } catch (error) {
+      if (session.promptedDone === saved.updated_at) session.promptedDone = undefined
+      if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+        // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+        apply(sessionId, { type: 'turn-finished' }, { announce: false })
+      }
+      throw error
+    }
+  }
+
   return {
     start,
     isOpen: (id) => live.has(id),
@@ -265,22 +304,13 @@ export function registerAgentHandlers(
     }).length,
     async writeReview(sessionId, cwd, owner, message) {
       const session = live.get(sessionId)
-      const saved = row(sessionId)
-      if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
-        throw new Error('Le message doit être envoyé à un agent disponible dans ce worktree.')
-      // Codex signale la fin du tour. L'envoi depuis la revue donne aussi son point de départ.
-      const codex = saved.agent === 'codex'
-      if (codex) apply(sessionId, { type: 'prompt-submitted' })
-      try {
-        await terminals.writeConfirmed(session.terminalId, owner, message)
-      } catch (error) {
-        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-          apply(sessionId, { type: 'turn-finished' }, { announce: false })
-        }
-        throw error
-      }
+      if (!session || session.owner !== owner || row(sessionId)?.cwd !== cwd)
+        throw new Error(NOT_AVAILABLE)
+      return writePrompt(sessionId, message)
     },
+    writePrompt,
+    promptable,
+    liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
     onSocketEvent({ agent, sessionId, event, externalId, ts }) {
       if (event.type === 'activity') {

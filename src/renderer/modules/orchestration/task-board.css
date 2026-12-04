@@ -150,3 +150,20 @@
 .task-card-labels [data-ci='pass'] { color: var(--ok); }
 .task-card-labels [data-ci='pending'] { color: var(--warn); }
 .task-card-labels [data-ci='fail'] { color: var(--error); }
+
+.recipe-panel ul {
+  display: grid;
+  gap: var(--gap);
+  padding: 0;
+  list-style: none;
+}
+
+.recipe-panel li[data-status='failed'] {
+  border-left: 3px solid var(--warn);
+}
+
+.recipe-panel pre {
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}

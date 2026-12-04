@@ -18,11 +18,14 @@ import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { registerReviewHandlers } from './modules/review/ipc'
 import { registerKnowledgeHandlers } from './modules/knowledge/ipc'
+import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
+import { registerRecipes } from './modules/orchestration/recipes-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
+import { registerSessionSearch } from './modules/palette/ipc'
 import { startPtyHost } from './modules/terminals/pty-host'
 import { readNtfySettings, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
@@ -81,6 +84,7 @@ async function startWhenReady(): Promise<void> {
   const ptyHost = startPtyHost()
   const terminals = registerTerminalHandlers(ptyHost)
   const flushTerminalHistory = registerTerminalHistory(join(dataDir(), 'terminal-history'), terminals)
+  registerSessionSearch(db, join(dataDir(), 'terminal-history'))
 
   // Agents : les hooks appellent wu-notify avec le Node embarqué (ELECTRON_RUN_AS_NODE) ; il écrit sur le socket.
   // Toute erreur de socket (EACCES sur XDG_RUNTIME_DIR, chemin occupé…) est isolée : la fenêtre s'ouvre,
@@ -113,6 +117,8 @@ async function startWhenReady(): Promise<void> {
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const knowledge = registerKnowledgeHandlers(db, process.env['WU_GRAPHIFY_BIN'] || 'graphify')
   const tasks = registerTaskHandlers(db, agents, (projectId) => void knowledge.rebuildIfBuilt(projectId))
+  registerAgentQueue(db, agents)
+  const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   registerBubbleHandlers(db)
   const socket = socketPath
@@ -125,6 +131,7 @@ async function startWhenReady(): Promise<void> {
 
   app.on('will-quit', () => {
     tasks.close()
+    recipes.close()
     void socket?.close()
     ptyHost.stop()
     db.close()

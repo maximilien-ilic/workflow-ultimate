@@ -94,3 +94,4 @@
   scrollbar-color: var(--muted) transparent;
 }
 .terminal-search { align-self: end; margin-block-end: 4px; }
+.terminal-local-link { display: flex; justify-content: flex-end; }
