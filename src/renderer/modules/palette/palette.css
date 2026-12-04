@@ -55,3 +55,8 @@
 .command-palette label input {
   margin-inline-start: 0.5rem;
 }
+
+.palette-hint {
+  color: var(--fg-muted);
+  font-size: 0.85em;
+}

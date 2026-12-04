@@ -118,6 +118,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
 - Chaque action a un raccourci modifiable, et les raccourcis apparaissent dans la palette.
+- Un texte précédé de `?` (« ?migration ») cherche dans toutes les sessions avec `rg` (ripgrep) : journaux de Claude Code (`~/.claude/projects/*/*.jsonl`), de Codex (`~/.codex/sessions`) et scrollback sauvegardé de l’appli. `rg` est lancé par `execFile` (arguments en tableau, motif littéral `-F`, insensible à la casse, une ligne par fichier), avec un délai de 5 s et au plus 20 résultats, les plus récents d’abord. Chaque résultat affiche l’agent (ou « Terminal »), le projet, la date et un extrait, sans le copier dans l’appli ni dans SQLite (aucune migration). Choisir un résultat montre le volet s’il est ouvert, ou reprend la session de l’appli correspondante. Un journal sans session de l’appli reste listé, marqué « hors de l’appli », et ne se rouvre pas. Si `rg` est absent, la palette l’indique clairement. Au moins 2 caractères.
 
 ## 4. Stack technique
 

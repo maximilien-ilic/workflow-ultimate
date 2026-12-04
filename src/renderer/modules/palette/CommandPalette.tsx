@@ -5,6 +5,11 @@ import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, typ
 import { Shortcut } from './Shortcut'
 import './palette.css'
 
+const SESSION_PREFIX = '?'
+const MIN_SESSION_QUERY = 2
+const SESSION_SEARCH_DELAY_MS = 250
+export type SessionSearchOutcome = { query: string; commands: readonly Command[]; message?: string }
+
 function eventKeybinding(event: KeyboardEvent): string | null {
   if (event.getModifierState('AltGraph')) return null
   if (!event.ctrlKey && !event.altKey && !event.metaKey) return null
@@ -21,11 +26,13 @@ export function CommandPalette({
   keybindings,
   onKeybindingChange,
   discover,
+  searchSessions,
 }: {
   enabled: boolean
   keybindings: Keybindings
   onKeybindingChange: (id: string, keybinding: string) => void
   discover?: () => Promise<readonly Command[]>
+  searchSessions?: (query: string) => Promise<Omit<SessionSearchOutcome, 'query'>>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -41,8 +48,16 @@ export function CommandPalette({
   const [editing, setEditing] = useState<Command | null>(null)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
+  const [found, setFound] = useState<SessionSearchOutcome>({ query: '', commands: [] })
+  const sessionMode = query.startsWith(SESSION_PREFIX)
+  const sessionQuery = sessionMode ? query.slice(SESSION_PREFIX.length).trim() : ''
   const candidates = query.trim() ? [...commands, ...discovered] : commands.filter(({ searchOnly }) => !searchOnly)
-  const matches = findCommands(candidates, query)
+  const sessionSearchReady = sessionQuery.length >= MIN_SESSION_QUERY
+  const matches = sessionMode ? (found.query === sessionQuery ? found.commands : []) : findCommands(candidates, query)
+  const emptyMessage = !sessionMode ? 'Aucune commande trouvée.'
+    : !sessionSearchReady ? 'Tapez au moins 2 caractères après le ?.'
+    : found.query !== sessionQuery ? 'Recherche dans les sessions…'
+    : found.message ?? 'Aucune session trouvée.'
   const selected = matches[Math.min(active, matches.length - 1)]
   const selectedId = selected && `${listId}-${selected.id}`
 
@@ -89,6 +104,23 @@ export function CommandPalette({
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [commands, enabled, keybindings, show])
+
+  useEffect(() => {
+    if (!sessionSearchReady || !searchSessions) return
+    let current = true
+    const timer = setTimeout(() => {
+      searchSessions(sessionQuery)
+        .catch((error: unknown) => {
+          console.error(error)
+          return { commands: [], message: 'La recherche dans les sessions a échoué.' }
+        })
+        .then((outcome) => { if (current) setFound({ ...outcome, query: sessionQuery }) })
+    }, SESSION_SEARCH_DELAY_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [searchSessions, sessionQuery, sessionSearchReady])
 
   useEffect(() => {
     if (dialog.current?.open && selectedId) {
@@ -173,7 +205,8 @@ export function CommandPalette({
             </li>
           ))}
         </ul>
-        {!matches.length && <p role="status">Aucune commande trouvée.</p>}
+        <p className="palette-hint">Tapez ? puis un texte pour chercher dans toutes les sessions.</p>
+        {!matches.length && <p role="status">{emptyMessage}</p>}
         <div className="palette-actions">
           <button
             type="button"

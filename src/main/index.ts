@@ -19,6 +19,7 @@ import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
+import { registerSessionSearch } from './modules/palette/ipc'
 import { startPtyHost } from './modules/terminals/pty-host'
 import { registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
@@ -77,6 +78,7 @@ async function startWhenReady(): Promise<void> {
   const ptyHost = startPtyHost()
   const terminals = registerTerminalHandlers(ptyHost)
   const flushTerminalHistory = registerTerminalHistory(join(dataDir(), 'terminal-history'), terminals)
+  registerSessionSearch(db, join(dataDir(), 'terminal-history'))
 
   // Agents : les hooks appellent wu-notify avec le Node embarqué (ELECTRON_RUN_AS_NODE) ; il écrit sur le socket.
   // Toute erreur de socket (EACCES sur XDG_RUNTIME_DIR, chemin occupé…) est isolée : la fenêtre s'ouvre,
