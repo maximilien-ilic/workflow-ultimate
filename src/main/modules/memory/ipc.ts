@@ -58,7 +58,7 @@ export function registerMemory(db: DatabaseSync) {
     withDirectory(path, false, (dir) => {
       if (!notes(dir).some((note) => note.id === id)) throw new Error('Note inconnue')
     })
-    await shell.openExternal('obsidian://open?' + new URLSearchParams({ path: join(path, id) }))
+    await shell.openExternal('obsidian://open?path=' + encodeURIComponent(join(path, id)))
     return null
   })
   return async (cwd: string, prompt: string) => {

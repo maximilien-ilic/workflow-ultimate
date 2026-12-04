@@ -1,5 +1,5 @@
 import { Boxes, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
-import { useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
@@ -50,6 +50,8 @@ export function ProjectSidebar({ workspace, picker }: {
   const [projectRemoval, setProjectRemoval] = useState<{ project: Project; taskCount: number }>()
   const projectConfirmation = useRef<HTMLDialogElement>(null)
   const removalOpener = useRef<HTMLButtonElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const focusAddAfterRemoval = useRef(false)
   const rows: Row[] = groups.flatMap(({ project, worktrees }) => [
     { key: project.id, project },
     ...(collapsed.has(project.id)
@@ -64,6 +66,14 @@ export function ProjectSidebar({ workspace, picker }: {
   const tabStop = rows.some(({ key }) => key === focusKey) ? focusKey : rows[0]?.key
   const label = selected && selectionLabel(selected)
   const pickerMessages = picker.source === 'sidebar' ? picker.messages : []
+
+  // Le bouton est désactivé pendant une opération ou un scan : le focus attend qu’il soit actif.
+  const addDisabled = busy || picker.pending
+  useEffect(() => {
+    if (addDisabled || !focusAddAfterRemoval.current) return
+    focusAddAfterRemoval.current = false
+    addButton.current?.focus()
+  }, [addDisabled])
 
   async function run(action: () => Promise<unknown>) {
     setMessages([])
@@ -181,6 +191,7 @@ export function ProjectSidebar({ workspace, picker }: {
         return
       }
       closeRemoval(projectConfirmation.current)
+      focusAddAfterRemoval.current = true
       await refresh()
     })
   }
@@ -222,7 +233,7 @@ export function ProjectSidebar({ workspace, picker }: {
     <section aria-label="Projets" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
       <header className="project-toolbar">
         <h2>Projets</h2>
-        <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Ajouter un dépôt…"
+        <button ref={addButton} type="button" className="project-icon" disabled={addDisabled} aria-label="Ajouter un dépôt…"
           title="Ajouter un dépôt…" onClick={() => void picker.pick('repo', 'sidebar')}>
           <FolderPlus size={16} aria-hidden="true" />
         </button>

@@ -45,6 +45,7 @@ vi.mock('./single-instance', () => ({ showMainWindow: mocks.showWindow }))
 vi.mock('./settings', () => ({ notificationSound: mocks.sound, setNotificationSound: mocks.setSound }))
 
 const { registerAgentDesktop } = await import('./agent-desktop')
+const publishNtfy = vi.fn(async () => {})
 const session: AgentSession = {
   id: 'session',
   agent: 'claude-code',
@@ -72,7 +73,7 @@ afterEach(() => {
 })
 
 it('garde le badge tant qu’au moins une session attend, même si la fenêtre a le focus', () => {
-  const change = registerAgentDesktop(window(true))
+  const change = registerAgentDesktop(window(true), publishNtfy)
   const second = { ...session, id: 'second' }
   change(session)
   change(second)
@@ -82,13 +83,14 @@ it('garde le badge tant qu’au moins une session attend, même si la fenêtre a
   expect(mocks.setImage).toHaveBeenCalledTimes(2)
   expect(mocks.setImage.mock.calls[0]).not.toEqual(mocks.setImage.mock.calls[1])
   expect(mocks.notifications).not.toHaveBeenCalled()
+  expect(publishNtfy).not.toHaveBeenCalled()
 })
 
 it('notifie les attentes et les fins en arrière-plan et sélectionne le terminal au clic', () => {
   const retain = vi.spyOn(Set.prototype, 'add')
   const release = vi.spyOn(Set.prototype, 'delete')
   const mainWindow = window(false)
-  const change = registerAgentDesktop(mainWindow)
+  const change = registerAgentDesktop(mainWindow, publishNtfy)
   change({ ...session, state: 'working' })
   change(session)
   change({ ...session, state: 'done' })
@@ -116,9 +118,18 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })
 
+it('publie les attentes et erreurs en arrière-plan via ntfy', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  const failed = { ...session, state: 'error' } as const
+  change(session)
+  change({ ...session, state: 'done' })
+  change(failed)
+  expect(publishNtfy.mock.calls).toEqual([[session, 'waiting'], [failed, 'error']])
+})
+
 it('ferme les plus anciennes notifications si le bureau ne signale aucune fermeture', () => {
   const mainWindow = window(false)
-  const change = registerAgentDesktop(mainWindow)
+  const change = registerAgentDesktop(mainWindow, publishNtfy)
   for (let i = 0; i < 65; i++) change({ ...session, terminalId: `terminal-${i}` })
 
   expect(mocks.shown).toHaveBeenCalledTimes(65)
@@ -131,7 +142,7 @@ it('ferme les plus anciennes notifications si le bureau ne signale aucune fermet
 
 it('conserve la notification visuelle quand le son est coupé', () => {
   mocks.sound.mockReturnValue(false)
-  registerAgentDesktop(window(false))(session)
+  registerAgentDesktop(window(false), publishNtfy)(session)
   expect(mocks.notifications).toHaveBeenCalledOnce()
   expect(mocks.send).not.toHaveBeenCalled()
 })
@@ -140,7 +151,7 @@ it('conserve la notification visuelle quand le son est coupé', () => {
 it('affiche le tray et la notification même si le réglage sonore est illisible', () => {
   mocks.sound.mockImplementation(() => { throw new Error('EACCES') })
   const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const change = registerAgentDesktop(window(false))
+  const change = registerAgentDesktop(window(false), publishNtfy)
   change(session)
   expect(mocks.menu).toHaveBeenCalledOnce()
   expect(mocks.shown).toHaveBeenCalledOnce()
@@ -151,7 +162,7 @@ it('affiche le tray et la notification même si le réglage sonore est illisible
 it('signale un refus d’écriture et remet le menu à sa dernière valeur effective', () => {
   mocks.setSound.mockImplementation(() => { throw new Error('EACCES') })
   const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  registerAgentDesktop(window(false))
+  registerAgentDesktop(window(false), publishNtfy)
   const checkbox = () => mocks.menu.mock.lastCall?.[0].find(({ type }) => type === 'checkbox')
   expect(checkbox()?.checked).toBe(true)
   checkbox()?.click?.({ checked: false } as MenuItem, undefined, {} as Electron.KeyboardEvent)

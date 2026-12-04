@@ -16,6 +16,7 @@ import { RESTORED_SEPARATOR, trackTerminalHistory } from './terminal-history'
 import { ansiColors } from './ansi-colors'
 import { chunksForWrite } from './chunks'
 import { unseen } from './unseen'
+import { localLinks } from './local-links'
 
 type Props = {
   id: string
@@ -186,6 +187,7 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
       }
       if (event.id !== id) return
       if (event.type === 'data') {
+        localLinks.note(cwd, event.data)
         if (ready) show(event.data, event.offset, event.data.length)
         else {
           // Non acquittée, la file est déjà bornée par le contrôle de flux du main (pause du PTY) ;

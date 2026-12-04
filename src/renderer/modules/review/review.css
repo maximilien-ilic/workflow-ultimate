@@ -104,6 +104,21 @@
   font-weight: 600;
 }
 .commit-form textarea { flex: 1 1 160px; min-height: 3em; }
+.commit-guard {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--warn);
+}
+.commit-guard-alert {
+  flex: 1 1 100%;
+  max-height: 8em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .review-comments { overflow: auto; }
 .review-comments h3 { margin: 8px 0; }
 .review-comments label { display: inline-flex; gap: 6px; align-items: center; }

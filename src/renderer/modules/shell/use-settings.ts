@@ -10,14 +10,14 @@ export function useSettings() {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
 
-  const update = useCallback(async (change: (previous: Settings) => Settings) => {
+  const update = useCallback(async (change: (previous: Settings) => Settings, appearance?: Appearance) => {
     if (!current.current) return false
     const next = change(current.current)
     current.current = next
     setSettings(next)
     setError('')
     try {
-      await window.wu.invoke('settings:set', next)
+      await window.wu.invoke('settings:set', { ...next, appearance })
       return true
     } catch (cause) {
       if (current.current === next) setError(`Impossible d’enregistrer les réglages (${String(cause)})`)
@@ -55,7 +55,7 @@ export function useSettings() {
   }, [update])
 
   const updateAppearance = useCallback((appearance: Appearance) => {
-    void update((previous) => ({ ...previous, appearance: { ...previous.appearance, ...appearance } }))
+    void update((previous) => ({ ...previous, appearance: { ...previous.appearance, ...appearance } }), appearance)
   }, [update])
   const appearance = { ...defaultAppearance, ...settings.appearance }
 

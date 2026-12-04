@@ -235,3 +235,13 @@ it('garde les labels des issues, les met à jour et n’en invente pas aux autre
   expect(tasks.list(PROJECT).map(({ labels }) => labels)).toEqual([['size:S'], undefined])
   expect(tasks.create(PROJECT, { title: 'Locale', body: '' })).not.toHaveProperty('labels')
 })
+
+it('importe toutes les issues même quand l’une dépasse 50 labels, en gardant le label de taille final', async () => {
+  const many = Array.from({ length: 60 }, (_, index) => `label-${index}`)
+  setPage(1, { count: 2, issues: [{ ...issue(12, 'open'), labels: [...many, 'size:L'] }, issue(7, 'open')] })
+  await syncIssues(db, PROJECT)
+  const [first, second] = createTasks(db).list(PROJECT)
+  expect(second?.issueNumber).toBe(7)
+  expect(first?.labels).toHaveLength(50)
+  expect(first?.labels).toContain('size:L')
+})

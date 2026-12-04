@@ -24,7 +24,7 @@ const safeName = /^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,120}\.md$/u
 const sensitive =
   /-----BEGIN [^-]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA|xox[baprs]-)[\w-]{8,}|\bBearer\s+[\w.+/-]{6,}|(?:password|passwd|secret|token|api[_-]?key|mot de passe)\s*[:=]\s*\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:\+33|\b0)[1-9](?:[ .-]?\d{2}){4}\b|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/i
 
-// Sous Linux, chaque descripteur épingle le parent pendant l’ouverture du composant suivant.
+// shortcut: /proc/self/fd épingle les dossiers sous Linux, prévoir un équivalent si un autre OS est pris en charge.
 export function withDirectory<T>(path: string, create: boolean, action: (dir: string) => T): T {
   if (!isAbsolute(path) || path !== normalize(path) || path === '/') throw new Error('Dossier invalide')
   let fd = openSync('/', directoryFlags)

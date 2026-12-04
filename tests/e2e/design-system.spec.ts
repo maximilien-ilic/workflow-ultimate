@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { watch } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { builtInThemes, defaultThemeId, WCAG_AA_NORMAL_TEXT_CONTRAST } from '../../src/shared/theme-settings'
@@ -274,6 +275,63 @@ test('règle le fond, les opacités et la neige et retrouve ces choix à la rela
   }
 })
 
+test('regroupe les écritures des trois curseurs et conserve les derniers réglages à la relance', async ({ profileDir }) => {
+  const file = join(profileDir, 'config', 'workflow-ultimate', 'settings.json')
+  await mkdir(dirname(file), { recursive: true })
+  const app = await _electron.launch(electronOptions(profileDir))
+  let writes = 0
+  const watcher = watch(dirname(file), (event, name) => {
+    if (event === 'rename' && name === 'settings.json') writes++
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await page.evaluate(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      for (let step = 1; step <= 6; step++) {
+        for (const [id, start] of [['panelOpacity', 78], ['terminalOpacity', 74], ['effectIntensity', 60]] as const) {
+          const slider = document.querySelector<HTMLInputElement>(`#${id}`)!
+          setValue.call(slider, String(start + step))
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+          if (slider.getAttribute('aria-valuetext') !== `${start + step} %`) {
+            throw new Error(`La valeur affichée du curseur ${id} n’a pas suivi le déplacement`)
+          }
+        }
+        await new Promise(requestAnimationFrame)
+      }
+    })
+    await expect(page.locator('.shell')).toHaveCSS('--panel-opacity', '84%')
+    await expect.poll(() => writes).toBeGreaterThan(0)
+    expect(JSON.parse(await readFile(file, 'utf8')).appearance).toMatchObject({
+      panelOpacity: 84, terminalOpacity: 80, effectIntensity: 66,
+    })
+    expect(writes).toBe(1)
+
+    const slider = page.getByRole('slider', { name: 'Intensité de l’effet' })
+    await slider.press('ArrowRight')
+    await chooseTheme(page, 'Verre')
+    await page.getByRole('checkbox', { name: 'Fond vivant' }).uncheck()
+    await slider.press('ArrowRight')
+    await page.getByRole('button', { name: 'Atelier', exact: true }).click()
+  } finally {
+    watcher.close()
+    await app.close()
+  }
+
+  const relaunched = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await relaunched.firstWindow()
+    await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass')
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await expect(page.getByRole('slider', { name: 'Opacité des panneaux' })).toHaveValue('84')
+    await expect(page.getByRole('slider', { name: 'Opacité des terminaux' })).toHaveValue('80')
+    await expect(page.getByRole('slider', { name: 'Intensité de l’effet' })).toHaveValue('68')
+    await expect(page.getByRole('checkbox', { name: 'Fond vivant' })).not.toBeChecked()
+  } finally {
+    await relaunched.close()
+  }
+})
+
 test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf choix contraire', async ({ profileDir }) => {
   const app = await _electron.launch(electronOptions(profileDir))
   try {
@@ -319,6 +377,88 @@ test('un thème apporte son fond, son effet, son arrondi et son habillage, sauf 
     await chooseTheme(page, 'Lac Rouge, nuit')
     await expect(root).not.toHaveAttribute('data-skin')
     await expect(root).toHaveCSS('--radius', '14px')
+    // Néon et HUD gardent la police de base de l’appli (choix de l’utilisateur).
+    const space = page.getByRole('button', { name: 'Thèmes', exact: true })
+    const font = await space.evaluate((element) => getComputedStyle(element).font)
+    for (const name of ['Néon', 'HUD']) {
+      await chooseTheme(page, name)
+      await expect(space).toHaveCSS('font', font)
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('Verre respecte l’opacité des panneaux sous les reflets', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'Verre')
+    const slider = page.getByRole('slider', { name: 'Opacité des panneaux' })
+    await page.locator('.shell').evaluate((shell) => {
+      const probe = document.createElement('div')
+      probe.id = 'glass-probe'
+      probe.style.cssText = 'position:fixed; inset:0 auto auto 0; z-index:9999; pointer-events:none;'
+      const tile = document.createElement('div')
+      tile.className = 'shell-tile'
+      tile.style.cssText = 'width:100px; height:100px; border:0; border-radius:0; box-shadow:none;'
+      probe.append(tile)
+      shell.append(probe)
+    })
+    const probe = page.locator('#glass-probe')
+    const sample = async (background: string) => {
+      await probe.evaluate((element, color) => { element.style.backgroundColor = color }, background)
+      const png = (await probe.screenshot({ scale: 'css' })).toString('base64')
+      return app.evaluate(({ nativeImage }, data) => {
+        const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+        const bitmap = image.toBitmap()
+        return [5, 50, 95].map((x) => bitmap[(x * image.getSize().width + x) * 4 + 2]!)
+      }, png)
+    }
+    for (const [key, opacity] of [['Home', 74], ['End', 100]] as const) {
+      await slider.press(key)
+      await expect(slider).toHaveValue(String(opacity))
+      const black = await sample('black')
+      const white = await sample('white')
+      for (const [i, level] of white.entries()) {
+        const measured = 100 * (1 - (level - black[i]!) / 255)
+        expect(measured).toBeCloseTo(opacity, 0)
+      }
+      expect(black[0]).not.toBe(black[1])
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('Verre peint les ombres aux bords du conteneur défilant', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'Verre')
+    await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass')
+
+    const checkShadow = async (x: number, y: number) => {
+      const clip = { x: Math.floor(x), y: Math.floor(y), width: 1, height: 1 }
+      const withShadow = await page.screenshot({ clip })
+      const withoutShadow = await page.screenshot({ clip, style: '.theme-editor .shell-tile { box-shadow: none !important; }' })
+      expect(withShadow.equals(withoutShadow), `ombre peinte en (${clip.x}, ${clip.y})`).toBe(false)
+    }
+    const catalog = page.getByRole('region', { name: 'Choisir un thème' })
+    const editor = page.getByRole('region', { name: 'Modifier le thème' })
+    const workspace = page.getByRole('region', { name: 'Thèmes', exact: true })
+    await workspace.evaluate((element) => { element.scrollTop = 0 })
+    const left = (await catalog.boundingBox())!
+    const right = (await editor.boundingBox())!
+    await checkShadow(left.x - 5, left.y + 32)
+    await checkShadow(right.x + right.width + 5, right.y + 32)
+
+    await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight })
+    const bottom = (await catalog.boundingBox())!
+    await checkShadow(bottom.x + bottom.width / 2, bottom.y + bottom.height + 5)
   } finally {
     await app.close()
   }

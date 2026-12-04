@@ -7,6 +7,7 @@ describe('thèmes Lac Rouge', () => {
     expect(builtInThemes.map(({ name }) => name)).toEqual([
       'Lac Rouge, jour', 'Lac Rouge, nuit', 'Ville de nuit', 'Sel', 'Crépuscule',
       'Sakura', 'Aurore', 'Synthwave', 'Phosphore', 'Abysses', 'Braises', 'Pluie néon', 'Automne',
+      'Néon', 'Verre', 'Plan d’architecte', 'HUD',
     ])
     for (const { colors } of builtInThemes) expect(hasLowContrast(colors)).toBe(false)
   })

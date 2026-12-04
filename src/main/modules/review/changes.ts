@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, open, readlink } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { gitEnv, runGit } from '../projects/git-env'
+import { gitEnv, NO_FSMONITOR, runGit } from '../projects/git-env'
 import { defaultBranchRef } from '../projects/worktrees'
 
 const exec = promisify(execFile)
@@ -37,7 +37,7 @@ export function parseNameStatus(raw: string): ChangedFile[] {
 }
 
 async function diffFiles(repo: string, base: string): Promise<ChangedFile[]> {
-  return parseNameStatus(await runGit(repo, ['diff', '--name-status', '-z', '-M', base, '--']))
+  return parseNameStatus(await runGit(repo, [...NO_FSMONITOR, 'diff', '--name-status', '-z', '-M', base, '--']))
 }
 
 // Les fichiers absents du diff de branche peuvent encore contenir un changement local par rapport à HEAD.
@@ -48,7 +48,7 @@ export async function changedFiles(repo: string) {
   const [tracked, working, untrackedRaw] = await Promise.all([
     diffFiles(repo, mergeBase),
     head === mergeBase ? Promise.resolve([]) : diffFiles(repo, head),
-    runGit(repo, ['ls-files', '--others', '--exclude-standard', '-z']),
+    runGit(repo, [...NO_FSMONITOR, 'ls-files', '--others', '--exclude-standard', '-z']),
   ])
   const byPath = new Map(tracked.map((file) => [file.path, file]))
   const headFiles: string[] = []
@@ -110,13 +110,13 @@ async function readBefore(repo: string, mergeBase: string, path: string): Promis
 }
 
 async function readSubmodule(repo: string, path: string): Promise<Buffer> {
-  const entry = await runGit(repo, ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', path])
+  const entry = await runGit(repo, [...NO_FSMONITOR, '--literal-pathspecs', 'ls-files', '--stage', '-z', '--', path])
   const indexed = /^160000 ([a-f0-9]+) 0\t/.exec(entry)?.[1]
   if (!indexed) return TOO_LARGE
 
   // Git compare le commit extrait au gitlink indexé, même si le contenu du sous-module est sale.
   const diff = await runGit(repo, [
-    '--literal-pathspecs', 'diff', '--submodule=short', '--ignore-submodules=dirty',
+    ...NO_FSMONITOR, '--literal-pathspecs', 'diff', '--submodule=short', '--ignore-submodules=dirty',
     '--no-ext-diff', '--no-textconv', '--no-color', '--output-indicator-new=+', '--', path,
   ])
   const checkedOut = /^\+Subproject commit ([a-f0-9]+)$/m.exec(diff)?.[1]
@@ -125,7 +125,7 @@ async function readSubmodule(repo: string, path: string): Promise<Buffer> {
 
 // Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
 // sans jamais la suivre (elle pourrait pointer hors du worktree).
-async function readAfter(repo: string, path: string): Promise<Buffer> {
+export async function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer> {
   const parts = path.split(sep)
   const name = parts.pop()
   const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
@@ -147,12 +147,12 @@ async function readAfter(repo: string, path: string): Promise<Buffer> {
     const info = await lstat(fullPath)
     if (info.isSymbolicLink()) return Buffer.from(await readlink(fullPath))
     if (info.isDirectory()) return await readSubmodule(repo, path)
-    if (!info.isFile() || info.size > MAX_BYTES) return TOO_LARGE
+    if (!info.isFile() || info.size > maxBytes) return Buffer.alloc(maxBytes + 1)
 
     const file = await open(fullPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      if (!(await file.stat()).isFile()) return TOO_LARGE
-      const buffer = Buffer.alloc(MAX_BYTES + 1)
+      if (!(await file.stat()).isFile()) return Buffer.alloc(maxBytes + 1)
+      const buffer = Buffer.alloc(maxBytes + 1)
       let offset = 0
       while (offset < buffer.length) {
         const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset)

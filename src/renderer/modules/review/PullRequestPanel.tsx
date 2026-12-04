@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { PullRequestCheck, PullRequestContext } from '../../../shared/ipc'
+import { prepareInAgentOverview } from '../agents/prompt-draft'
 import './pull-request.css'
 
 const REFRESH_INTERVAL_MS = 30_000
@@ -107,6 +108,15 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
   }
 
   const pr = context?.kind === 'existing' ? context : undefined
+  // Prépare le prompt dans la vue des agents ; l'envoi reste à l'utilisateur.
+  async function fixError() {
+    setError('')
+    try {
+      prepareInAgentOverview((await window.wu.invoke('fixError:ci', { projectId, worktreePath })).prompt)
+    } catch (cause) {
+      setError(String(cause))
+    }
+  }
   const prUrl = pr?.url ?? (context?.kind === 'draft' && created?.branch === context.branch ? created.url : '')
   return (
     <section aria-label="Pull request" className="pull-request-panel">
@@ -130,6 +140,9 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
             ))}
           </ul>
         ) : <p>Aucune vérification CI.</p>
+      )}
+      {pr?.checks.some(({ bucket }) => bucket === 'fail') && (
+        <button type="button" onClick={() => void fixError()}>Corriger cette erreur</button>
       )}
       {context?.kind === 'unavailable' && <p>{context.message}</p>}
       {context?.kind === 'draft' && draftKey && !prUrl && (

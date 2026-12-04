@@ -1,18 +1,37 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcChannel } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
+import { listWorktreeRecords } from '../projects/worktrees'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
 import { registerReviewHandlers } from './ipc'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 vi.mock('../shell/window', () => ({ rendererUrl: () => 'file:///workflow-ultimate/index.html' }))
+vi.mock('../projects/worktrees', { spy: true })
+
+beforeEach(() => {
+  vi.mocked(ipcMain.handle).mockClear()
+})
+
+const agents = {
+  activeCount: vi.fn(),
+  isOpen: vi.fn(),
+  onSlotAvailable: vi.fn(),
+  onSocketEvent: vi.fn(),
+  sessionAgent: vi.fn(),
+  start: vi.fn(),
+  writeReview: vi.fn(),
+  writePrompt: vi.fn(),
+  liveState: vi.fn(),
+  promptable: vi.fn(),
+}
 
 function invoke(channel: IpcChannel, request: unknown): Promise<unknown> {
   const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)?.[1]
@@ -34,15 +53,7 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     migrate(db, migrations)
     const project = await addProject(db, repo)
     const otherProject = await addProject(db, other)
-    registerReviewHandlers(db, {
-      activeCount: vi.fn(),
-      isOpen: vi.fn(),
-      onSlotAvailable: vi.fn(),
-      onSocketEvent: vi.fn(),
-      sessionAgent: vi.fn(),
-      start: vi.fn(),
-      writeReview: vi.fn(),
-    }, () => false)
+    registerReviewHandlers(db, agents, () => false)
 
     const draft = { path: 'src/fichier.ts', side: 'after', line: 1, body: 'À vérifier' }
     const target = { projectId: otherProject.id, worktreePath: other }
@@ -51,13 +62,48 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     await expect(invoke('review:worktreePrState', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:worktreePrState', { ...target, extra: true })).rejects.toThrow(/Requête IPC invalide/)
     await expect(invoke('review:worktreePrState', target)).resolves.toBe('none')
+    await expect(invoke('fixError:ci', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
+    await expect(invoke('fixError:ci', target)).rejects.toThrow(/Aucune pull request/)
     await expect(invoke('review:comments', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:addComment', { ...wrongProject, ...draft }))
       .rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:comments', target)).resolves.toEqual([
       { ...draft, id: expect.any(Number), sentAt: null },
     ])
+
+    execFileSync('git', [
+      '-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      'commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'Initial',
+    ])
+    const linked = join(realpathSync(directory), 'lie')
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-qb', 'topic', linked])
+    await expect(invoke('review:addComment', { projectId: project.id, worktreePath: linked, ...draft }))
+      .resolves.toEqual([{ ...draft, id: expect.any(Number), sentAt: null }])
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+it.each([
+  ['autre dépôt', /n’est plus un worktree de ce projet/],
+  ['sous-dossier', /ne correspond pas à la racine du worktree/],
+] as const)('refuse une mutation de la revue si Git résout le chemin vers un %s', async (kind, error) => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-ipc-'))
+  const root = realpathSync(directory.path)
+  const repo = join(root, 'projet')
+  const target = kind === 'autre dépôt' ? join(root, 'autre') : join(repo, 'sous-dossier')
+  execFileSync('git', ['init', '-q', repo])
+  if (kind === 'autre dépôt') execFileSync('git', ['init', '-q', target])
+  else mkdirSync(target)
+
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const project = await addProject(db, repo)
+  registerReviewHandlers(db, agents, () => false)
+  vi.mocked(listWorktreeRecords).mockResolvedValueOnce([
+    { path: target, main: false, branch: 'topic', head: null },
+  ])
+  await expect(invoke('review:addComment', {
+    projectId: project.id, worktreePath: target, path: 'fichier.ts', side: 'after', line: 1, body: 'À vérifier',
+  })).rejects.toThrow(error)
 })
