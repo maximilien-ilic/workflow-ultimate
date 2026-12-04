@@ -188,6 +188,7 @@ test('annuler le retrait d’un projet conserve sa tâche locale', async () => {
     await expect(confirm).toBeEnabled()
     await confirm.press('Enter')
     await expect(page.getByText('Aucun projet.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Projets' }).getByRole('button', { name: 'Ajouter un dépôt…' })).toBeFocused()
   } finally {
     await app.close()
   }
