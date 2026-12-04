@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AgentSession, AgentState } from '../../../shared/ipc'
+import type { WebContents } from 'electron'
+import type { AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { getProject } from '../projects/registry'
 import { handle } from '../shell/ipc'
@@ -59,7 +60,8 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
     tasks.update(projectId, id, { title, body })
     return listOf(projectId)
   })
-  handle('tasks:dispatch', (request, { sender }) => {
+  // Même file pour « Envoyer à un agent » et pour l'étape agent d'une recette : la limite d'agents s'applique.
+  function enqueueDispatch(request: IpcRequest<'tasks:dispatch'>, sender: WebContents): void {
     const { id, projectId, agent } = request
     const { title } = readDispatchTask(db, request, agents.isOpen)
     queue.enqueue({ id, projectId, title, agent }, async (hasSlot) => {
@@ -68,7 +70,10 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
       return started
     })
     void queue.drain()
-    return listOf(projectId)
+  }
+  handle('tasks:dispatch', (request, { sender }) => {
+    enqueueDispatch(request, sender)
+    return listOf(request.projectId)
   })
   handle('tasks:move', ({ projectId, id, status }) => {
     if (queue.has(id)) throw new Error('Cette tâche est en file d’attente ou en cours d’envoi.')
@@ -85,6 +90,11 @@ export function registerTaskHandlers(db: DatabaseSync, agents: Pick<AgentSession
     return tasks.list(projectId)
   })
   return {
+    enqueueDispatch,
+    isQueued: queue.has,
+    cancelDispatch: queue.cancel,
+    dispatchFailure: (projectId: string, id: number) =>
+      queue.failures(projectId).find((failure) => failure.id === id)?.message,
     ownsLocalBranch: tasks.ownsLocalBranch,
     refresh,
     close() {

@@ -528,3 +528,22 @@ test('le terminal s’ouvre sans violation CSP', async () => {
     await app.close()
   }
 })
+
+test("l'en-tête propose d'ouvrir le dernier serveur local vu dans un terminal", async () => {
+  const repo = join(dir, 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(dir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: /^Terminal dans / }).first().click()
+    const input = page.getByRole('textbox', { name: 'Terminal input' })
+    await expect(input).toBeFocused()
+    await expect(page.getByRole('button', { name: /dans le navigateur/ })).toHaveCount(0)
+    await page.keyboard.type('echo "Local: http://localhost:$((5000+173))/"\n')
+    await expect(page.getByRole('button', { name: 'Ouvrir localhost:5173 dans le navigateur' })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
