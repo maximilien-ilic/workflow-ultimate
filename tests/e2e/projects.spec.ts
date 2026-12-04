@@ -188,6 +188,36 @@ test('annuler le retrait d’un projet conserve sa tâche locale', async () => {
     await expect(confirm).toBeEnabled()
     await confirm.press('Enter')
     await expect(page.getByText('Aucun projet.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Projets' }).getByRole('button', { name: 'Ajouter un dépôt…' })).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})
+
+test('le focus attend la fin d’un scan en cours quand on retire le dernier projet', async () => {
+  const repo = join(dir, 'dernier')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  const app = await launch()
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    // Le sélecteur natif reste ouvert : projects:pick n’a pas répondu.
+    await app.evaluate(({ dialog }) => {
+      const held = globalThis as unknown as { releasePick?: () => void }
+      dialog.showOpenDialog = () => new Promise((resolve) => {
+        held.releasePick = () => resolve({ canceled: true, filePaths: [] })
+      }) as never
+    })
+    const sidebar = page.getByRole('region', { name: 'Projets' })
+    await sidebar.getByRole('button', { name: 'Scanner un dossier…' }).click()
+    await expect(sidebar.getByRole('button', { name: 'Ajouter un dépôt…' })).toBeDisabled()
+    const more = page.getByRole('button', { name: 'Plus d’actions pour dernier' })
+    await more.press('Enter')
+    await page.getByRole('button', { name: 'Retirer dernier' }).press('Enter')
+    await expect(page.getByText('Aucun projet.')).toBeVisible()
+    await app.evaluate(() => (globalThis as unknown as { releasePick: () => void }).releasePick())
+    await expect(sidebar.getByRole('button', { name: 'Ajouter un dépôt…' })).toBeFocused()
   } finally {
     await app.close()
   }
