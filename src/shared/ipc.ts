@@ -152,6 +152,11 @@ export const ipcRequestSchemas = {
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:guards': z.object({
+    projectId: z.uuid(),
+    worktreePath: absolutePath,
+    paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
+  }).strict(),
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
   'review:commit': z
     .object({
@@ -363,6 +368,7 @@ interface IpcResponses {
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
+  'review:guards': ReviewGuardAlert[]
   'review:commit': { sha: string }
   'review:push': { output: string }
   'review:worktreePrState': WorktreePrState
@@ -407,3 +413,5 @@ export type TerminalEvent =
   | { type: 'error'; id: string; message: string }
   // Le pty-host a planté et redémarré : tous les terminaux ouverts sont perdus.
   | { type: 'host-restarted' }
+
+export type ReviewGuardAlert = { path: string; reason: string }
