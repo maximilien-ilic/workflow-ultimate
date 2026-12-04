@@ -5,7 +5,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   checkpointDiff, createCheckpoint, listCheckpoints, MAX_CHECKPOINTS, restoreCheckpoint,
 } from './checkpoints'
@@ -29,7 +29,10 @@ beforeEach(() => {
   git('add', '.')
   git('commit', '-qm', 'base')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('createCheckpoint', () => {
   it('enregistre fichiers suivis et non suivis dans refs/wu/checkpoints/<session>, sans les ignorés', async () => {
@@ -108,6 +111,9 @@ describe('createCheckpoint', () => {
     const empty = join(dir, 'vide')
     mkdirSync(empty)
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: empty })
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null') // aucune identité configurée, comme sur le runner de CI
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+    vi.stubEnv('HOME', dir)
     writeFileSync(join(empty, 'a.txt'), 'a\n')
     expect(await createCheckpoint(empty, session)).not.toBeNull()
   })

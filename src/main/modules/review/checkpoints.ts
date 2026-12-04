@@ -39,13 +39,14 @@ function checkedSession(sessionId: string): string {
 
 const refPrefix = (sessionId: string) => `${REF_PREFIX}/${checkedSession(sessionId)}`
 
-async function gitWithIndex(root: string, index: string, args: string[]): Promise<string> {
+// Identité fixe : un dépôt ou une machine sans user.name ne doit pas empêcher d'enregistrer un point.
+async function gitWithIndex(root: string, index: string | undefined, args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-C', root, ...NO_FSMONITOR, '-c', 'commit.gpgsign=false', ...args], {
     timeout: SNAPSHOT_TIMEOUT_MS,
     maxBuffer: 16 * 1024 * 1024,
     env: {
       ...gitEnv(),
-      GIT_INDEX_FILE: index,
+      ...(index && { GIT_INDEX_FILE: index }),
       GIT_AUTHOR_NAME: IDENTITY.name,
       GIT_AUTHOR_EMAIL: IDENTITY.email,
       GIT_COMMITTER_NAME: IDENTITY.name,
@@ -126,7 +127,7 @@ export function createCheckpoint(worktree: string, sessionId: string): Promise<C
     ])
     if (latest && (await treeOf(root, latest.sha)) === tree) return null
     const message = `wu checkpoint\n\nsession ${sessionId}\nhead ${head ?? 'none'}`
-    const sha = await runGit(root, ['commit-tree', tree, '-m', message], SNAPSHOT_TIMEOUT_MS)
+    const sha = await gitWithIndex(root, undefined, ['commit-tree', tree, '-m', message])
     const id = String(Number(latest?.id ?? 0) + 1).padStart(ID_WIDTH, '0')
     await runGit(root, ['update-ref', `${prefix}/${id}`, sha, ''])
     await pruneOldPoints(root, sessionId)
