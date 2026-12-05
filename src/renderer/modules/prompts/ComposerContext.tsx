@@ -1,26 +1,25 @@
 import { useRef, useState } from 'react'
 import type { Task } from '../../../shared/ipc'
-import type { WorktreeSelection } from '../projects/workspace'
 import { lastLines, mountedTerminals } from '../terminals/terminal-instances'
 
-export function ComposerContext({ selection, pane, insert, report }: {
-  selection?: WorktreeSelection
+export type ContextSource = { projectId: string; path: string; title: string }
+
+export function ComposerContext({ source, pane, insert, report }: {
+  source?: ContextSource
   pane: string | null
-  insert: (text: string) => void
+  insert: (text: string, origin?: string) => void
   report: (cause: unknown) => void
 }) {
   const file = useRef<HTMLInputElement>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   async function diff() {
-    if (!selection) return
-    const context = await window.wu.invoke('prompts:diff', {
-      projectId: selection.project.id, worktreePath: selection.worktree.path,
-    })
-    insert(context)
+    if (!source) return
+    const context = await window.wu.invoke('prompts:diff', { projectId: source.projectId, worktreePath: source.path })
+    insert(context, source.path)
   }
   async function tickets() {
-    if (!selection) return
-    const list = await window.wu.invoke('tasks:list', { projectId: selection.project.id })
+    if (!source) return
+    const list = await window.wu.invoke('tasks:list', { projectId: source.projectId })
     if (!list.length) throw new Error('Aucun ticket dans ce projet.')
     setTasks(list)
   }
@@ -30,7 +29,7 @@ export function ComposerContext({ selection, pane, insert, report }: {
     const error = mountedTerminals.get(pane)?.getSelection() || lines.findLast(line => /erreur|error|fail|exception/i.test(line))
     const body = errorOnly ? error : lines.join('\n')
     if (!body) return report(errorOnly ? 'Sélectionnez le message d’erreur dans le terminal.' : 'Le terminal est vide.')
-    insert(`@${errorOnly ? 'erreur' : 'terminal'}\n${body}`)
+    insert(`@${errorOnly ? 'erreur' : 'terminal'}\n${body}`, source!.path)
   }
   function pick(capture: boolean) {
     if (!file.current) return
@@ -38,9 +37,9 @@ export function ComposerContext({ selection, pane, insert, report }: {
     file.current.click()
   }
   return <div className="composer-row" aria-label="Contextes">
-    <button disabled={!selection} onClick={() => void diff().catch(report)}>@diff</button>
+    <button disabled={!source} onClick={() => void diff().catch(report)}>@diff</button>
     <button disabled={!pane} onClick={() => terminal(true)}>@erreur</button>
-    <button disabled={!selection} onClick={() => void tickets().catch(report)}>@ticket</button>
+    <button disabled={!source} onClick={() => void tickets().catch(report)}>@ticket</button>
     <button onClick={() => pick(false)}>@fichier</button>
     <button onClick={() => pick(true)}>@capture</button>
     <button disabled={!pane} onClick={() => terminal(false)}>@terminal</button>
@@ -52,7 +51,7 @@ export function ComposerContext({ selection, pane, insert, report }: {
     }} />
     {tasks.length > 0 && <select aria-label="Choisir un ticket" value="" onChange={event => {
       const task = tasks.find(t => t.id === Number(event.target.value))
-      if (task) insert(`@ticket #${task.issueNumber ?? task.id} ${task.title}\n${task.body}`)
+      if (task) insert(`@ticket #${task.issueNumber ?? task.id} ${task.title}\n${task.body}`, source!.path)
       setTasks([])
     }}>
       <option value="">Choisir un ticket</option>

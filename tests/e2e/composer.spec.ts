@@ -72,3 +72,58 @@ test('lance le modèle choisi et insère une réponse modifiée sans la soumettr
     await app.close()
   }
 })
+
+function repoWithChange(dir: string, name: string, branch: string, line: string) {
+  const repo = join(dir, name)
+  execFileSync('git', ['init', '-q', '-b', branch, repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
+  execFileSync('git', ['-C', repo, 'branch', 'main'])
+  writeFileSync(join(repo, 'note.txt'), `${line}\n`)
+  execFileSync('git', ['-C', repo, 'add', 'note.txt'])
+  return repo
+}
+
+test('le contexte du composeur suit le worktree du destinataire', async ({ profileDir }) => {
+  const repoA = repoWithChange(profileDir, 'projet-a', 'branche-a', 'ligne alpha')
+  const repoB = repoWithChange(profileDir, 'projet-b', 'branche-b', 'ligne bravo')
+  const app = await _electron.launch(electronOptions(profileDir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
+  }))
+  try {
+    const page = await app.firstWindow()
+    for (const path of [repoA, repoB]) await page.evaluate(path => window.wu.invoke('projects:add', { path }), path)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'branche-a', exact: true }).click()
+    await page.keyboard.press('Control+Alt+Shift+k')
+    const dialog = page.getByRole('dialog', { name: 'Composer un prompt' })
+    const editor = dialog.getByLabel('Prompt', { exact: true })
+    await editor.fill('Démarre.')
+    await dialog.getByRole('button', { name: /Envoyer/ }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · projet-a/ })).toContainText('attend une réponse')
+
+    await page.getByRole('treeitem', { name: 'branche-b', exact: true }).click()
+    await page.locator('.terminal-host').click()
+    await page.keyboard.press('Control+Alt+Shift+k')
+    const source = dialog.getByLabel('Source des contextes')
+    await expect(dialog.getByText(/Worktree du destinataire : projet-a/)).toBeVisible()
+    await expect(source).toHaveValue(repoA)
+    await dialog.getByRole('button', { name: '@diff' }).click()
+    await expect(editor).toHaveValue(/ligne alpha/)
+    await expect(editor).not.toHaveValue(/ligne bravo/)
+
+    await dialog.getByLabel('Destinataire').selectOption('claude-code')
+    await expect(source).toHaveValue(repoB)
+    await dialog.getByRole('button', { name: /Envoyer/ }).click()
+    await expect(dialog.getByRole('alert')).toContainText('autre worktree')
+
+    await editor.fill('')
+    await source.selectOption(repoA)
+    await expect(dialog.getByText(/Contexte d’un autre worktree/)).toBeVisible()
+    await dialog.getByRole('button', { name: '@diff' }).click()
+    await expect(editor).toHaveValue(/ligne alpha/)
+    await dialog.getByRole('button', { name: /Envoyer/ }).click()
+    await expect(dialog).toBeHidden()
+  } finally {
+    await app.close()
+  }
+})

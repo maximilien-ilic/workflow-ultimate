@@ -5,9 +5,9 @@ import { agentLabel } from '../../../shared/agent-label'
 import type { LaunchChoice } from '../../../shared/model-routing'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
-import { selectionLabel, type WorktreeSelection } from '../projects/workspace'
+import { selectionLabel, worktreeLabel, type ProjectGroup, type WorktreeSelection } from '../projects/workspace'
 import { terminalStore } from '../terminals/terminal-store'
-import { ComposerContext } from './ComposerContext'
+import { ComposerContext, type ContextSource } from './ComposerContext'
 import { LibraryPanel } from './LibraryPanel'
 import { ModelChoicePanel } from './ModelChoicePanel'
 import { editFields, missingField, structure, templateFields, type Field } from './fields'
@@ -15,15 +15,25 @@ import './composer.css'
 
 const title = 'Composer un prompt'
 
-export function Composer({ selection }: { selection?: WorktreeSelection }) {
+const noSource = ''
+
+const selectionTitle = ({ project, worktree }: WorktreeSelection) => `${project.name} · ${worktreeLabel(worktree)}`
+
+function worktreeSources(groups: ProjectGroup[]): ContextSource[] {
+  return groups.flatMap(({ project, worktrees }) => worktrees.map(worktree => ({
+    projectId: project.id, path: worktree.path, title: `${project.name} · ${worktreeLabel(worktree)}`,
+  })))
+}
+
+export function Composer({ selection, groups }: { selection?: WorktreeSelection; groups: ProjectGroup[] }) {
   const [open, setOpen] = useState(false)
   useEffect(() => registerCommand({
     id: 'prompts.compose', title, keybinding: 'Ctrl+Alt+Shift+K', run: () => setOpen(true),
   }), [])
-  return open && <ComposerDialog selection={selection} close={() => setOpen(false)} />
+  return open && <ComposerDialog selection={selection} groups={groups} close={() => setOpen(false)} />
 }
 
-function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; close: () => void }) {
+function ComposerDialog({ selection, groups, close }: { selection?: WorktreeSelection; groups: ProjectGroup[]; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
   const [pane] = useState(terminalStore.activePane)
@@ -36,6 +46,15 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
   const [fields, setFields] = useState<Field[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [paneCwd] = useState(terminalStore.activeCwd)
+  const [chosenSource, setChosenSource] = useState<string>()
+  // shortcut: l'origine est retenue à l'insertion, pas dans le texte restant ; elle est oubliée quand le champ est vidé ou remplacé.
+  const defaultOrigins = useRef(new Set<string>())
+  const sources = worktreeSources(groups)
+  const recipient = target === 'current'
+    ? sources.find(({ path }) => path === paneCwd)
+    : selection && { projectId: selection.project.id, path: selection.worktree.path, title: selectionTitle(selection) }
+  const source = sources.find(({ path }) => path === (chosenSource ?? recipient?.path)) ?? recipient
   const report = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)), [])
   const reload = useCallback(() => window.wu.invoke('prompts:catalog', {}).then(setCatalog), [])
 
@@ -52,6 +71,7 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
     editor.current?.setSelectionRange(...range)
   }
   function replace(text: string, slots: Field[]) {
+    defaultOrigins.current.clear()
     flushSync(() => {
       setBody(text)
       setFields(slots)
@@ -61,9 +81,10 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
     if (first) selectField(first)
     else editor.current?.focus()
   }
-  function insert(text: string) {
+  function insert(text: string, origin?: string) {
     const el = editor.current
     if (!el) return
+    if (origin && !chosenSource) defaultOrigins.current.add(origin)
     const start = el.selectionStart
     const end = el.selectionEnd
     const addition = text + ' '
@@ -72,6 +93,7 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
     selectField([start + addition.length, start + addition.length])
   }
   function edit(value: string, cursor: number) {
+    if (!value.trim()) defaultOrigins.current.clear()
     setFields(editFields(fields, body, value, cursor))
     setBody(value)
   }
@@ -93,6 +115,8 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
     const prompt = body.trim()
     if (!prompt) return report('Saisissez un prompt.')
     if (prompt.length > maxAgentPromptLength) return report('Prompt trop long.')
+    if ([...defaultOrigins.current].some(path => path !== recipient?.path))
+      return report('Le prompt contient un contexte d’un autre worktree que celui du destinataire. Videz-le ou choisissez ce worktree comme source.')
     setBusy(true)
     setError('')
     try {
@@ -144,11 +168,19 @@ function ComposerDialog({ selection, close }: { selection?: WorktreeSelection; c
               if (range) { event.preventDefault(); selectField(range) }
             }
           }} />
-        <ComposerContext selection={selection} pane={pane} insert={insert} report={report} />
+        <ComposerContext source={source} pane={paneCwd === source?.path ? pane : null} insert={insert} report={report} />
+        <label>Source des contextes <select value={source?.path ?? noSource}
+          onChange={event => setChosenSource(event.target.value === recipient?.path ? undefined : event.target.value)}>
+          {!source && <option value={noSource}>Aucun worktree</option>}
+          {sources.map(({ path, title }) => <option key={path} value={path}>{title}</option>)}
+        </select></label>
+        <small>Worktree du destinataire : {recipient?.title ?? 'inconnu'}</small>
+        {source && source.path !== recipient?.path && <small role="status">Contexte d’un autre worktree : {source.title}</small>}
         <button onClick={shape}>Structurer</button>
         <label>Destinataire <select value={target === 'current' ? 'current' : agent} onChange={event => {
           const value = event.target.value
           setTarget(value === 'current' ? 'current' : 'new')
+          setChosenSource(undefined)
           if (value === 'codex' || value === 'claude-code') setAgent(value)
         }}>
           {session && !session.exited && <option value="current">{session.title} · session active</option>}

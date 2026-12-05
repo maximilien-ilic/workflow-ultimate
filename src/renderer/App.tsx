@@ -169,7 +169,7 @@ export function App() {
         />
       )}
     >
-      <Composer selection={selection} />
+      <Composer selection={selection} groups={groups} />
       <ProjectPicker workspace={workspace} />
       <AwaySummaryCard />
       {homeOpen && home}
