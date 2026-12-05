@@ -1,5 +1,6 @@
 import { Memory } from './modules/memory/Memory'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
@@ -188,6 +189,7 @@ export function App() {
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
         onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
+      <KnowledgeMap projectId={selection?.project.id} />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>
   )
