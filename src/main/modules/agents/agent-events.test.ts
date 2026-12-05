@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createConnection } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -236,14 +236,22 @@ describe('agent events socket', () => {
 
   it('livre l’événement même si le main reste occupé plus longtemps que le délai du hook', async () => {
     const mainBusyMs = 2500 // Plus que le setTimeout de 1800 ms de resources/wu-notify.
-    server = await start()
-    const child = spawn(notify, ['claude-code', 'needs-input'], { env: hookEnv(), stdio: 'pipe' })
-    const exited = once(child, 'exit')
-    for (const end = Date.now() + mainBusyMs; Date.now() < end; ) continue // Boucle d'événements bloquée.
-    await exited
-    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ sessionId, event: { type: 'needs-input' } }),
-    ))
+    let received = ''
+    const done = Promise.withResolvers<void>()
+    const busyServer = createServer((client) => {
+      // Le blocage démarre quand le hook s'est connecté : plus de course avec son envoi.
+      for (const end = Date.now() + mainBusyMs; Date.now() < end; ) continue
+      client.on('data', (chunk) => (received += chunk))
+      client.on('end', () => done.resolve())
+    })
+    await new Promise<void>((resolve) => busyServer.listen(path, resolve))
+    try {
+      spawn(notify, ['claude-code', 'needs-input'], { env: hookEnv(), stdio: 'ignore' })
+      await done.promise
+      expect(JSON.parse(received)).toMatchObject({ sessionId, event: { type: 'needs-input' } })
+    } finally {
+      busyServer.close()
+    }
   })
 
   it('extrait uniquement thread-id du JSON ajouté par Codex', async () => {
