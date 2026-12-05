@@ -156,6 +156,18 @@ describe('settings', () => {
     }
   })
 
+  it('settings:setNtfy prévient l’envoi des notifications que le réglage a changé', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', directory)
+    try {
+      const changed = vi.fn()
+      registerSettings(changed)
+      handlers.get('settings:setNtfy')?.(null)
+      expect(changed).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('remplace le fichier et ne laisse pas de fichier temporaire', () => {
     writeSettings(file, defaultSettings)
     const next = {

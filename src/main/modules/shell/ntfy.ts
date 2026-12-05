@@ -8,7 +8,9 @@ const MIN_SEND_INTERVAL_MS = 10_000
 const MAX_PROJECT_LENGTH = 100
 const messages = { waiting: 'attend une réponse', error: 'a terminé en erreur' }
 
-type Alert = { state: keyof typeof messages; line: string }
+type Alert = { state: keyof typeof messages; line: string; settings: NtfySettings }
+
+const sameTarget = (a: NtfySettings, b?: NtfySettings) => a.url === b?.url && a.token === b.token
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
@@ -30,6 +32,8 @@ export function createNtfyPublisher(
   let sending = false
   let timer: NodeJS.Timeout | undefined
   const pending: Alert[] = []
+  // Change à chaque réglage enregistré : une alerte en cours de résolution ne survit pas à un changement.
+  let generation = 0
 
   // Une seule notification par fenêtre : les alertes reçues entre-temps sont regroupées.
   const bodyOf = (alerts: Alert[]) =>
@@ -37,8 +41,9 @@ export function createNtfyPublisher(
 
   async function flush(): Promise<void> {
     timer = undefined
-    const alerts = pending.splice(0)
     const settings = readSettings()
+    // Une alerte reste destinée au réglage sous lequel elle est née.
+    const alerts = pending.splice(0).filter(alert => sameTarget(alert.settings, settings))
     if (!alerts.length || !settings) return
     sending = true
     lastSent = performance.now()
@@ -68,14 +73,21 @@ export function createNtfyPublisher(
     timer.unref()
   }
 
-  return async ({ agent, cwd }: Pick<AgentSession, 'agent' | 'cwd'>, state: keyof typeof messages): Promise<void> => {
+  function discardPending(): void {
+    generation++
+    pending.length = 0
+  }
+
+  async function publish({ agent, cwd }: Pick<AgentSession, 'agent' | 'cwd'>, state: keyof typeof messages): Promise<void> {
     const settings = readSettings()
-    if (!settings) return
+    if (!settings) return discardPending()
+    const born = generation
     const project = (await projectName(cwd)).replace(/[\r\n]/g, ' ').slice(0, MAX_PROJECT_LENGTH)
     // Le réglage a pu changer pendant la résolution du projet.
-    const current = readSettings()
-    if (settings.url !== current?.url || settings.token !== current.token) return
-    pending.push({ state, line: `${project} · ${agentLabel[agent]} · ${messages[state]}` })
+    if (born !== generation || !sameTarget(settings, readSettings())) return
+    pending.push({ state, line: `${project} · ${agentLabel[agent]} · ${messages[state]}`, settings })
     await schedule()
   }
+
+  return Object.assign(publish, { discardPending })
 }
