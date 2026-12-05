@@ -22,6 +22,7 @@ export function registerRecipes(db: DatabaseSync, agents: Pick<AgentSessions, 'i
       prepareTaskWorktree(db, { projectId, id: taskId, agent }, agents.isOpen, branch),
     taskSession,
     agentState: (id) => (db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(id) as { state: AgentState } | undefined)?.state,
+    isOpen: agents.isOpen,
     isQueued: tasks.isQueued,
     dispatchFailure: ({ projectId, taskId }) => tasks.dispatchFailure(projectId, taskId),
     enqueue: ({ projectId, taskId, agent }, owner) => tasks.enqueueDispatch({ projectId, id: taskId, agent }, owner),

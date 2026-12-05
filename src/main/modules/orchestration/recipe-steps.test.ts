@@ -12,10 +12,12 @@ const signal = new AbortController().signal
 let session: string | null
 let state: AgentState | undefined
 let queued: boolean
+let open: boolean
 const env = {
   prepareWorktree: vi.fn(),
   taskSession: () => session,
   agentState: () => state,
+  isOpen: () => open,
   isQueued: () => queued,
   dispatchFailure: vi.fn(),
   enqueue: vi.fn(),
@@ -31,6 +33,7 @@ beforeEach(() => {
   session = null
   state = undefined
   queued = false
+  open = true
   for (const fn of [env.prepareWorktree, env.dispatchFailure, env.enqueue, env.cancelDispatch, env.checkWorktree, env.runTests, env.openPullRequest]) fn.mockReset()
 })
 
@@ -58,6 +61,20 @@ it('étape agent : met en file une seule fois, puis suit l’état jusqu’à la
   await expect(runners.agent(run, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
   state = 'done'
   await expect(runners.agent(run, signal, owner)).resolves.toEqual({ kind: 'done' })
+})
+
+it('étape agent : une session non terminée sans agent vivant demande une récupération explicite', async () => {
+  session = 's'
+  open = false
+  for (state of ['starting', 'working', 'waiting'] as const) {
+    await expect(runners.agent(run, signal, owner)).resolves.toMatchObject({ kind: 'failed', detail: expect.stringMatching(/rouvrez/) })
+  }
+  expect(env.enqueue).not.toHaveBeenCalled()
+  state = 'done'
+  await expect(runners.agent(run, signal, owner)).resolves.toEqual({ kind: 'done' })
+  state = 'working'
+  open = true
+  await expect(runners.agent(run, signal, owner)).resolves.toMatchObject({ kind: 'waiting' })
 })
 
 it('étape agent : un lancement refusé fait échouer la recette puis la reprise remet en file', async () => {

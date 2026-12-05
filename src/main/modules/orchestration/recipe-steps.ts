@@ -5,6 +5,7 @@ import type { RecipeState, StepOutcome, StepRunner } from './recipes'
 export const TEST_OUTPUT_TAIL = 2000
 const AGENT_ERROR = 'L’agent est en erreur : corrigez-le puis reprenez la recette.'
 const UNKNOWN_WORKTREE = 'Worktree inconnu : la recette repart de l’étape du worktree.'
+const AGENT_LOST = 'La session de l’agent n’est plus ouverte : rouvrez-la depuis les sessions reprenables, puis reprenez la recette.'
 const LAUNCH_FAILED = 'Le lancement de l’agent a échoué.'
 
 // Tout ce que les étapes demandent au reste de l'appli. Il n'y a volontairement aucune fusion ici.
@@ -12,6 +13,8 @@ export type RecipeEnv = {
   prepareWorktree(run: RecipeState): Promise<{ branch: string; path: string }>
   taskSession(taskId: number): string | null
   agentState(sessionId: string): AgentState | undefined
+  // Vrai si le PTY de la session tourne dans cette instance de l'appli.
+  isOpen(sessionId: string): boolean
   isQueued(taskId: number): boolean
   dispatchFailure(run: RecipeState): string | undefined
   enqueue(run: RecipeState, owner: WebContents): void
@@ -46,6 +49,7 @@ export function createStepRunners(env: RecipeEnv) {
     const state = env.agentState(session)
     if (state === 'done') return { kind: 'done' }
     if (state === 'error') return failed(AGENT_ERROR)
+    if (!env.isOpen(session)) return failed(AGENT_LOST)
     if (state === 'waiting') return waiting('L’agent attend une réponse : répondez dans son terminal.')
     return waiting('L’agent travaille.')
   }
