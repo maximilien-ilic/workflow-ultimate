@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readlink } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -123,9 +124,7 @@ async function readSubmodule(repo: string, path: string): Promise<Buffer> {
   return subprojectCommit(checkedOut ?? indexed)
 }
 
-// Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
-// sans jamais la suivre (elle pourrait pointer hors du worktree).
-export async function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer> {
+async function withWorktreeEntry<T>(repo: string, path: string, read: (fullPath: string) => Promise<T>): Promise<T> {
   const parts = path.split(sep)
   const name = parts.pop()
   const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
@@ -143,7 +142,16 @@ export async function readAfter(repo: string, path: string, maxBytes = MAX_BYTES
       parent = next
       await previous.close()
     }
-    const fullPath = `/proc/self/fd/${parent.fd}/${name}`
+    return await read(`/proc/self/fd/${parent.fd}/${name}`)
+  } finally {
+    await parent.close()
+  }
+}
+
+// Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
+// sans jamais la suivre (elle pourrait pointer hors du worktree).
+export function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer> {
+  return withWorktreeEntry(repo, path, async (fullPath) => {
     const info = await lstat(fullPath)
     if (info.isSymbolicLink()) return Buffer.from(await readlink(fullPath))
     if (info.isDirectory()) return await readSubmodule(repo, path)
@@ -163,9 +171,34 @@ export async function readAfter(repo: string, path: string, maxBytes = MAX_BYTES
     } finally {
       await file.close()
     }
-  } finally {
-    await parent.close()
-  }
+  })
+}
+
+export async function worktreeFileFingerprint(repo: string, path: string) {
+  return withWorktreeEntry(repo, path, async (fullPath) => {
+    const info = await lstat(fullPath)
+    if (info.isSymbolicLink()) return ['lien', await readlink(fullPath)]
+    if (info.isDirectory()) {
+      const content = await readSubmodule(repo, path)
+      return ['dossier', createHash('sha256').update(content).digest('hex')]
+    }
+    if (!info.isFile()) return ['autre', info.mode]
+
+    const file = await open(fullPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const current = await file.stat()
+      if (!current.isFile()) throw new Error('Le type du fichier a changé.')
+      const hash = createHash('sha256')
+      for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
+      return ['fichier', current.mode, hash.digest('hex')]
+    } finally {
+      await file.close()
+    }
+  }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || (error.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOTDIR')
+      return ['absent']
+    throw error
+  })
 }
 
 export async function fileVersions(

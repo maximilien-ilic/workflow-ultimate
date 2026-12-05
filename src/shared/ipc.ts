@@ -97,6 +97,11 @@ export const memoryConfigSchema = z.strictObject({
 const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
 const checkpointId = z.string().regex(/^\d{6}$/, 'identifiant de point de reprise attendu')
+const reviewGuardTarget = z.object({
+  projectId: z.uuid(),
+  worktreePath: absolutePath,
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
+}).strict()
 const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
 
 export const ipcRequestSchemas = {
@@ -199,11 +204,8 @@ export const ipcRequestSchemas = {
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
-  'review:guards': z.object({
-    projectId: z.uuid(),
-    worktreePath: absolutePath,
-    paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
-  }).strict(),
+  'review:guards': reviewGuardTarget,
+  'review:guardAnalysis': reviewGuardTarget,
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
   'review:commit': z
     .object({
@@ -476,6 +478,7 @@ interface IpcResponses {
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
   'review:guards': ReviewGuardAlert[]
+  'review:guardAnalysis': { alerts: ReviewGuardAlert[]; fingerprint: string }
   'review:commit': { sha: string }
   'review:push': { output: string }
   'review:worktreePrState': WorktreePrState
