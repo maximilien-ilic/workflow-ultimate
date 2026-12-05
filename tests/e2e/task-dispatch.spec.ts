@@ -148,6 +148,42 @@ test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec 
   }
 })
 
+test('mémoriser l’effort préserve le modèle enregistré pour la même taille ailleurs', async () => {
+  const { app, page, projectId } = await launchTaskProject()
+  try {
+    const [task] = await page.evaluate(id => window.wu.invoke('tasks:create', {
+      projectId: id, title: 'Refonte de l’architecture', body: 'Sans perte de données',
+    }), projectId)
+    const board = await openBoard(page)
+    const card = board.getByRole('listitem').filter({ hasText: task.title })
+    await card.getByRole('button', { name: 'Envoyer à un agent' }).click()
+    await card.getByRole('combobox', { name: 'Agent' }).selectOption('claude-code')
+    await expect(card.getByRole('combobox', { name: 'Modèle', exact: true })).toHaveValue('opus')
+
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'high' } } }, credits: {},
+    }))
+    await card.getByRole('combobox', { name: 'Effort' }).selectOption('max')
+    await card.getByRole('button', { name: 'Mémoriser pour grande' }).click()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'max' } } },
+    })
+    const model = card.getByRole('combobox', { name: 'Modèle', exact: true })
+    await expect(model).toHaveValue('sonnet')
+
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'xhigh' } } }, credits: {},
+    }))
+    await model.selectOption('')
+    await card.getByRole('button', { name: 'Mémoriser pour grande' }).click()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { 'claude-code': { large: { model: null, effort: 'xhigh' } } },
+    })
+  } finally {
+    await app.close()
+  }
+})
+
 test('tient compte du label size: de l’issue importée pour proposer la taille', async () => {
   const { app, page, projectId } = await launchTaskProject()
   try {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { mergeModelRouting, modelRoutingSchema } from './routing-settings'
+import { mergeModelRouting, modelRoutingPatchSchema, modelRoutingSchema } from './routing-settings'
 import { decodeSettings } from './settings'
 
 const routing = {
@@ -40,4 +40,14 @@ it('fusionne des modifications distinctes sans effacer le reste de la table', ()
     credits: { codex: 'out', 'claude-code': 'low' },
   })
   expect(mergeModelRouting(saved, modelRoutingSchema.parse({ credits: { codex: 'ok' } })).credits).toEqual({ codex: 'ok' })
+})
+
+it('initialise un choix partiel puis conserve le champ enregistré lors des modifications suivantes', () => {
+  const effort = modelRoutingPatchSchema.parse({ routes: { codex: { large: { effort: 'max', initialModel: 'astra' } } } })
+  const model = modelRoutingPatchSchema.parse({ routes: { codex: { large: { model: null, initialEffort: 'high' } } } })
+  const initial = mergeModelRouting(modelRoutingSchema.parse({}), effort)
+  expect(initial.routes.codex?.['large']).toEqual({ model: 'astra', effort: 'max' })
+  const withoutModel = mergeModelRouting(initial, model)
+  expect(withoutModel.routes.codex?.['large']).toEqual({ model: null, effort: 'max' })
+  expect(mergeModelRouting(withoutModel, effort).routes.codex?.['large']).toEqual({ model: null, effort: 'max' })
 })
