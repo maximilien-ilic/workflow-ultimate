@@ -187,7 +187,8 @@ export const ipcRequestSchemas = {
   'prompts:routing': z.object({}).strict(),
   'prompts:saveRouting': modelRoutingSchema,
   'prompts:patchRouting': modelRoutingPatchSchema,
-  'agents:resumable': z.object({}).strict(),
+  // `sessionId` : cherche cette session même hors des 200 plus récentes.
+  'agents:resumable': z.object({ sessionId: z.string().optional() }).strict(),
   // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
   'credits:get': z.strictObject({ refresh: z.boolean() }),
   // Envois programmés (appli ouverte seulement) et reprise à l'heure de renouvellement annoncée.
