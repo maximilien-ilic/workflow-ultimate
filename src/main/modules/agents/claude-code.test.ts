@@ -36,6 +36,21 @@ describe('claudeHookSettings', () => {
   })
 })
 
+describe('barre d’état', () => {
+  it('n’en ajoute aucune par défaut', () => {
+    expect(claudeHookSettings(notify)).not.toHaveProperty('statusLine')
+  })
+
+  it('lit les limites par wu-notify quand l’utilisateur n’en a pas', () => {
+    expect(claudeHookSettings(notify, { statusLine: true }).statusLine).toEqual({
+      type: 'command',
+      command: expect.stringMatching(/ claude-code rate-limits$/),
+    })
+    const args = claudeArgs({ sessionId: id, resume: false, notify, statusLine: true })
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toHaveProperty('statusLine')
+  })
+})
+
 describe('claudeArgs', () => {
   it('nouvelle session : impose notre id de session et passe le prompt initial', () => {
     const args = claudeArgs({ sessionId: id, resume: false, prompt: 'Implémente #12', notify })

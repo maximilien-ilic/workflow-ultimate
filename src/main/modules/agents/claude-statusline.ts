@@ -1,0 +1,32 @@
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const MANAGED_SETTINGS = '/etc/claude-code/managed-settings.json'
+
+function configuredIn(file: string): boolean {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR'
+  }
+  try {
+    return Object.hasOwn(JSON.parse(text) as object, 'statusLine')
+  } catch {
+    // Un fichier illisible : on ne parie pas qu'il n'y a pas de barre d'état à remplacer.
+    return true
+  }
+}
+
+// `--settings` l'emporte sur les réglages de l'utilisateur : on n'ajoute la nôtre que s'il n'en a aucune.
+// shortcut: seuls le dossier du worktree et la config utilisateur sont lus (pas un `.claude/` d'un dossier parent), à étendre si ça arrive.
+export function userHasStatusLine({ cwd, env = process.env, home = homedir() }: { cwd: string; env?: NodeJS.ProcessEnv; home?: string }): boolean {
+  const userDirectory = env['CLAUDE_CONFIG_DIR'] || join(home, '.claude')
+  return [
+    join(userDirectory, 'settings.json'),
+    join(cwd, '.claude', 'settings.json'),
+    join(cwd, '.claude', 'settings.local.json'),
+    MANAGED_SETTINGS,
+  ].some(configuredIn)
+}

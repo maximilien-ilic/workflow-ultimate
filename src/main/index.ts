@@ -1,5 +1,4 @@
-import { registerMemory } from './modules/memory/ipc'
-import { app, dialog } from 'electron'
+import { app, dialog, powerMonitor } from 'electron'
 import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
 import { repoRoot } from './modules/projects/registry'
@@ -11,9 +10,11 @@ import { registerExternalLinks } from './modules/shell/external-links'
 import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
+import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
+import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
@@ -33,6 +34,9 @@ import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { startupSandboxError } from './modules/shell/startup-sandbox'
 import { createMainWindow } from './modules/shell/window'
+
+// Attente maximale de l'arrêt du serveur Codex à la fermeture (SIGTERM, puis SIGKILL après 2 s).
+const QUIT_WAIT_MS = 4_000
 
 // Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
@@ -100,6 +104,7 @@ async function startWhenReady(): Promise<void> {
     'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
+  const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
     notify: {
@@ -108,7 +113,9 @@ async function startWhenReady(): Promise<void> {
         ? join(process.resourcesPath, 'wu-notify')
         : join(__dirname, '../../resources/wu-notify'),
     },
+    credits: automation.credits,
     onStateChange: (session) => {
+      automation.activity.recordSession(session)
       onAgentStateChange(session)
       if (session.state === 'done') tasks.refresh()
     },
@@ -118,9 +125,14 @@ async function startWhenReady(): Promise<void> {
   registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const knowledge = registerKnowledgeHandlers(db, process.env['WU_GRAPHIFY_BIN'] || 'graphify')
-  const tasks = registerTaskHandlers(db, agents, (projectId) => void knowledge.rebuildIfBuilt(projectId))
+  const tasks = registerTaskHandlers(db, agents,
+    (projectId) => void knowledge.rebuildIfBuilt(projectId), automation.activity.recordPullRequest,
+  )
   registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
+  const scheduling = automation.start(agents)
+  powerMonitor.on('suspend', scheduling.suspend)
+  powerMonitor.on('resume', scheduling.resume)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
   registerBubbleHandlers(db)
   const socket = socketPath
@@ -131,12 +143,26 @@ async function startWhenReady(): Promise<void> {
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
-  app.on('will-quit', () => {
+  // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
+  let closing = false
+  let readyToQuit = false
+  app.on('will-quit', (event) => {
+    if (readyToQuit) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
     tasks.close()
     recipes.close()
     void socket?.close()
-    ptyHost.stop()
-    db.close()
+    const quotaStopped = scheduling.stop()
+    const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
+    void Promise.race([quotaStopped, quitAnyway]).finally(() => {
+      ptyHost.stop()
+      db.close()
+      readyToQuit = true
+      // Laisse Electron terminer la demande annulée, même si le quota était déjà arrêté.
+      setImmediate(() => app.quit())
+    })
   })
   const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window, publishNtfy)

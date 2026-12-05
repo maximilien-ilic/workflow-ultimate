@@ -6,6 +6,7 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
+import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity } from '../../../shared/ipc'
 import type { AgentEvent } from './state'
 
@@ -13,13 +14,23 @@ const maxLineBytes = 64 * 1024
 const maxSocketPathBytes = 107
 const unavailableRuntimeErrors = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'])
 const agentKind = z.enum(['claude-code', 'codex'])
+const quotaWindow = z.strictObject({
+  usedPercent: z.number().min(0).max(1000),
+  resetsAt: z.number().int().nonnegative().nullable(),
+  windowMinutes: z.number().int().positive().nullable(),
+}) satisfies z.ZodType<QuotaWindow>
 export const agentHookEventSchema = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
   z.strictObject({
     type: z.literal('activity'),
     activity: z.enum(['code', 'tests', 'review', 'other']) satisfies z.ZodType<AgentActivity>,
   }),
-]) satisfies z.ZodType<Exclude<AgentEvent, { type: 'pty-exit' }> | { type: 'activity'; activity: AgentActivity }>
+  z.strictObject({ type: z.literal('rate-limits'), windows: z.array(quotaWindow).min(1).max(4) }),
+]) satisfies z.ZodType<
+  | Exclude<AgentEvent, { type: 'pty-exit' }>
+  | { type: 'activity'; activity: AgentActivity }
+  | { type: 'rate-limits'; windows: QuotaWindow[] }
+>
 const envelope = z.strictObject({
   sessionId: z.uuid(),
   agent: agentKind,
