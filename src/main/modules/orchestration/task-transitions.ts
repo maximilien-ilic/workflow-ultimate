@@ -48,7 +48,8 @@ export type PullRequestChange = (branch: string, pr: TaskPullRequest | undefined
 export function createTaskTransitions(
   db: DatabaseSync,
   notify: (projectId: string) => void,
-  onPullRequestChange: PullRequestChange = () => {},
+  onMerged: (projectId: string) => void = () => undefined,
+  onPullRequestChange: PullRequestChange = () => undefined,
 ) {
   let closed = false
   let requested = false
@@ -101,6 +102,7 @@ export function createTaskTransitions(
         // La tâche peut avoir été déplacée ou la session reprise pendant la lecture réseau.
         const moved = Boolean(pr && task.status !== next && moveTask(db, task, next))
         if (refreshed || moved) notify(projectId)
+        if (moved && next === 'done') onMerged(projectId)
       } catch (error) {
         if (!closed) console.warn(`État PR de la tâche ${task.id} indisponible : ${String(error)}`)
       }

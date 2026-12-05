@@ -130,6 +130,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'knowledge:build': z.strictObject({ projectId: z.uuid() }),
+  'knowledge:open': z.strictObject({ projectId: z.uuid() }),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:status': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:snapshot': z.object({ projectId: z.uuid() }).strict(),
@@ -497,6 +499,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'knowledge:build': null
+  'knowledge:open': null
 }
 
 export type IpcChannel = keyof typeof ipcRequestSchemas
