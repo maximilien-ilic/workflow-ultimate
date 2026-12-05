@@ -205,3 +205,42 @@ it('refuse de lancer une relecture pendant la restauration du worktree', async (
     await restoration
   }
 })
+
+it.each(['.env.local', 'secret supprimé', 'secret dans le chemin'])(
+  'arrête la relecture avant le lancement pour %s et masque la valeur',
+  async (kind) => {
+    using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-secrets-'))
+    const repo = realpathSync(directory.path)
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+    const fakeToken = 'ghp' + '_' + 'x'.repeat(36)
+    const config = join(repo, 'config.txt')
+    const initial = kind === 'secret supprimé' ? `TOKEN=${fakeToken}\n` : 'mode initial\n'
+    git('init', '-qb', 'main')
+    writeFileSync(config, initial)
+    git('add', '.')
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Initial')
+    const untracked = kind === '.env.local' ? kind : `${fakeToken}.txt`
+    if (kind === 'secret supprimé') writeFileSync(config, 'mode sans jeton\n')
+    else writeFileSync(join(repo, untracked), 'MODE=exemple\n')
+
+    using db = new DatabaseSync(':memory:')
+    migrate(db, migrations)
+    const { id: projectId } = await addProject(db, repo)
+    agents.reviewAuthor.mockReturnValue('codex')
+    vi.mocked(runReadOnlyAgent).mockResolvedValue('[]')
+    registerReviewHandlers(db, agents, () => false, bins)
+    const target = { projectId, worktreePath: repo, sessionId: randomUUID() }
+    const request = invoke('review:requestReview', target)
+    await expect(request).rejects.toThrow(kind === '.env.local' ? /\.env\.local.*Fichier \.env/ : /\.txt.*Jeton GitHub potentiel/)
+    await expect(request).rejects.not.toThrow(fakeToken)
+    expect(runReadOnlyAgent).not.toHaveBeenCalled()
+
+    if (kind === 'secret supprimé') writeFileSync(config, initial)
+    else rmSync(join(repo, untracked))
+    writeFileSync(join(repo, 'ordinaire.txt'), 'patch ordinaire\n')
+    await expect(invoke('review:requestReview', target)).resolves.toEqual({ added: 0, ignored: 0 })
+    expect(runReadOnlyAgent).toHaveBeenCalledExactlyOnceWith(
+      'claude-code', bins['claude-code'], expect.any(Array), repo, expect.stringContaining('+patch ordinaire'),
+    )
+  },
+)
