@@ -15,7 +15,7 @@ export function useBubbles() {
   }, [bubbles])
   return {
     bySession,
-    add: (draft: Omit<AgentBubble, 'id'>) => void window.wu.invoke('bubbles:add', draft).then(setBubbles, warn),
+    add: (draft: Omit<AgentBubble, 'id'>) => window.wu.invoke('bubbles:add', draft).then(setBubbles),
     remove: (id: number) => void window.wu.invoke('bubbles:remove', { id }).then(setBubbles, warn),
   }
 }
