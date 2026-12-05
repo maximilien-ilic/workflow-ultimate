@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { buildGraph, GraphifyMissingError, GRAPHIFY_TIMEOUT_MS } from './graphify'
 
 const fake = resolve('tests/fixtures/fake-graphify')
@@ -54,4 +54,16 @@ it('remonte l’échec de graphify avec sa sortie d’erreur', async () => {
 
 it('borne la durée par une constante', () => {
   expect(GRAPHIFY_TIMEOUT_MS).toBe(10 * 60_000)
+})
+
+it('partage le délai de la version, de l’extraction et du regroupement', async () => {
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() =>
+    calls().some((line) => line.startsWith('extract')) ? GRAPHIFY_TIMEOUT_MS : 0,
+  )
+  try {
+    await expect(buildGraph(options())).rejects.toThrow(/délai de 10 min dépassé/)
+    expect(calls().map((line) => line.split(' ')[0])).toEqual(['--version', 'extract'])
+  } finally {
+    clock.mockRestore()
+  }
 })

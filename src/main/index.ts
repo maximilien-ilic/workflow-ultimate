@@ -1,3 +1,4 @@
+import { registerMemory } from './modules/memory/ipc'
 import { app, dialog } from 'electron'
 import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
@@ -100,6 +101,7 @@ async function startWhenReady(): Promise<void> {
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
   const agents = registerAgentHandlers(db, terminals, {
+    memory: registerMemory(db),
     notify: {
       node: process.execPath,
       script: app.isPackaged

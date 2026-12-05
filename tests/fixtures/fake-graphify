@@ -9,7 +9,13 @@ case "${1:-}" in
     [ -n "${FAKE_GRAPHIFY_SLEEP:-}" ] && sleep "$FAKE_GRAPHIFY_SLEEP"
     if [ "${FAKE_GRAPHIFY_FAIL:-}" = 1 ]; then echo 'extraction impossible' >&2; exit 1; fi
     out=$5
-    mkdir -p "$out/graphify-out" && echo '{}' > "$out/graphify-out/graph.json" ;;
+    mkdir -p "$out/graphify-out" || exit 1
+    if [ -n "${FAKE_GRAPHIFY_EXPECT_FILE:-}" ]; then
+      [ -f "$2/$FAKE_GRAPHIFY_EXPECT_FILE" ] || exit 1
+      printf '{"file":"%s"}\n' "$FAKE_GRAPHIFY_EXPECT_FILE" > "$out/graphify-out/graph.json"
+    else
+      echo '{}' > "$out/graphify-out/graph.json"
+    fi ;;
   cluster-only)
     mkdir -p "$2/graphify-out" && echo '<html>carte</html>' > "$2/graphify-out/graph.html" \
       && echo '# Rapport' > "$2/graphify-out/GRAPH_REPORT.md" ;;

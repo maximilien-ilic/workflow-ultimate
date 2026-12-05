@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
@@ -24,31 +25,45 @@ export class GraphifyMissingError extends Error {
 type BuildOptions = { bin: string; projectPath: string; outDir: string; background: boolean }
 type ExecFailure = Error & { code?: string | number; killed?: boolean; stderr?: string }
 
-async function run(bin: string, args: string[], background: boolean): Promise<void> {
+export function remainingTime(deadline: number): number {
+  const remaining = Math.ceil(deadline - performance.now())
+  if (remaining <= 0) throw new Error(timeoutMessage())
+  return remaining
+}
+
+const timeoutMessage = () => `délai de ${GRAPHIFY_TIMEOUT_MS / 60_000} min dépassé`
+
+async function run(bin: string, args: string[], background: boolean, cwd: string, deadline: number): Promise<void> {
   const [file, fileArgs] = background ? ['nice', ['-n', BACKGROUND_NICE, bin, ...args]] as const : [bin, args] as const
+  const timeout = remainingTime(deadline)
   try {
-    await exec(file, fileArgs, { timeout: GRAPHIFY_TIMEOUT_MS, maxBuffer: GRAPHIFY_MAX_OUTPUT_BYTES })
+    await exec(file, fileArgs, { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: GRAPHIFY_MAX_OUTPUT_BYTES })
   } catch (error) {
     const { killed, stderr, message } = error as ExecFailure
-    const reason = killed ? `délai de ${GRAPHIFY_TIMEOUT_MS / 60_000} min dépassé` : stderr?.trim() || message
+    const reason = killed ? timeoutMessage() : stderr?.trim() || message
     throw new Error(`graphify ${args[0]} a échoué : ${reason}`, { cause: error })
   }
 }
 
-async function assertInstalled(bin: string): Promise<void> {
+async function assertInstalled(bin: string, cwd: string, deadline: number): Promise<void> {
+  const timeout = Math.min(GRAPHIFY_VERSION_TIMEOUT_MS, remainingTime(deadline))
   try {
-    await exec(bin, ['--version'], { timeout: GRAPHIFY_VERSION_TIMEOUT_MS })
+    await exec(bin, ['--version'], { cwd, timeout, killSignal: 'SIGKILL' })
   } catch (error) {
     if ((error as ExecFailure).code === 'ENOENT') throw new GraphifyMissingError(bin, { cause: error })
     throw new Error(`graphify ne répond pas : ${(error as Error).message}`, { cause: error })
   }
 }
 
-// La sortie va dans `outDir/graphify-out/` (dossier de données de l'appli) : le projet n'est jamais modifié.
 // `--code-only` et `--no-label` évitent tout appel à un modèle.
-export async function buildGraph({ bin, projectPath, outDir, background }: BuildOptions): Promise<void> {
-  await assertInstalled(bin)
+export async function buildGraph(
+  { bin, projectPath, outDir, background }: BuildOptions,
+  deadline = performance.now() + GRAPHIFY_TIMEOUT_MS,
+): Promise<void> {
   await mkdir(outDir, { recursive: true })
-  await run(bin, ['extract', projectPath, '--code-only', '--out', outDir], background)
-  await run(bin, ['cluster-only', outDir, '--no-label'], background)
+  const executable = bin.includes('/') ? resolve(bin) : bin
+  await assertInstalled(executable, outDir, deadline)
+  await run(executable, ['extract', projectPath, '--code-only', '--out', outDir], background, outDir, deadline)
+  await run(executable, ['cluster-only', outDir, '--no-label'], background, outDir, deadline)
+  remainingTime(deadline)
 }

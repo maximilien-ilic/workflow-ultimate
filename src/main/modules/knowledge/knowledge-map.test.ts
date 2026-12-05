@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -30,7 +31,7 @@ it('écrit la carte dans le dossier de données, jamais dans le projet', async (
   expect(await map.openable('a')).toBeNull()
   await map.build('a')
   expect(await map.openable('a')).toBe(join(dir, 'knowledge/a/graphify-out/graph.html'))
-  expect(extractions()[0]).toContain(`--out ${join(dir, 'knowledge/a')}`)
+  expect(extractions()[0]).toContain(`--out ${join(dir, 'knowledge/a/build-')}`)
 })
 
 it('retombe sur le rapport quand le HTML manque', async () => {
@@ -55,6 +56,7 @@ it('ne lance qu’une construction à la fois et fusionne les demandes d’un m�
 })
 
 it('reconstruit en arrière-plan seulement une carte existante', async () => {
+  initRemote()
   const map = create()
   await map.rebuildIfBuilt('a')
   expect(extractions()).toHaveLength(0)
@@ -65,6 +67,7 @@ it('reconstruit en arrière-plan seulement une carte existante', async () => {
 })
 
 it('journalise sans lever l’échec d’une reconstruction en arrière-plan', async () => {
+  initRemote()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   const map = createKnowledgeMap({ bin: join(dir, 'absent'), root: join(dir, 'knowledge'), projectPath: async (id) => join(dir, id) })
   mkdirSync(join(dir, 'knowledge/a/graphify-out'), { recursive: true })
@@ -82,4 +85,48 @@ it('ouvre la carte construite, ou demande de la construire', async () => {
   await map.open('a', openPath)
   expect(openPath).toHaveBeenCalledExactlyOnceWith(join(dir, 'knowledge/a/graphify-out/graph.html'))
   await expect(map.open('a', async () => 'pas de navigateur')).rejects.toThrow(/pas de navigateur/)
+})
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
+
+it('refuse une sortie qui pointe dans un dépôt par un lien symbolique', async () => {
+  const repo = join(dir, 'a')
+  git(repo, 'init', '-q')
+  const root = join(dir, 'knowledge')
+  symlinkSync(repo, root)
+  const map = create()
+  await expect(map.build('a')).rejects.toThrow(/hors du dépôt/)
+  expect(extractions()).toEqual([])
+  expect(existsSync(join(repo, 'a'))).toBe(false)
+  expect(existsSync(join(repo, 'graphify-out'))).toBe(false)
+  expect(git(repo, 'status', '--porcelain', '--untracked-files=all')).toBe('')
+})
+
+function initRemote() {
+  const remote = join(dir, 'b')
+  const repo = join(dir, 'a')
+  git(remote, 'init', '-q', '-b', 'stable')
+  git(remote, 'commit', '-qm', 'Initial', '--allow-empty')
+  git(dir, 'clone', '-q', remote, repo)
+  return { remote, repo }
+}
+
+it('reconstruit depuis la branche par défaut distante avec un checkout local périmé', async () => {
+  const { remote, repo } = initRemote()
+  const map = create()
+  await map.build('a')
+
+  writeFileSync(join(remote, 'merged.ts'), 'export const merged = true')
+  git(remote, 'add', 'merged.ts')
+  git(remote, 'commit', '-qm', 'Merged')
+  process.env['FAKE_GRAPHIFY_EXPECT_FILE'] = 'merged.ts'
+  try {
+    await map.rebuildIfBuilt('a')
+    expect(readFileSync(join(dir, 'knowledge/a/graphify-out/graph.json'), 'utf8')).toContain('merged.ts')
+  } finally {
+    delete process.env['FAKE_GRAPHIFY_EXPECT_FILE']
+  }
+  expect(existsSync(join(repo, 'merged.ts'))).toBe(false)
+  expect(git(repo, 'status', '--porcelain')).toBe('')
 })

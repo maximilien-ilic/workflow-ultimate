@@ -31,6 +31,7 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
 | `knowledge` | Carte graphify d'un projet : construction à la demande, reconstruction en arrière-plan après une PR fusionnée, ouverture | `shell`, `projects`, `orchestration` |
+| `memory` | Coffre Markdown facultatif par projet, recherche locale et validation des propositions | `projects`, `agents` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration` → `knowledge`.
@@ -125,10 +126,10 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
 
 ### knowledge
-- Les commandes « Construire la carte du projet » et « Ouvrir la carte du projet » (palette) agissent sur le projet sélectionné. La construction lance `graphify extract <projet> --code-only` puis `graphify cluster-only --no-label` (pas d'appel à un modèle), sans jamais écrire dans le repo ni dans son `graphify-out/` : la sortie va dans `$XDG_DATA_HOME/workflow-ultimate/knowledge/<id du projet>/`.
-- `graphify` est lancé par `execFile` (arguments en tableau) avec un délai maximal de 10 minutes ; `WU_GRAPHIFY_BIN` remplace l'exécutable. S'il est absent, l'appli le dit clairement (installation : `uv tool install graphifyy`) et ne fait rien d'autre.
-- Une seule construction à la fois dans toute l'appli ; une demande pour un projet déjà en file ou en cours rejoint celle-ci.
-- Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
+- Les commandes « Construire la carte du projet » et « Ouvrir la carte du projet » (palette) agissent sur le projet sélectionné. La construction lance `graphify extract <projet> --code-only` puis `graphify cluster-only --no-label` (pas d'appel à un modèle), sans jamais écrire dans le repo ni dans son `graphify-out/` : la sortie va dans `$XDG_DATA_HOME/workflow-ultimate/knowledge/<id du projet>/`. L’application refuse une destination située dans le dépôt, y compris via un lien symbolique.
+- `graphify` est lancé par `execFile` (arguments en tableau) avec un délai global de 10 minutes pour la construction, vérification de version et récupération éventuelle de la source comprises. `WU_GRAPHIFY_BIN` remplace l'exécutable. S'il est absent, l'appli le dit clairement (installation : `uv tool install graphifyy`) et ne fait rien d'autre.
+- Une seule construction à la fois dans toute l’appli. Deux demandes manuelles pour le même projet partagent la construction en file ou en cours. Les reconstructions automatiques partagent une demande encore en file et récupèrent la source au démarrage.
+- Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, depuis une copie temporaire de la branche par défaut récupérée depuis `origin`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
 - Ouvrir la carte lance `graph.html` dans le navigateur système (`GRAPH_REPORT.md` à défaut). Sans carte, l'appli demande de la construire.
 
 ### palette
@@ -233,3 +234,12 @@ export type AgentKind = 'claude-code' | 'codex';
 ## 12. Questions ouvertes
 
 - Aucune pour l'instant.
+
+### Mémoire de projet
+
+Depuis Mémoire, activer un dossier Markdown (par défaut `~/Documents/Obsidian`) et régler le budget.
+Chaque projet a son dossier sous `Projets`, identifié par son nom et son UUID. Le graphe et sa liste
+affichent les liens wiki. La recherche locale utilise FTS5 en mémoire si disponible et un classement
+lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UTF-8 comme majorant
+du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
+Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.
