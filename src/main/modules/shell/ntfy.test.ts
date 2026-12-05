@@ -42,7 +42,7 @@ it('regroupe les alertes de deux sessions reçues dans la fenêtre en une notifi
     expect(bodies).toEqual(['premier · Codex · attend une réponse'])
     await vi.advanceTimersByTimeAsync(10_000)
     expect(bodies).toHaveLength(2)
-    expect(bodies[1]).toMatch(/^2 agents attendent\n/)
+    expect(bodies[1]).toMatch(/^1 agent attend, 1 en erreur\n/)
     expect(bodies[1]).toContain('deuxième · Codex · attend une réponse')
     expect(bodies[1]).toContain('troisième')
   } finally {
