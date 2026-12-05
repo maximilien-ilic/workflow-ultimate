@@ -19,7 +19,7 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   // Le faux agent remplace `claude` : mêmes événements que les vrais hooks, via wu-notify et le socket.
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -83,7 +83,7 @@ test('le point « travaille » pulse brièvement et respecte le mouvement rédui
   execFileSync('git', ['init', '-q', repo])
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'working',
+    WU_FAKE_AGENT_SCENARIO: 'working',
   }))
   try {
     const page = await app.firstWindow()
@@ -119,7 +119,7 @@ test('Codex stocke le thread signalé par notify et reprend ce thread après la 
   execFileSync('git', ['init', '-q', repo])
   const app = await _electron.launch(electronOptions(dir, {
     WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()
@@ -167,7 +167,7 @@ test('le volet Codex restauré après un redémarrage reprend le même thread', 
   execFileSync('git', ['init', '-q', repo])
   const launch = () => _electron.launch(electronOptions(dir, {
     WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'success',
+    WU_FAKE_AGENT_SCENARIO: 'success',
   }))
   const app = await launch()
   let sessionId: string
@@ -209,7 +209,7 @@ test('deux onglets agents restent compacts et une liste longue défile à la mol
   git('worktree', 'add', '-qb', branch, linked)
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { CodexModel } from '../../../shared/model-routing'
+import { agentEnv } from '../agents/agent-env'
 
 const INITIALIZE_ID = 1
 const LIST_ID = 2
@@ -20,7 +21,7 @@ export function parseModelList(result: unknown): CodexModel[] {
 // Toute panne donne une liste vide, et l'appelant laisse alors Codex choisir son modèle par défaut.
 export function listCodexModels(bin: string, timeoutMs = MODEL_LIST_TIMEOUT_MS): Promise<CodexModel[]> {
   return new Promise((resolve) => {
-    const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawn(bin, ['app-server'], { env: agentEnv('codex'), stdio: ['pipe', 'pipe', 'ignore'] })
     const finish = (models: CodexModel[]) => {
       clearTimeout(timer)
       child.kill()

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { WebContents } from 'electron'
+import { app, type WebContents } from 'electron'
+import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
-import { shellEnv, type Terminals } from '../terminals/ipc'
-import type { QuotaWindow } from '../../../shared/credits'
+import type { Terminals } from '../terminals/ipc'
+import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
@@ -250,7 +251,12 @@ export function registerAgentHandlers(
         cwd,
         file: opts.bins[agent],
         args,
-        env: { ...shellEnv(), ...(memory && { WU_MEMORY_PROPOSALS: '1' }), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
+        env: {
+          ...agentEnv(agent, process.env, !app.isPackaged && process.env['WU_E2E'] === '1'),
+          ...(memory && { WU_MEMORY_PROPOSALS: '1' }),
+          WU_SESSION_ID: id,
+          WU_AGENT_SOCKET: opts.socketPath,
+        },
         cols: req.cols,
         rows: req.rows,
       })

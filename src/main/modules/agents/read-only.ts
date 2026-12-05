@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { agentEnv } from './agent-env'
 import type { AgentKind } from './socket'
 
 type Choice = { model?: string; effort?: string }
@@ -19,9 +20,9 @@ export function readOnlyArgs(agent: AgentKind, choice?: Choice): string[] {
   ]
 }
 
-export function runReadOnlyAgent(bin: string, args: string[], cwd: string, input?: string): Promise<string> {
+export function runReadOnlyAgent(agent: AgentKind, bin: string, args: string[], cwd: string, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(bin, args, { cwd, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout) => {
+    const child = execFile(bin, args, { cwd, env: agentEnv(agent), timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout) => {
       if (error) reject(new Error('Le lancement de l’agent en lecture seule a échoué.', { cause: error }))
       else resolve(stdout)
     })

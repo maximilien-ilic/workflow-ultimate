@@ -37,7 +37,7 @@ test('lance le modèle choisi et insère une réponse modifiée sans la soumettr
   writeFileSync(join(repo, 'note.txt'), 'nouvelle ligne\n')
   execFileSync('git', ['-C', repo, 'add', 'note.txt'])
   const app = await _electron.launch(electronOptions(profileDir, {
-    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'question',
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   try {
     const page = await app.firstWindow()

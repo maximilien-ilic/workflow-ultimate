@@ -64,7 +64,7 @@ exec "$WU_REAL_GIT" "$@"
       orcaImport: { seen: true, workspaces },
     }),
   )
-  writeFileSync(agent, '#!/bin/bash\nprintf "Prompt : %s\\n" "${@: -1}"\nexec "$WU_TEST_AGENT" "$@"\n', {
+  writeFileSync(agent, '#!/bin/bash\nprintf "Prompt : %s\\n" "${@: -1}"\nexec "$WU_FAKE_AGENT_BIN" "$@"\n', {
     mode: 0o700,
   })
 
@@ -77,8 +77,8 @@ exec "$WU_REAL_GIT" "$@"
     WU_WORKTREE_RELEASE: release,
     WU_CLAUDE_BIN: agent,
     WU_CODEX_BIN: agent,
-    WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'question',
   })
   const app = await _electron.launch(options)
   try {

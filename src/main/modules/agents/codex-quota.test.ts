@@ -47,6 +47,22 @@ it('lit le quota par le serveur local', async () => {
   await expect(readCodexQuota({ bin })).resolves.toHaveLength(2)
 })
 
+it('filtre l’environnement du serveur de quota Codex', async () => {
+  const capture = join(dir, 'env.json')
+  const bin = fakeCodex(`
+require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.env))
+${server(`console.log(JSON.stringify({ id: m.id, result: ${JSON.stringify(rateLimits)} }))`)}
+`)
+  await readCodexQuota({
+    bin,
+    env: { PATH: process.env.PATH, CODEX_HOME: dir, WU_DEPLOY_TOKEN: 'factice', ANTHROPIC_API_KEY: 'factice' },
+  })
+  const childEnv = JSON.parse(readFileSync(capture, 'utf8'))
+  expect(childEnv).toMatchObject({ PATH: process.env.PATH, CODEX_HOME: dir })
+  expect(childEnv).not.toHaveProperty('WU_DEPLOY_TOKEN')
+  expect(childEnv).not.toHaveProperty('ANTHROPIC_API_KEY')
+})
+
 it('échoue proprement si la méthode est refusée', async () => {
   const bin = fakeCodex(server(`console.log(JSON.stringify({ id: m.id, error: { message: 'méthode inconnue' } }))`))
   await expect(readCodexQuota({ bin })).rejects.toThrow('méthode inconnue')

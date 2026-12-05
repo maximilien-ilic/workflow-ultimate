@@ -149,6 +149,7 @@ it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserv
   const reviewer = author === 'claude-code' ? 'codex' : 'claude-code'
   const result = await invoke('review:requestReview', { ...target, sessionId })
   expect(runReadOnlyAgent).toHaveBeenCalledExactlyOnceWith(
+    reviewer,
     bins[reviewer],
     expect.arrayContaining(reviewer === 'codex'
       ? ['--sandbox', 'read-only', '-m', 'test-luna']

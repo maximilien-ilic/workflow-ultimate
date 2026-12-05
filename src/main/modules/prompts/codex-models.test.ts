@@ -1,12 +1,15 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { listCodexModels, parseModelList } from './codex-models'
 
 let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'wu-codex-models-')) })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function fakeCodex(body: string): string {
   const file = join(dir, 'codex')
@@ -34,8 +37,13 @@ it.each([undefined, null, 'x', {}, { data: 'x' }])('renvoie une liste vide pour 
 })
 
 it('interroge app-server par JSON-RPC puis le termine', async () => {
+  vi.stubEnv('DEPLOY_SECRET', 'factice')
+  vi.stubEnv('CLAUDE_CONFIG_DIR', 'claude-factice')
+  vi.stubEnv('CODEX_HOME', 'codex-factice')
   const bin = fakeCodex(`
     if (process.argv[2] !== 'app-server') process.exit(2)
+    if (process.env.DEPLOY_SECRET !== undefined || process.env.CLAUDE_CONFIG_DIR !== undefined) process.exit(3)
+    if (process.env.CODEX_HOME !== 'codex-factice') process.exit(4)
     let buffer = ''
     process.stdin.on('data', (chunk) => {
       buffer += chunk

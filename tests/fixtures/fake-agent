@@ -1,10 +1,10 @@
 #!/bin/sh
 
-# Lancé à la place du vrai CLI, le scénario vient de FAKE_AGENT_SCENARIO.
+# Lancé à la place du vrai CLI, le scénario vient de WU_FAKE_AGENT_SCENARIO.
 case "${1:-}" in
-  -c) scenario=${FAKE_AGENT_SCENARIO:-success}; agent=codex
+  -c) scenario=${WU_FAKE_AGENT_SCENARIO:-success}; agent=codex
       if [ "${3:-}" = resume ]; then printf 'Reprise du thread %s\n' "${4:-}"; fi ;;
-  -*) scenario=${FAKE_AGENT_SCENARIO:-success}; agent=claude-code ;;
+  -*) scenario=${WU_FAKE_AGENT_SCENARIO:-success}; agent=claude-code ;;
   *) scenario=${1:-success}; agent=${2:-claude-code} ;;
 esac
 case "$scenario" in
@@ -42,7 +42,7 @@ case "$scenario" in
       process.stdin.on("data", (data) => {
         input += data
         if (input.endsWith("\x1b[201~\r")) {
-          fs.writeFileSync(process.env.FAKE_AGENT_REVIEW_CAPTURE, input)
+          fs.writeFileSync(process.env.WU_FAKE_AGENT_REVIEW_CAPTURE, input)
           process.exit(0)
         }
       })

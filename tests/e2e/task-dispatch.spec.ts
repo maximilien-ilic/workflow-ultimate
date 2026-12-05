@@ -36,14 +36,14 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true, workspaces } }))
   writeFileSync(
     agent,
-    '#!/bin/bash\nprintf "%s" "${@: -1}" > "$WU_TEST_PROMPT"\nexec "$WU_TEST_AGENT" "$@"\n',
+    '#!/bin/bash\nprintf "%s" "${@: -1}" > "$WU_FAKE_AGENT_PROMPT"\nexec "$WU_FAKE_AGENT_BIN" "$@"\n',
     { mode: 0o700 },
   )
   const app = await _electron.launch(electronOptions(dir, {
     WU_CODEX_BIN: agent,
-    WU_TEST_AGENT: resolve('tests/fixtures/fake-agent'),
-    WU_TEST_PROMPT: promptFile,
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_PROMPT: promptFile,
+    WU_FAKE_AGENT_SCENARIO: 'question',
     ...env,
   }))
   const page = await app.firstWindow()
@@ -309,7 +309,7 @@ for (const remoteDefault of [false, true]) {
 }
 
 test('recette : chaque étape est visible, un échec de tests arrête la recette et elle se reprend', async () => {
-  const { app, page, projectId } = await launchTaskProject(undefined, { FAKE_AGENT_SCENARIO: 'success' })
+  const { app, page, projectId } = await launchTaskProject(undefined, { WU_FAKE_AGENT_SCENARIO: 'success' })
   try {
     await page.evaluate(
       (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Recette de test', body: '' }),

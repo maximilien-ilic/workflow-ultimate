@@ -177,7 +177,9 @@ describe('envoi d’un prompt en file', () => {
     expect(writeConfirmed).not.toHaveBeenCalled()
   })
 
-  it('écrit une fois par fin de tour, même si le hook de reprise tarde', async () => {
+  it('écrit une fois par fin de tour, même si deux tours se terminent dans la même milliseconde', async ({ onTestFinished }) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    onTestFinished(() => { clock.mockRestore() })
     const { id, terminalId, hook } = await startClaude()
     agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
     expect(agents.liveState(id)).toBe('done')

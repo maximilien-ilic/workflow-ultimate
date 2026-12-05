@@ -39,11 +39,11 @@ test('deux demandes de fermeture attendent l’arrêt du serveur de quota Codex'
   writeFileSync(bin, [
     '#!/usr/bin/env node',
     "process.on('SIGTERM', () => {})",
-    "require('node:fs').writeFileSync(process.env.QUOTA_PID_FILE, String(process.pid))",
+    `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
     'setInterval(() => {}, 1000)',
     '',
   ].join('\n'), { mode: 0o700 })
-  const app = await _electron.launch(electronOptions(dir, { WU_CODEX_BIN: bin, QUOTA_PID_FILE: pidFile }))
+  const app = await _electron.launch(electronOptions(dir, { WU_CODEX_BIN: bin }))
   let pid: number | undefined
   try {
     await app.firstWindow()

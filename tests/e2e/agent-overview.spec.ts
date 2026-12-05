@@ -18,7 +18,7 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   }
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   }))
   const page = await app.firstWindow()
   for (const name of ['alpha', 'beta'])

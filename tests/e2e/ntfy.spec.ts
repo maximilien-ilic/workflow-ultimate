@@ -30,7 +30,7 @@ test('enregistre le sujet ntfy et publie une erreur en arrière-plan', async ({ 
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'test-ntfy', cwd])
     app = await _electron.launch(electronOptions(profileDir, {
       WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'error',
+      WU_FAKE_AGENT_SCENARIO: 'error',
     }))
     const page = await app.firstWindow()
     const openSettings = async () => {

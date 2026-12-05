@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { QuotaWindow } from '../../../shared/credits'
+import { agentEnv } from './agent-env'
 
 // Interface expérimentale de `codex app-server` (JSON-RPC par lignes sur stdio) : toute surprise donne « inconnu ».
 export const CODEX_QUOTA_TIMEOUT_MS = 10_000
@@ -46,7 +47,7 @@ export type CodexQuotaOptions = {
 export function readCodexQuota({ bin, timeoutMs = CODEX_QUOTA_TIMEOUT_MS, env, signal, killGraceMs = KILL_GRACE_MS }: CodexQuotaOptions): Promise<QuotaWindow[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('lecture annulée'))
-    const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env })
+    const child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env: agentEnv('codex', env) })
     let buffer = ''
     let settled = false
     let outcome: () => void = () => {}

@@ -38,8 +38,8 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
     binary,
     [
       '#!/usr/bin/env node',
-      "require('node:fs').writeFileSync(process.env.ARGS_FILE, JSON.stringify(process.argv.slice(2)))",
-      "require('node:child_process').execFileSync(process.env.HOOK, ['codex','turn-finished', JSON.stringify({",
+      `require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)))`,
+      `require('node:child_process').execFileSync(${JSON.stringify(resolve('resources/wu-notify'))}, ['codex','turn-finished', JSON.stringify({`,
       "type:'agent-turn-complete','last-assistant-message':'Message privé\\n```wu-memory\\ndécision | SQLite\\nActiver WAL.\\n```'})])",
     ].join('\n'),
     { mode: 0o700 },
@@ -48,8 +48,6 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
     electronOptions(profileDir, {
       WU_CODEX_BIN: binary,
       WU_CLAUDE_BIN: binary,
-      ARGS_FILE: capture,
-      HOOK: resolve('resources/wu-notify'),
     }),
   )
   try {

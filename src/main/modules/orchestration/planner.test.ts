@@ -1,3 +1,6 @@
+import { mkdtempDisposableSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_PLANNED_TASKS } from '../../../shared/ipc'
 import { parsePlan, planTasks, plannerArgs } from './planner'
@@ -64,7 +67,7 @@ describe('planTasks', () => {
   it('lance l’agent simulé dans le dossier du projet et rend le plan validé', async () => {
     const run = vi.fn().mockResolvedValue(fenced(plan))
     await expect(planTasks(request, '/projet', bins, run)).resolves.toEqual(plan)
-    expect(run).toHaveBeenCalledWith('claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet')
+    expect(run).toHaveBeenCalledWith('claude-code', 'claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet')
   })
 
   it('refuse une sortie invalide sans rien rendre', async () => {
@@ -75,5 +78,26 @@ describe('planTasks', () => {
   it('propage l’échec de l’agent', async () => {
     const run = vi.fn().mockRejectedValue(new Error('agent absent'))
     await expect(planTasks(request, '/projet', bins, run)).rejects.toThrow('agent absent')
+  })
+
+  it.each([
+    ['claude-code', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME'],
+    ['codex', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'],
+  ] as const)('filtre l’environnement du processus %s', async (agent, own, other) => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), 'wu-planner-env-'))
+    const bin = join(dir.path, 'agent')
+    writeFileSync(bin, `#!${process.execPath}
+if (process.env.DEPLOY_SECRET !== undefined || process.env[${JSON.stringify(other)}] !== undefined) process.exit(1)
+if (process.env[${JSON.stringify(own)}] !== 'config-factice') process.exit(2)
+console.log(${JSON.stringify(JSON.stringify(plan))})
+`, { mode: 0o700 })
+    vi.stubEnv('DEPLOY_SECRET', 'factice')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', 'config-factice')
+    vi.stubEnv('CODEX_HOME', 'config-factice')
+    try {
+      await expect(planTasks({ ...request, agent }, dir.path, { 'claude-code': bin, codex: bin })).resolves.toEqual(plan)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

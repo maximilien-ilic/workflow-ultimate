@@ -36,7 +36,7 @@ function launcherFixture() {
   }))
   const options = electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_SCENARIO: 'question',
   })
   return { options, repos, workspace }
 }

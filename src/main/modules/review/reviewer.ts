@@ -47,7 +47,7 @@ export async function requestReview(repo: string, reviewer: AgentKind, bins: Rec
   } else {
     args.push('-c', 'approval_policy="never"', '--ephemeral', '--', '-')
   }
-  const output = await runReadOnlyAgent(bins[reviewer], args, repo, prompt + diff.map(({ patch }) => patch).join('\n'))
+  const output = await runReadOnlyAgent(reviewer, bins[reviewer], args, repo, prompt + diff.map(({ patch }) => patch).join('\n'))
   const findings = parseFindings(output)
   const byPath = new Map(diff.map(({ path, hunks }) => [path, hunks]))
   const anchored = findings.filter(({ path, line, side }) => byPath.get(path)?.some((hunk) => {

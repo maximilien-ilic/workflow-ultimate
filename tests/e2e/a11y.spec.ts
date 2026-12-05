@@ -57,7 +57,7 @@ for (const theme of themes) {
 
     const options = electronOptions(profileDir, {
       WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-      FAKE_AGENT_SCENARIO: 'question',
+      WU_FAKE_AGENT_SCENARIO: 'question',
     })
     const app = await _electron.launch(options)
     try {

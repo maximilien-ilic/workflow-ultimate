@@ -18,8 +18,8 @@ test('les commentaires persistent et arrivent dans le PTY en un seul message', a
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
   writeFileSync(file, 'nouvelle ligne\nune autre insertion\npremière ligne\ndernière ligne\n')
   const app = await _electron.launch(electronOptions(dir, {
-    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: 'review',
-    FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'review',
+    WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
   }))
   try {
     const page = await app.firstWindow()
@@ -171,12 +171,14 @@ test('transmet les constats et les commentaires utilisateur ensemble sur demande
   writeFileSync(reviewer, `#!/bin/sh
 [ "$1" = exec ] || exit 1
 [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
+[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = 'config-factice' ] || exit 3
 cat >/dev/null
 printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression simulée","blocking":true},{"path":"a.txt","line":4,"side":"after","body":"Hors du diff","blocking":false}]'
 `, { mode: 0o700 })
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_CODEX_BIN: reviewer,
-    FAKE_AGENT_SCENARIO: 'review', FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_FAKE_AGENT_SCENARIO: 'review', WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_DEPLOY_TOKEN: 'factice', CODEX_HOME: 'config-factice',
   }))
   try {
     const page = await app.firstWindow()

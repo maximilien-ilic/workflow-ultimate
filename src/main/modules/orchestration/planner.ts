@@ -2,12 +2,10 @@ import { z } from 'zod'
 import {
   MAX_PLANNED_TASKS, plannedTaskSchema, type IpcRequest, type PlannedTask,
 } from '../../../shared/ipc'
-
 import { readOnlyArgs, runReadOnlyAgent } from '../agents/read-only'
 
 type PlanRequest = IpcRequest<'tasks:plan'>
 type Choice = Pick<PlanRequest, 'model' | 'effort'> | undefined
-type Run = (bin: string, args: string[], cwd: string) => Promise<string>
 
 const planSchema = z.array(plannedTaskSchema).min(1, 'aucune tâche').max(MAX_PLANNED_TASKS, `plus de ${MAX_PLANNED_TASKS} tâches`)
 
@@ -56,7 +54,7 @@ export async function planTasks(
   { agent, goal, model, effort }: Pick<PlanRequest, 'agent' | 'goal' | 'model' | 'effort'>,
   cwd: string,
   bins: Record<PlanRequest['agent'], string>,
-  run: Run = runReadOnlyAgent,
+  run = runReadOnlyAgent,
 ): Promise<PlannedTask[]> {
-  return parsePlan(await run(bins[agent], plannerArgs(agent, goal, { model, effort }), cwd))
+  return parsePlan(await run(agent, bins[agent], plannerArgs(agent, goal, { model, effort }), cwd))
 }

@@ -17,7 +17,7 @@ test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 async function launch(scenario: string, capture = join(dir, 'capture.txt')) {
   const app = await _electron.launch(electronOptions(dir, {
-    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: scenario, FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: scenario, WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
   }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
