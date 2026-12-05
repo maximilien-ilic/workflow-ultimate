@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
-import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
+import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
@@ -181,6 +181,7 @@ export const ipcRequestSchemas = {
   'prompts:models': z.object({}).strict(),
   'prompts:routing': z.object({}).strict(),
   'prompts:saveRouting': modelRoutingSchema,
+  'prompts:patchRouting': modelRoutingPatchSchema,
   'agents:resumable': z.object({}).strict(),
   // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
   'credits:get': z.strictObject({ refresh: z.boolean() }),
@@ -461,6 +462,7 @@ interface IpcResponses {
   'prompts:models': CodexModel[]
   'prompts:routing': ModelRouting
   'prompts:saveRouting': ModelRouting
+  'prompts:patchRouting': ModelRouting
   'agents:resumable': AgentSession[]
   'credits:get': AgentCredits[]
   'schedule:list': ScheduledPrompt[]
