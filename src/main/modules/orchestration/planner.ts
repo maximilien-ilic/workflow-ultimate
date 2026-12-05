@@ -23,34 +23,37 @@ export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: C
 
 const OPENERS: Record<string, string> = { '[': ']', '{': '}' }
 
-// Fin du bloc équilibré qui commence à `start`, en ignorant les délimiteurs dans les chaînes JSON.
-function balancedEnd(text: string, start: number): number {
-  const stack: string[] = []
+// Indexer les fins en une passe permet de reprendre après une ouverture non fermée.
+function balancedEnds(text: string): Int32Array {
+  const ends = new Int32Array(text.length)
+  const stack: number[] = []
   let inString = false
-  for (let index = start; index < text.length; index++) {
+  for (let index = 0; index < text.length; index++) {
     const char = text.charAt(index)
     if (inString) {
       if (char === '\\') index++
       else if (char === '"') inString = false
-    } else if (char === '"') inString = true
-    else if (OPENERS[char]) stack.push(OPENERS[char])
-    else if (char === stack.at(-1)) {
-      stack.pop()
-      if (stack.length === 0) return index
+    } else if (char === '"' && stack.length > 0) inString = true
+    else if (OPENERS[char]) stack.push(index)
+    else if (char === ']' || char === '}') {
+      const start = stack.pop()
+      if (start !== undefined && OPENERS[text.charAt(start)] === char) ends[start] = index + 1
+      else stack.length = 0
     }
   }
-  return -1
+  return ends
 }
 
-// Blocs JSON valides de la réponse, du premier au dernier : le texte autour peut contenir des crochets ou accolades.
+// Les blocs équilibrés sont lus entiers, sans chercher de plan à l'intérieur d'une autre structure.
 function* jsonBlocks(output: string): Generator<unknown> {
+  const ends = balancedEnds(output)
   for (let start = 0; start < output.length; start++) {
-    if (!OPENERS[output.charAt(start)]) continue
-    const end = balancedEnd(output, start)
-    if (end === -1) continue
+    const end = ends[start]!
+    if (!end) continue
     try {
-      yield JSON.parse(output.slice(start, end + 1))
+      yield JSON.parse(output.slice(start, end))
     } catch { /* texte entre crochets, pas du JSON : on cherche le bloc suivant */ }
+    start = end - 1
   }
 }
 

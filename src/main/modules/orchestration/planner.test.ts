@@ -19,6 +19,7 @@ describe('parsePlan', () => {
     ['un bloc Markdown après une ligne entre crochets', `[Plan proposé]\n\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``],
     ['des crochets et accolades avant et après le bloc', `Voir [1] et {note}.\n${JSON.stringify(plan)}\nSource : [2] {fin}`],
     ['un objet { tasks } entouré de crochets', `[Plan]\n${JSON.stringify({ tasks: plan })}\n[fin]`],
+    ['un bloc après un crochet non fermé', `[Plan proposé\n${fenced(plan)}`],
     ['des descriptions', JSON.stringify(plan.map(({ body: description, ...task }) => ({ ...task, description })))],
   ])('accepte %s', (_, output) => expect(parsePlan(output)).toEqual(plan))
 
@@ -30,6 +31,7 @@ describe('parsePlan', () => {
     ['du texte sans JSON', 'Je ne peux pas.'],
     ['du JSON cassé', '[{"title": '],
     ['une liste vide', '[]'],
+    ['un tableau qui imbrique la liste de tâches', JSON.stringify([plan])],
     ['un titre vide', JSON.stringify([{ title: ' ', body: '', size: 'small' }])],
     ['une taille inconnue', JSON.stringify([{ title: 'A', body: '', size: 'enorme' }])],
     ['un champ manquant', JSON.stringify([{ title: 'A', size: 'small' }])],
@@ -37,6 +39,12 @@ describe('parsePlan', () => {
     ['trop de tâches', JSON.stringify(Array.from({ length: MAX_PLANNED_TASKS + 1 }, () => plan[0]))],
   ])('refuse %s avec un message clair', (_, output) => {
     expect(() => parsePlan(output)).toThrow(/^Plan invalide/)
+  })
+
+  it('refuse rapidement une longue série de crochets non fermés', () => {
+    const started = performance.now()
+    expect(() => parsePlan('['.repeat(40_000))).toThrow(/^Plan invalide/)
+    expect(performance.now() - started).toBeLessThan(2_000)
   })
 })
 
