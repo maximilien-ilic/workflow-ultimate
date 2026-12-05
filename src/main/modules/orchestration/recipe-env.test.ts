@@ -8,7 +8,7 @@ import { addProject } from '../projects/registry'
 import * as reviewCommit from '../review/commit'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { checkWorktree, openPullRequest } from './recipe-env'
+import { checkWorktree, openPullRequest, revision } from './recipe-env'
 
 let dir: string
 let repo: string
@@ -34,6 +34,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
   db.close()
   rmSync(dir, { recursive: true, force: true })
+})
+
+it('revision change avec chaque commit du worktree', async () => {
+  const before = await revision(worktree)
+  git(worktree, 'commit', '--allow-empty', '-qm', 'autre')
+  expect(await revision(worktree)).not.toBe(before)
 })
 
 it('accepte le worktree lié du projet sur la branche attendue', async () => {

@@ -5,6 +5,7 @@ import type { RecipeState, StepOutcome, StepRunner } from './recipes'
 export const TEST_OUTPUT_TAIL = 2000
 const AGENT_ERROR = 'L’agent est en erreur : corrigez-le puis reprenez la recette.'
 const UNKNOWN_WORKTREE = 'Worktree inconnu : la recette repart de l’étape du worktree.'
+const NOT_TESTED = 'La révision à publier n’a pas été validée par les tests : la recette repart de l’étape des tests.'
 const LAUNCH_FAILED = 'Le lancement de l’agent a échoué.'
 
 // Tout ce que les étapes demandent au reste de l'appli. Il n'y a volontairement aucune fusion ici.
@@ -13,6 +14,8 @@ export type RecipeEnv = {
   taskSession(taskId: number): string | null
   agentState(sessionId: string): AgentState | undefined
   isQueued(taskId: number): boolean
+  // Révision (HEAD) du worktree : identifie ce que les tests ont validé.
+  revision(worktreePath: string): Promise<string>
   dispatchFailure(run: RecipeState): string | undefined
   enqueue(run: RecipeState, owner: WebContents): void
   // Retire de la file des tâches un lancement qui attend encore une place.
@@ -29,6 +32,8 @@ const waiting = (detail: string): StepOutcome => ({ kind: 'waiting', detail })
 export function createStepRunners(env: RecipeEnv) {
   // Recettes dont l'envoi à la file des tâches est en cours : un lancement refusé ne repart qu'à la reprise.
   const enqueued = new Set<number>()
+  // Révision validée par les tests, par recette. Perdue au redémarrage : la recette retestera avant de publier.
+  const tested = new Map<number, string>()
 
   async function agent(run: RecipeState, _signal: AbortSignal, owner: WebContents): Promise<StepOutcome> {
     const session = env.taskSession(run.taskId)
@@ -68,10 +73,14 @@ export function createStepRunners(env: RecipeEnv) {
     },
     agent,
     tests: (run, signal) => withWorktree(run, async (path) => {
+      tested.delete(run.id)
+      const revision = await env.revision(path)
       const { ok, output } = await env.runTests(path, signal)
+      if (ok) tested.set(run.id, revision)
       return ok ? { kind: 'done', detail: 'Tests réussis.' } : failed(output.slice(-TEST_OUTPUT_TAIL).trim() || 'Les tests ont échoué.')
     }),
-    pr: (run) => withWorktree(run, async () => {
+    pr: (run) => withWorktree(run, async (path) => {
+      if (tested.get(run.id) !== await env.revision(path)) return { kind: 'failed', detail: NOT_TESTED, rewind: 'tests' }
       const { url } = await env.openPullRequest(run)
       return { kind: 'done', patch: { prUrl: url } }
     }),

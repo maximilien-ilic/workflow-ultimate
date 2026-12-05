@@ -27,6 +27,8 @@ export async function runTests(worktreePath: string, signal: AbortSignal): Promi
   }
 }
 
+export const revision = (worktreePath: string) => runGit(worktreePath, ['rev-parse', 'HEAD'])
+
 const sameFolder = async (a: string, b: string) => (await realpath(a)) === (await realpath(b))
 
 // Interroge le dossier lui-même, pas le registre de Git : une entrée périmée ne compte pas. Ce doit être la racine

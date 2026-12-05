@@ -12,11 +12,13 @@ const signal = new AbortController().signal
 let session: string | null
 let state: AgentState | undefined
 let queued: boolean
+let revision: string
 const env = {
   prepareWorktree: vi.fn(),
   taskSession: () => session,
   agentState: () => state,
   isQueued: () => queued,
+  revision: async () => revision,
   dispatchFailure: vi.fn(),
   enqueue: vi.fn(),
   cancelDispatch: vi.fn(),
@@ -31,6 +33,7 @@ beforeEach(() => {
   session = null
   state = undefined
   queued = false
+  revision = 'abc'
   for (const fn of [env.prepareWorktree, env.dispatchFailure, env.enqueue, env.cancelDispatch, env.checkWorktree, env.runTests, env.openPullRequest]) fn.mockReset()
 })
 
@@ -80,12 +83,30 @@ it('étape tests : réussite, ou échec avec la fin de la sortie', async () => {
 })
 
 it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async () => {
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await runners.tests(run, signal, owner)
   env.openPullRequest.mockResolvedValue({ url: 'https://github.com/o/r/pull/9' })
   await expect(runners.pr(run, signal, owner)).resolves.toEqual({
     kind: 'done', patch: { prUrl: 'https://github.com/o/r/pull/9' },
   })
   expect(env.openPullRequest).toHaveBeenCalledWith(run)
   expect(Object.keys(env)).not.toContain('merge')
+})
+
+it('étape PR : une révision changée depuis les tests, ou jamais testée dans cette instance, renvoie aux tests avant tout push', async () => {
+  const fresh = { ...run, id: 99 }
+  const rewound = { kind: 'failed', detail: expect.stringMatching(/tests/), rewind: 'tests' }
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject(rewound)
+
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await runners.tests(fresh, signal, owner)
+  revision = 'def'
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject(rewound)
+  expect(env.openPullRequest).not.toHaveBeenCalled()
+
+  await runners.tests(fresh, signal, owner)
+  env.openPullRequest.mockResolvedValue({ url: 'u' })
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject({ kind: 'done' })
 })
 
 it('tests et PR revérifient le worktree : s’il a changé, rien ne tourne et la recette repart du worktree', async () => {
