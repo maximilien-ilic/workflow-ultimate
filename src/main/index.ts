@@ -14,6 +14,7 @@ import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
+import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
@@ -104,6 +105,7 @@ async function startWhenReady(): Promise<void> {
   }
   const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
+    memory: registerMemory(db),
     notify: {
       node: process.execPath,
       script: app.isPackaged

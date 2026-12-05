@@ -155,7 +155,7 @@ describe('reprise après un arrêt sur limite', () => {
   const codexEvent = (id: string, type: 'turn-finished' | 'error') =>
     agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type } })
   const resumeStates = ['done', 'error'] as const
-  const typing = () => onUserInput.mock.calls[0]![0] as (terminalId: string) => void
+  const typing = () => onUserInput.mock.calls[0]![0] as (terminalId: string, data: string) => void
 
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
   afterEach(() => vi.useRealTimers())
@@ -177,9 +177,24 @@ describe('reprise après un arrêt sur limite', () => {
     codexEvent(id, 'turn-finished') // limite enregistrée comme « terminé »
     const armedAt = Date.now()
     vi.setSystemTime(armedAt + 1000)
-    typing()(terminalId) // l'utilisateur relance un tour dans le terminal : Codex n'émet rien avant la fin
-    await expect(agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)).rejects.toThrow(/évolué/)
+    typing()(terminalId, 'Reprendre\r') // Codex n'émet rien avant la fin du nouveau tour.
+    await expect(agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)).rejects.toThrow(/état « working »/)
     expect(writeConfirmed).not.toHaveBeenCalled()
+  })
+
+  it('attend la fin d’un tour Codex manuel avant d’accepter un prompt programmé ordinaire', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    codexEvent(id, 'turn-finished')
+    typing()(terminalId, 'Un brouillon')
+    expect(agents.liveState(id)).toBe('done')
+    typing()(terminalId, '\r')
+    await expect(agents.sendPrompt(id, 'Suite programmée', ['done'])).rejects.toThrow(/état « working »/)
+    expect(writeConfirmed).not.toHaveBeenCalled()
+
+    codexEvent(id, 'turn-finished')
+    await expect(agents.sendPrompt(id, 'Suite suivante', ['done'])).resolves.toBeUndefined()
+    expect(writeConfirmed).toHaveBeenCalledOnce()
   })
 
   it('refuse une session qui travaille', async () => {

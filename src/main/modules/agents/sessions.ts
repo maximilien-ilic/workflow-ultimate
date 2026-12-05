@@ -18,6 +18,7 @@ type Row = Identity & { state: AgentState; updated_at: number; model: string | n
 type Live = {
   terminalId: string
   owner: WebContents
+  propose?: (value: string) => void
   activitySince?: number
   lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
   activityTimer?: ReturnType<typeof setTimeout>
@@ -78,6 +79,7 @@ export function registerAgentHandlers(
     notify: NotifyTarget
     socketPath: string
     bins: Record<AgentKind, string>
+    memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
@@ -165,9 +167,17 @@ export function registerAgentHandlers(
   }
 
   // Une saisie de l'utilisateur change la session sans hook (Codex n'en a pas au début d'un tour).
-  terminals.onUserInput((terminalId) => {
-    const session = live.get(byTerminal.get(terminalId) ?? '')
-    if (session) session.lastEventAt = Date.now()
+  terminals.onUserInput((terminalId, data) => {
+    const id = byTerminal.get(terminalId)
+    if (!id) return
+    const session = live.get(id)
+    if (!session) return
+    session.lastEventAt = Date.now()
+    // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
+    // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
+    if (!data.endsWith('\r') || data.endsWith('\x1b\r')) return
+    const saved = row(id)
+    if (saved?.agent === 'codex' && saved.state === 'done') apply(id, { type: 'prompt-submitted' })
   })
 
   terminals.onExit((terminalId, exitCode) => {
@@ -197,20 +207,27 @@ export function registerAgentHandlers(
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
+    const memory = !resume && req.prompt && opts.memory
+      ? await opts.memory(cwd, req.prompt).catch(() => {
+        console.warn('Contexte mémoire indisponible pour ce lancement.')
+        return undefined
+      })
+      : undefined
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
+    const prompt = memory?.text ? memory.text + '\n\n' + req.prompt : req.prompt
     const args =
       agent === 'codex'
         ? codexArgs({
             resumeId: resume ? (externalId ?? undefined) : undefined,
-            prompt: req.prompt,
+            prompt,
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
           })
         : claudeArgs({
-            sessionId: id, resume, prompt: req.prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, prompt, notify: opts.notify, model: req.model, effort: req.effort,
             statusLine: ownStatusLine(cwd),
           })
     const now = Date.now()
@@ -223,7 +240,7 @@ export function registerAgentHandlers(
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
     if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
-    live.set(id, { terminalId: req.terminalId, owner })
+    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose })
     byTerminal.set(req.terminalId, id)
     try {
       await terminals.spawn({
@@ -232,7 +249,7 @@ export function registerAgentHandlers(
         cwd,
         file: opts.bins[agent],
         args,
-        env: { ...shellEnv(), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
+        env: { ...shellEnv(), ...(memory && { WU_MEMORY_PROPOSALS: '1' }), WU_SESSION_ID: id, WU_AGENT_SOCKET: opts.socketPath },
         cols: req.cols,
         rows: req.rows,
       })
@@ -253,6 +270,7 @@ export function registerAgentHandlers(
       notifyAvailable()
       throw error
     }
+    memory?.started()
     return toSession(row(id)!)
   }
 
@@ -351,12 +369,15 @@ export function registerAgentHandlers(
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
-    onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+    onSocketEvent({ agent, sessionId, event, externalId, ts, proposal }) {
       const session = live.get(sessionId)
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
         if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
         return
+      }
+      if (event.type === 'turn-finished' && proposal) {
+        try { session?.propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
       }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)

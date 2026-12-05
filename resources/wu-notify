@@ -76,6 +76,34 @@ async function rateLimits() {
   return windows.length > 0 ? windows : undefined
 }
 
+const maxProposalBytes = 8192
+async function lastProposal() {
+  if (process.env.WU_MEMORY_PROPOSALS !== '1' || type !== 'turn-finished') return
+  let payload = argument
+  if (agent === 'claude-code') {
+    const chunks = []
+    let size = 0
+    for await (const chunk of process.stdin) {
+      size += chunk.length
+      if (size > maxToolPayloadBytes) return
+      chunks.push(chunk)
+    }
+    payload = Buffer.concat(chunks).toString('utf8')
+  }
+  try {
+    const data = JSON.parse(payload)
+    const last = agent === 'codex' && data.type === 'agent-turn-complete' ? data['last-assistant-message'] :
+      agent === 'claude-code' && data.hook_event_name === 'Stop' ? data.last_assistant_message : undefined
+    if (typeof last !== 'string') return
+    const lines = last.trimEnd().split(/\r?\n/)
+    if (lines.pop() !== '```') return
+    const start = lines.lastIndexOf('```wu-memory')
+    if (start < 0 || lines.slice(start + 1).includes('```')) return
+    const block = lines.slice(start + 1).join('\n').trim()
+    if (block && Buffer.byteLength(block) <= maxProposalBytes) return block
+  } catch { return }
+}
+
 async function notify() {
   if (!sessionId || sessionId.length > 64 || !path?.startsWith('/') || Buffer.byteLength(path) > 107) return
   if (agent !== 'claude-code' && agent !== 'codex') return
@@ -100,12 +128,13 @@ async function notify() {
   }
 
   const externalId = agent === 'codex' && type === 'turn-finished' ? codexThreadId(argument) : undefined
+  const proposal = await lastProposal()
   const client = createConnection(path)
   const timeout = setTimeout(() => client.destroy(), 1800)
   client.once('error', () => client.destroy())
   client.once('close', () => clearTimeout(timeout))
   client.once('connect', () => {
-    client.end(JSON.stringify({ sessionId, agent, event, ts: timestamp, externalId }) + '\n', () => client.destroy())
+    client.end(JSON.stringify({ sessionId, agent, event, ts: timestamp, externalId, proposal }) + '\n', () => client.destroy())
   })
 }
 

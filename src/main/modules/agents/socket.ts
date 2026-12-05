@@ -1,3 +1,4 @@
+import { maxProposalBytes } from '../../../shared/memory'
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, unlinkSync, type Stats } from 'node:fs'
 import { mkdir, realpath, stat } from 'node:fs/promises'
@@ -35,6 +36,7 @@ const envelope = z.strictObject({
   agent: agentKind,
   event: agentHookEventSchema,
   ts: z.number().int().nonnegative(),
+  proposal: z.string().max(maxProposalBytes).refine(value=>Buffer.byteLength(value)<=maxProposalBytes).optional(),
   externalId: z.uuid().optional(),
 })
 

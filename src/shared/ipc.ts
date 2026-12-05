@@ -1,3 +1,4 @@
+import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
@@ -90,6 +91,10 @@ export type PromptCatalog = {
   days: number
 }
 
+export const memoryConfigSchema = z.strictObject({
+  enabled: z.boolean(), vault: absolutePath, budget: z.int().min(128).max(16_384),
+})
+const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
 export const ipcRequestSchemas = {
   'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -99,6 +104,11 @@ export const ipcRequestSchemas = {
   'prompts:remember': z.object({ body: z.string().min(1).max(maxAgentPromptLength) }).strict(),
   'prompts:remove': z.object({ id: promptId }).strict(),
   'prompts:configure': z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(365) }).strict(),
+  'memory:config': z.strictObject({}),
+  'memory:configure': memoryConfigSchema,
+  'memory:view': memoryProject,
+  'memory:decide': memoryProject.extend({ id:z.string().regex(/^[a-f0-9]{64}\.md$/), accept:z.boolean() }),
+  'memory:open': memoryProject.extend({ id:z.string().max(128) }),
   'app:info': z.object({}).strict(),
   'projects:list': z.object({}).strict(),
   'projects:add': z.object({ path: absolutePath }).strict(),
@@ -395,6 +405,11 @@ interface IpcResponses {
   'prompts:remember': null
   'prompts:remove': null
   'prompts:configure': null
+  'memory:config': MemoryConfig
+  'memory:configure': MemoryConfig
+  'memory:view': MemoryView
+  'memory:decide': null
+  'memory:open': null
   'app:info': AppInfo
   'projects:list': Project[]
   'projects:add': Project

@@ -50,7 +50,7 @@ describe('saisie de l’utilisateur', () => {
     host.emit('event', { type: 'spawned', id, pid: 1 })
     await created
     await handlers.get('terminal:write')!(event, { id, data: 'oui\n' })
-    expect(typed).toHaveBeenCalledExactlyOnceWith(id)
+    expect(typed).toHaveBeenCalledExactlyOnceWith(id, 'oui\n')
     void terminals.writeConfirmed(id, sender as never, 'envoi programmé').catch(() => {})
     expect(typed).toHaveBeenCalledTimes(1)
   })
