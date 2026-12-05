@@ -18,6 +18,7 @@ const { registerAgentHandlers } = await import('./sessions')
 const { openDatabase } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
 const { rendererUrl } = await import('../shell/window')
+const { registerAgentQueue } = await import('../orchestration/agent-queue-ipc')
 
 const event = {
   sender: { send: vi.fn(), isDestroyed: () => false },
@@ -31,18 +32,11 @@ let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
 const onStateChange = vi.fn()
+const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
 let terminalExited: (terminalId: string, code: number) => void
-beforeEach(() => {
-  handlers.clear()
-  spawn.mockReset()
-  writeConfirmed.mockReset()
-  onStateChange.mockReset()
-  vi.mocked(quickLaunchWindowFor).mockReset()
-  vi.mocked(finishQuickLaunch).mockReset()
-  dir = mkdtempSync(join(tmpdir(), 'wu-sessions-'))
-  db = openDatabase(join(dir, 'app.db'), migrations)
-  agents = registerAgentHandlers(
+function setupAgents(capture?: typeof captureCheckpoint) {
+  return registerAgentHandlers(
     db,
     {
       spawn,
@@ -55,8 +49,21 @@ beforeEach(() => {
       socketPath: '/tmp/x.sock',
       onStateChange,
       bins: { 'claude-code': 'claude', codex: 'codex' },
+      ...(capture && { captureCheckpoint: capture }),
     },
   )
+}
+beforeEach(() => {
+  handlers.clear()
+  spawn.mockReset()
+  writeConfirmed.mockReset()
+  onStateChange.mockReset()
+  captureCheckpoint.mockReset()
+  vi.mocked(quickLaunchWindowFor).mockReset()
+  vi.mocked(finishQuickLaunch).mockReset()
+  dir = mkdtempSync(join(tmpdir(), 'wu-sessions-'))
+  db = openDatabase(join(dir, 'app.db'), migrations)
+  agents = setupAgents()
 })
 
 it('liste les sessions reprenables sans divulguer les identifiants des CLI', async () => {
@@ -159,12 +166,45 @@ it('remet un message de revue uniquement à un agent disponible dans le même wo
 })
 describe('envoi d’un prompt en file', () => {
   const hookFor = (id: string) => ({ agent: 'claude-code' as const, sessionId: id, ts: Date.now() })
-  async function startClaude() {
+  async function startClaude(cwd = dir) {
     spawn.mockResolvedValue(1)
     const terminalId = crypto.randomUUID()
-    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size })) as { id: string }
+    const { id } = (await call('agents:start', { terminalId, cwd, agent: 'claude-code', ...size })) as { id: string }
     return { id, terminalId, hook: hookFor(id) }
   }
+
+  it.for([false, true])('libère la file après la capture (échec : %s), indépendamment des autres worktrees', async (fails, { onTestFinished }) => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { log.mockRestore() })
+    let finish!: () => void
+    let fail!: (error: Error) => void
+    const snapshot = new Promise<void>((resolve, reject) => {
+      finish = resolve
+      fail = reject
+    })
+    captureCheckpoint.mockImplementationOnce(() => snapshot).mockResolvedValue(undefined)
+    agents = setupAgents(captureCheckpoint)
+    const queue = registerAgentQueue(db, agents)
+    const first = await startClaude()
+    const other = await startClaude(join(dir, 'autre'))
+    queue.add(first.id, 'Suite')
+    queue.add(other.id, 'Indépendant')
+
+    agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
+    await queue.flush()
+    expect(writeConfirmed).not.toHaveBeenCalled()
+    expect(captureCheckpoint).toHaveBeenCalledExactlyOnceWith(first.id)
+
+    agents.onSocketEvent({ ...other.hook, event: { type: 'turn-finished' } })
+    await vi.waitFor(() => expect(queue.list()).toMatchObject([{ sessionId: first.id }]))
+    expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(other.terminalId, event.sender, '\x1b[200~Indépendant\x1b[201~\r')
+
+    if (fails) fail(new Error('Git indisponible'))
+    else finish()
+    await vi.waitFor(() => expect(queue.list()).toEqual([]))
+    expect(writeConfirmed).toHaveBeenCalledTimes(2)
+    expect(writeConfirmed).toHaveBeenLastCalledWith(first.terminalId, event.sender, '\x1b[200~Suite\x1b[201~\r')
+  })
 
   it.each([
     ['démarre', []],

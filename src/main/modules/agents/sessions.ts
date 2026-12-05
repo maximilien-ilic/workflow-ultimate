@@ -26,6 +26,7 @@ type Live = {
   activityTimer?: ReturnType<typeof setTimeout>
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
+  checkpointsPending: number
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -86,6 +87,7 @@ export function registerAgentHandlers(
     socketPath: string
     bins: Record<AgentKind, string>
     memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
+    captureCheckpoint?: (sessionId: string) => Promise<void>
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
@@ -166,12 +168,26 @@ export function registerAgentHandlers(
         terminalId: session.terminalId,
         state,
       } satisfies AgentEvent)
-    if (state === 'done' || state === 'error') notifyAvailable()
+    if ((state === 'done' || state === 'error') && !session.checkpointsPending) notifyAvailable()
     if (!announce) return
     try {
       opts.onStateChange?.(toSession({ ...current, state, updated_at: updatedAt }))
     } catch (error) {
       console.warn('Impossible de publier le nouvel état de l’agent :', error)
+    }
+  }
+
+  async function saveCheckpoint(capture: (id: string) => Promise<void>, sessionId: string, session?: Live) {
+    if (session) session.checkpointsPending++
+    try {
+      await capture(sessionId)
+    } catch (error) {
+      console.warn('Impossible d’enregistrer le point de reprise de l’agent :', error)
+    } finally {
+      if (session) {
+        session.checkpointsPending--
+        if (!session.checkpointsPending && !session.owner.isDestroyed()) notifyAvailable()
+      }
     }
   }
 
@@ -251,7 +267,7 @@ export function registerAgentHandlers(
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
     if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
-    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose })
+    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose, checkpointsPending: 0 })
     byTerminal.set(req.terminalId, id)
     try {
       await terminals.spawn({
@@ -338,7 +354,8 @@ export function registerAgentHandlers(
   function promptable(sessionId: string): boolean {
     const session = live.get(sessionId)
     const saved = row(sessionId)
-    return Boolean(session && saved?.state === 'done' && !session.promptReservation && !isRestoring(saved.cwd))
+    return Boolean(session && saved?.state === 'done' &&
+      !session.promptReservation && !session.checkpointsPending && !isRestoring(saved.cwd))
   }
 
   async function writePrompt(sessionId: string, message: string): Promise<void> {
@@ -351,7 +368,7 @@ export function registerAgentHandlers(
   // Réserve le tour avant le premier await, y compris lors d’une reprise depuis l’état « erreur ».
   async function deliver(sessionId: string, session: Live, saved: Row, message: string): Promise<void> {
     assertNotRestoring(saved.cwd)
-    if (session.promptReservation) throw new Error(NOT_AVAILABLE)
+    if (session.promptReservation || session.checkpointsPending) throw new Error(NOT_AVAILABLE)
     const reservation = Symbol()
     session.promptReservation = reservation
     session.lastEventAt = Date.now()
@@ -379,13 +396,13 @@ export function registerAgentHandlers(
       const saved = row(id)
       return saved?.cwd === cwd && (
         saved.state === 'starting' || saved.state === 'working' || saved.state === 'waiting' ||
-        Boolean(session.promptReservation)
+        Boolean(session.promptReservation || session.checkpointsPending)
       )
     }),
     onSlotAvailable: (listener) => void slotListeners.add(listener),
-    activeCount: () => [...live.keys()].filter((id) => {
+    activeCount: () => [...live].filter(([id, session]) => {
       const state = row(id)?.state
-      return state === 'starting' || state === 'working' || state === 'waiting'
+      return state === 'starting' || state === 'working' || state === 'waiting' || Boolean(session.checkpointsPending)
     }).length,
     reviewAuthor: (sessionId, cwd, owner) => reviewRecipient(sessionId, cwd, owner).saved.agent,
     async writeReview(sessionId, cwd, owner, message) {
@@ -432,6 +449,8 @@ export function registerAgentHandlers(
         )
         pendingCodexIds.delete(sessionId)
       }
+      if (event.type === 'turn-finished' && opts.captureCheckpoint)
+        void saveCheckpoint(opts.captureCheckpoint, sessionId, session)
       apply(sessionId, event)
     },
   }

@@ -108,6 +108,7 @@ async function startWhenReady(): Promise<void> {
   const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
+    captureCheckpoint: (sessionId) => checkpointAfterTurn(db, sessionId),
     notify: {
       node: process.execPath,
       script: app.isPackaged
@@ -141,10 +142,7 @@ async function startWhenReady(): Promise<void> {
     ? await startAgentSocket({
         path: socketPath,
         sessionAgent: agents.sessionAgent,
-        onEvent: (event) => {
-          agents.onSocketEvent(event)
-          if (event.event.type === 'turn-finished') void checkpointAfterTurn(db, event.sessionId)
-        },
+        onEvent: agents.onSocketEvent,
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
