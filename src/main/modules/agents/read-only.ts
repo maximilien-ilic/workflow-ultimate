@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { agentEnv } from './agent-env'
 import type { AgentKind } from './socket'
 
@@ -20,14 +20,43 @@ export function readOnlyArgs(agent: AgentKind, choice?: Choice): string[] {
   ]
 }
 
-export function runReadOnlyAgent(agent: AgentKind, bin: string, args: string[], cwd: string, input?: string): Promise<string> {
+const FAILURE_MESSAGE = 'Le lancement de l’agent en lecture seule a échoué.'
+
+// Le délai rend la main sans attendre le CLI : un CLI qui ignore SIGTERM, ou dont un enfant garde la sortie ouverte,
+// ne fermerait jamais ses flux. Le groupe de processus (detached) est tué en entier.
+export function runReadOnlyAgent(
+  agent: AgentKind, bin: string, args: string[], cwd: string, input?: string, timeoutMs = TIMEOUT_MS,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(bin, args, { cwd, env: agentEnv(agent), timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout) => {
-      if (error) reject(new Error('Le lancement de l’agent en lecture seule a échoué.', { cause: error }))
-      else resolve(stdout)
+    const child = spawn(bin, args, { cwd, env: agentEnv(agent), detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    const chunks: Buffer[] = []
+    let size = 0
+    const fail = (cause: unknown) => {
+      clearTimeout(timer)
+      killGroup(child.pid)
+      reject(new Error(FAILURE_MESSAGE, { cause }))
+    }
+    const timer = setTimeout(() => fail(new Error('délai dépassé')), timeoutMs)
+    child.once('error', fail)
+    child.once('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'))
+      else reject(new Error(FAILURE_MESSAGE, { cause: new Error(`code de sortie ${code}`) }))
     })
-    // Un CLI qui s’arrête avant d’avoir lu son entrée fournit son erreur via execFile.
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(input)
+    child.stdout.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > MAX_OUTPUT_BYTES) fail(new Error('sortie trop longue'))
+      else chunks.push(chunk)
+    })
+    // Un CLI qui s’arrête avant d’avoir lu son entrée fournit son erreur par son code de sortie.
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
   })
+}
+
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) return
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch { /* le groupe est déjà terminé */ }
 }
