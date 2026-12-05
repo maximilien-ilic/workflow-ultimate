@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { copyFile, open, rename, rm } from 'node:fs/promises'
+import { copyFile, open, rename, rm, stat, utimes } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { gitEnv, remoteGitEnv, runGit } from '../projects/git-env'
 
@@ -48,6 +48,14 @@ async function commitSelection(repo: string, message: string, paths: string[], e
   )
 }
 
+// Git compare les dates à la seconde et relit un fichier seulement s'il est aussi récent que l'index.
+// La copie garde donc la date de l'original ; sinon un fichier réécrit dans la même seconde, à taille égale, passe pour inchangé.
+async function copyIndex(index: string, copy: string) {
+  await copyFile(index, copy)
+  const { atime, mtime } = await stat(index)
+  await utimes(copy, atime, mtime)
+}
+
 async function commitWithLockedIndex(repo: string, message: string, paths?: string[]) {
   const index = await runGit(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
   const lockPath = index + '.lock'
@@ -55,7 +63,7 @@ async function commitWithLockedIndex(repo: string, message: string, paths?: stri
   const env = { ...gitEnv(), GIT_INDEX_FILE: lockPath }
   try {
     await lock.close()
-    await copyFile(index, lockPath).catch(async (error: NodeJS.ErrnoException) => {
+    await copyIndex(index, lockPath).catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
       await git(repo, ['read-tree', '--empty'], env, LOCAL_TIMEOUT_MS)
     })

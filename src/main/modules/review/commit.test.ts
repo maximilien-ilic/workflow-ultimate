@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -79,6 +79,24 @@ describe('commitChanges', () => {
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('version sur disque\n')
     expect(readFileSync(join(repo, 'b.txt'), 'utf8')).toBe('non suivi\n')
     expect(git(repo, 'status', '--porcelain')).toBe('MM a.txt\n?? b.txt')
+  })
+
+  it('voit un fichier réécrit dans la même seconde que l’index, avec la même taille', async () => {
+    // Git compare les dates à la seconde : il ne relit le contenu que si l’index n’est pas plus récent que le fichier.
+    // La copie de l’index doit donc garder la date de l’original (#431).
+    const sameSecond = new Date(1_700_000_000_000)
+    const indexPath = join(repo, '.git', 'index')
+    git(repo, 'config', 'core.trustctime', 'false')
+    writeFileSync(join(repo, 'a.txt'), 'v2\n')
+    utimesSync(join(repo, 'a.txt'), sameSecond, sameSecond)
+    await commitChanges(repo, 'feat: v2')
+    utimesSync(indexPath, sameSecond, sameSecond)
+    writeFileSync(join(repo, 'a.txt'), 'v3\n')
+    utimesSync(join(repo, 'a.txt'), sameSecond, sameSecond)
+
+    await commitChanges(repo, 'feat: v3')
+
+    expect(git(repo, 'show', 'HEAD:a.txt')).toBe('v3')
   })
 
   it('préserve les fichiers indexés hors sélection après un commit réussi', async () => {
