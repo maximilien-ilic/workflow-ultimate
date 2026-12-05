@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+// Faux `codex app-server` : un quota 5 h épuisé, renouvelé dans une heure.
+const readline = require('node:readline')
+const send = (message) => console.log(JSON.stringify(message))
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const message = JSON.parse(line)
+  if (message.method === 'initialize') send({ id: message.id, result: {} })
+  if (message.method === 'account/rateLimits/read') {
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600
+    send({ id: message.id, result: { rateLimits: { primary: { usedPercent: 100, windowDurationMins: 300, resetsAt } } } })
+  }
+})

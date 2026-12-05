@@ -1,0 +1,60 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { _electron, expect, test } from '@playwright/test'
+import { electronOptions } from './electron-profile'
+
+let dir: string
+let repo: string
+test.beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-queue-')))
+  repo = join(dir, 'proj')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', repo])
+})
+test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+async function launch(scenario: string, capture = join(dir, 'capture.txt')) {
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), FAKE_AGENT_SCENARIO: scenario, FAKE_AGENT_REVIEW_CAPTURE: capture,
+  }))
+  const page = await app.firstWindow()
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+  await page.reload()
+  await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+  await page.keyboard.press('Control+Shift+A')
+  return { app, page, overview: page.getByRole('dialog', { name: 'Vue d’ensemble des agents' }) }
+}
+
+test('envoi à plusieurs agents : le nombre est confirmé puis chaque agent a son résultat', async () => {
+  const capture = join(dir, 'capture.txt')
+  const { app, page, overview } = await launch('review', capture)
+  await expect(overview.getByText('terminé', { exact: true })).toBeVisible()
+  await overview.getByRole('textbox', { name: 'Prompt', exact: true }).fill('Corrige la CI')
+  await expect(overview.getByRole('button', { name: 'Envoyer aux agents cochés (0)' })).toBeDisabled()
+  await overview.getByRole('checkbox', { name: /Choisir Claude Code · proj/ }).check()
+  await overview.getByRole('button', { name: 'Envoyer aux agents cochés (1)' }).click()
+  await expect(overview.getByRole('alertdialog', { name: 'Confirmer l’envoi' })).toContainText('1 agent ?')
+  await overview.getByRole('button', { name: 'Confirmer l’envoi à 1' }).click()
+  await expect(overview.getByRole('list', { name: 'Résultat par agent' })).toContainText('envoyé')
+  await expect.poll(() => { try { return readFileSync(capture, 'utf8') } catch { return '' } }).toContain('Corrige la CI')
+  await page.keyboard.press('Escape')
+  await app.close()
+})
+
+test('file : rien n’est envoyé pendant une demande de l’agent, le prompt reste visible et modifiable', async () => {
+  const { app, overview } = await launch('question')
+  await expect(overview.getByText('attend une réponse', { exact: true })).toBeVisible()
+  await overview.getByRole('textbox', { name: 'Prompt', exact: true }).fill('Ensuite, lance les tests')
+  await overview.getByRole('button', { name: /Mettre le prompt en file pour Claude Code · proj/ }).click()
+  const queue = overview.getByRole('region', { name: 'File de Claude Code · proj' })
+  await expect(queue.getByRole('textbox', { name: 'Prompt en file' })).toHaveValue('Ensuite, lance les tests')
+  await expect(queue.getByRole('status')).toContainText('En pause')
+  await queue.getByRole('textbox', { name: 'Prompt en file' }).fill('Ensuite, lance les tests puis la CI')
+  await queue.getByRole('textbox', { name: 'Prompt en file' }).blur()
+  await expect(queue.getByRole('textbox', { name: 'Prompt en file' })).toHaveValue('Ensuite, lance les tests puis la CI')
+  await queue.getByRole('button', { name: 'Retirer' }).click()
+  await expect(queue.getByRole('textbox', { name: 'Prompt en file' })).toHaveCount(0)
+  await app.close()
+})

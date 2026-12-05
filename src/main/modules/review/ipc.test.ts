@@ -38,6 +38,10 @@ const agents = {
   start: vi.fn(),
   writeReview: vi.fn(),
   reviewAuthor: vi.fn(),
+  writePrompt: vi.fn(),
+  sendPrompt: vi.fn(),
+  liveState: vi.fn(),
+  promptable: vi.fn(),
 }
 
 function invoke(channel: IpcChannel, request: unknown): Promise<unknown> {
@@ -69,6 +73,8 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     await expect(invoke('review:worktreePrState', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:worktreePrState', { ...target, extra: true })).rejects.toThrow(/Requête IPC invalide/)
     await expect(invoke('review:worktreePrState', target)).resolves.toBe('none')
+    await expect(invoke('fixError:ci', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
+    await expect(invoke('fixError:ci', target)).rejects.toThrow(/Aucune pull request/)
     await expect(invoke('review:comments', wrongProject)).rejects.toThrow(/n'est pas un worktree de ce projet/)
     await expect(invoke('review:addComment', { ...wrongProject, ...draft }))
       .rejects.toThrow(/n'est pas un worktree de ce projet/)
@@ -113,7 +119,7 @@ it.each([
   })).rejects.toThrow(error)
 })
 
-it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et renvoie seulement les constats au bon PTY', async (author) => {
+it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserve les constats en attendant l’envoi groupé', async (author) => {
   using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-agent-'))
   const repo = realpathSync(directory.path)
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
@@ -146,20 +152,23 @@ it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et renvoie
     bins[reviewer],
     expect.arrayContaining(reviewer === 'codex'
       ? ['--sandbox', 'read-only', '-m', 'test-luna']
-      : ['--permission-mode', 'plan', '--model', 'sonnet']),
+      : ['--permission-mode', 'plan', '--model', 'sonnet', '--restricted', '--tools', 'Read,Grep,Glob']),
     repo, expect.stringContaining('+nouveau'),
   )
-  expect(agents.writeReview).toHaveBeenCalledExactlyOnceWith(
-    sessionId, repo, undefined, expect.stringMatching(/Régression.*\n.*Suppression.*\n.*Nouveau fichier/s),
-  )
-  expect(agents.writeReview.mock.calls[0]?.[3]).not.toContain('Brouillon utilisateur')
-  expect(result).toEqual({ added: 3, ignored: 3, sent: true })
+  expect(agents.writeReview).not.toHaveBeenCalled()
+  expect(result).toEqual({ added: 3, ignored: 3 })
   await expect(invoke('review:comments', target)).resolves.toMatchObject([
     { body: 'Brouillon utilisateur', sentAt: null },
-    { ...finding, reviewer, sentAt: expect.any(Number) },
-    { side: 'before', reviewer, blocking: false, sentAt: expect.any(Number) },
-    { path: 'b.txt', reviewer, sentAt: expect.any(Number) },
+    { ...finding, reviewer, sentAt: null },
+    { side: 'before', reviewer, blocking: false, sentAt: null },
+    { path: 'b.txt', reviewer, sentAt: null },
   ])
+  await expect(invoke('review:sendComments', { ...target, sessionId })).resolves.toMatchObject(
+    Array.from({ length: 4 }, () => ({ sentAt: expect.any(Number) })),
+  )
+  expect(agents.writeReview).toHaveBeenCalledExactlyOnceWith(
+    sessionId, repo, undefined, expect.stringMatching(/Brouillon utilisateur.*\n.*Régression.*\n.*Suppression.*\n.*Nouveau fichier/s),
+  )
 
   vi.mocked(runReadOnlyAgent).mockResolvedValueOnce(JSON.stringify([{ ...finding, blocking: 'oui' }]))
   await expect(invoke('review:requestReview', { ...target, sessionId })).rejects.toThrow('Relecture invalide')
@@ -170,14 +179,6 @@ it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et renvoie
     return JSON.stringify([finding])
   })
   await expect(invoke('review:requestReview', { ...target, sessionId }))
-    .resolves.toEqual({ added: 0, ignored: 1, sent: true })
+    .resolves.toEqual({ added: 0, ignored: 1 })
   expect(agents.writeReview).toHaveBeenCalledOnce()
-
-  vi.mocked(runReadOnlyAgent).mockResolvedValueOnce(JSON.stringify([finding]))
-  agents.writeReview.mockRejectedValueOnce(new Error('PTY fermé'))
-  await expect(invoke('review:requestReview', { ...target, sessionId }))
-    .resolves.toEqual({ added: 1, ignored: 0, sent: false })
-  expect(await invoke('review:comments', target)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ ...finding, reviewer, sentAt: null }),
-  ]))
 })

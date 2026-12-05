@@ -1,0 +1,75 @@
+.memory-page {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+  height: 100%;
+  overflow: auto;
+  align-content: start;
+}
+.memory-page > * {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.memory-page form,
+.memory-page label:not(:first-child) {
+  display: grid;
+  gap: 6px;
+}
+.memory-page form {
+  gap: 12px;
+}
+.memory-page h2 {
+  font-size: 1.15rem;
+}
+.memory-page pre {
+  white-space: pre-wrap;
+}
+.memory-page ul {
+  padding-inline-start: 1rem;
+}
+.memory-page li {
+  margin-block: 0.6rem;
+}
+.memory-page button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.memory-page input {
+  min-width: 0;
+}
+.memory-page aside > button {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.memory-page meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.memory-page article {
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.memory-page svg {
+  display: block;
+  width: 100%;
+  max-height: 58vh;
+}
+.memory-page svg g {
+  cursor: pointer;
+}
+@media (min-width: 1050px) {
+  .memory-page {
+    grid-template-columns: minmax(210px, 24%) 1fr minmax(240px, 27%);
+    align-content: stretch;
+    min-height: 0;
+  }
+  .memory-page > * {
+    overflow: auto;
+    background: var(--panel-surface);
+  }
+}

@@ -157,7 +157,7 @@ test('le brouillon et sa ligne restent propres à chaque fichier pendant la revu
   }
 })
 
-test('fait relire le diff par l’autre agent et transmet ses constats à l’auteur', async () => {
+test('transmet les constats et les commentaires utilisateur ensemble sur demande', async () => {
   using profile = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-review-'))
   const dir = realpathSync(profile.path)
   const repo = join(dir, 'projet')
@@ -187,14 +187,20 @@ printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression sim
     await page.locator('.terminal-host').first().click()
     await page.keyboard.press('Control+Shift+G')
     const comments = page.getByRole('region', { name: 'Commentaires de revue' })
+    await comments.getByRole('textbox', { name: 'Commentaire', exact: true }).fill('Commentaire utilisateur')
+    await comments.getByRole('button', { name: 'Ajouter le commentaire' }).click()
+    await expect(comments.getByText('Commentaire utilisateur', { exact: false })).toBeVisible()
     await comments.getByRole('button', { name: 'Faire relire' }).click()
     await expect(comments.getByText('1 constat(s), 1 ignoré(s).', { exact: true })).toBeVisible()
     const finding = comments.getByRole('listitem').filter({ hasText: 'Régression simulée' })
     await expect(finding).toContainText('Relecteur Codex')
     await expect(finding).toContainText('Bloquant')
-    await expect(finding).toContainText('Envoyé')
+    await expect(finding).toContainText('À envoyer')
+    expect(existsSync(capture)).toBe(false)
+    await comments.getByRole('button', { name: 'Envoyer à l’agent' }).click()
+    await expect(comments.getByText('Envoyé', { exact: true })).toHaveCount(2)
     await expect.poll(() => existsSync(capture) ? readFileSync(capture, 'utf8') : '').toBe(
-      '\x1b[200~Commentaires de revue :\na.txt:1 (après) — [Relecteur Codex · Bloquant] Régression simulée\x1b[201~\r',
+      '\x1b[200~Commentaires de revue :\na.txt:1 (après) — Commentaire utilisateur\na.txt:1 (après) — [Relecteur Codex · Bloquant] Régression simulée\x1b[201~\r',
     )
     await page.reload()
     await page.getByRole('treeitem', { name: 'main', exact: true }).click()

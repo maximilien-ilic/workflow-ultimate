@@ -43,7 +43,7 @@ export async function requestReview(repo: string, reviewer: AgentKind, bins: Rec
   const { model, effort } = routeFor(reviewer, size, readModelRouting().routes, models)
   const args = readOnlyArgs(reviewer, { model: modelName.safeParse(model).data, effort })
   if (reviewer === 'claude-code') {
-    args.push('--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}')
+    args.push('--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}')
   } else {
     args.push('-c', 'approval_policy="never"', '--ephemeral', '--', '-')
   }

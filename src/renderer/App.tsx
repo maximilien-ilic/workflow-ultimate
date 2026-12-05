@@ -1,4 +1,6 @@
+import { Memory } from './modules/memory/Memory'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
@@ -8,14 +10,18 @@ import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
 import { AgentSidebar } from './modules/agents/AgentSidebar'
 import { ThemeWorkspace } from './modules/shell/ThemeEditor'
-import { agentStore } from './modules/agents/agent-store'
+import { agentStore, startAgent } from './modules/agents/agent-store'
+import { agentLabel } from '../shared/agent-label'
+import type { SessionHit } from '../shared/ipc'
 import { PullRequestPanel } from './modules/review/PullRequestPanel'
 import { ReviewView } from './modules/review/ReviewView'
 import { TerminalArea } from './modules/terminals/TerminalArea'
 import { terminalStore } from './modules/terminals/terminal-store'
+import { AwaySummaryCard } from './modules/agents/AwaySummaryCard'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
+import { sessionHitCommands } from './modules/palette/session-hits'
 
 import { useProjectPicker } from './modules/projects/use-project-picker'
 import { Home } from './modules/shell/Home'
@@ -64,6 +70,7 @@ export function App() {
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
+  useEffect(() => registerCommand({ id: 'memory.open', title: 'Ouvrir la mémoire', run: () => showPage('memory') }), [showPage])
   const showThemes = useCallback(() => showPage('themes'), [showPage])
   useEffect(() => {
     let previousRequest = terminalStore.get().focusRequest
@@ -118,6 +125,23 @@ export function App() {
     }))
     return [...targets, ...sessions, ...results.flat()]
   }, [expand, groups, select, selection])
+  const openSessionHit = useCallback(async (hit: SessionHit) => {
+    if (hit.source === 'terminal') return terminalStore.showPane(hit.id)
+    const open = agentStore.openPanes().find(([, info]) => info.sessionId === hit.sessionId)
+    if (open) return terminalStore.showPane(open[0])
+    const session = (await window.wu.invoke('agents:resumable', {})).find(({ id }) => id === hit.sessionId)
+    if (!session) return
+    const title = `${agentLabel[session.agent]} · ${hit.project}`
+    const terminalId = await startAgent(session.cwd, title, { agent: session.agent, resumeOf: session.id })
+    terminalStore.openAttachedTab(session.cwd, title, terminalId, true)
+  }, [])
+  const searchSessions = useCallback(async (query: string) => {
+    const { hits, unavailable } = await window.wu.invoke('palette:searchSessions', { query })
+    const commands = sessionHitCommands(hits, (hit) => void openSessionHit(hit).catch(console.error))
+    return unavailable
+      ? { commands, message: 'ripgrep (rg) est introuvable : installez-le (pacman -S ripgrep) pour chercher dans les sessions.' }
+      : { commands }
+  }, [openSessionHit])
   const boardProject = taskFocus?.projectId ?? selection?.project.id
   // Le premier ajustement du PTY doit connaître la largeur du panneau restauré.
   const terminalLayoutReady = workspace.ready && (shellSettings.ready || Boolean(shellSettings.error))
@@ -132,10 +156,11 @@ export function App() {
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
+      searchSessions={searchSessions}
       notice={picker.source === 'atelier' && picker.messages.length > 0 &&
         <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
-      rightPanel={page !== 'city' && selection && (
+      rightPanel={page !== 'memory' && page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}
           projectId={selection.project.id}
@@ -146,6 +171,7 @@ export function App() {
     >
       <Composer selection={selection} />
       <ProjectPicker workspace={workspace} />
+      <AwaySummaryCard />
       {homeOpen && home}
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
@@ -156,6 +182,7 @@ export function App() {
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} onClose={showAtelier} />
+      {page === 'memory' && <Memory key={selection?.project.id} projectId={selection?.project.id} />}
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
           <CityWorkspace targets={workspace.targets} appearance={shellSettings.appearance} />
@@ -164,6 +191,7 @@ export function App() {
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
         onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
+      <KnowledgeMap projectId={selection?.project.id} />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>
   )

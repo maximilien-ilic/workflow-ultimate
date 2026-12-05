@@ -37,22 +37,21 @@ export function createReviewComments(db: DatabaseSync) {
     add({ projectId, worktreePath }: Worktree, { path, line, side, body }: Draft) {
       insert.run(projectId, worktreePath, path, line, side, body, null, null)
     },
-    addFindings({ projectId, worktreePath }: Worktree, reviewer: AgentKind, findings: ReviewFinding[]): number[] {
+    addFindings({ projectId, worktreePath }: Worktree, reviewer: AgentKind, findings: ReviewFinding[]): void {
       db.exec('BEGIN IMMEDIATE')
       try {
-        const ids = findings.map(({ path, line, side, body, blocking }) =>
-          Number(insert.run(projectId, worktreePath, path, line, side, body, reviewer, Number(blocking)).lastInsertRowid))
+        for (const { path, line, side, body, blocking } of findings)
+          insert.run(projectId, worktreePath, path, line, side, body, reviewer, Number(blocking))
         db.exec('COMMIT')
-        return ids
       } catch (error) {
         if (db.isTransaction) db.exec('ROLLBACK')
         throw error
       }
     },
-    async send(target: Worktree, write: (message: string) => Promise<void>, only?: ReadonlySet<number>): Promise<number> {
+    async send(target: Worktree, write: (message: string) => Promise<void>): Promise<number> {
       const key = JSON.stringify([target.projectId, target.worktreePath])
       if (sending.has(key)) throw new Error('Un envoi est déjà en cours dans ce worktree.')
-      const pending = list(target).filter(({ id, sentAt }) => sentAt === null && (!only || only.has(id)))
+      const pending = list(target).filter(({ sentAt }) => sentAt === null)
       if (!pending.length) return 0
       const message = agentMessage(pending)
       sending.add(key)

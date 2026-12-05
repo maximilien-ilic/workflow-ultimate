@@ -1,5 +1,5 @@
 import { Boxes, ChevronRight, PanelLeft, PanelRight, PencilLine, Plus, Sparkles, Users } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { themeChoice } from '../../../shared/appearance-settings'
 import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
@@ -26,6 +26,7 @@ const pages = [
   { id: 'diff', label: 'Diff', command: 'review.open' },
   { id: 'tasks', label: 'Tâches', command: 'orchestration.tasks' },
   { id: 'city', label: 'Ville', command: 'city.open' },
+  { id: 'memory', label: 'Mémoire', command: 'memory.open' },
   { id: 'themes', label: 'Thèmes', command: 'shell.themes' },
 ] as const
 export type WorkspacePage = (typeof pages)[number]['id']
@@ -155,6 +156,7 @@ export function ShellLayout({
   selection,
   showAtelier,
   discoverCommands,
+  searchSessions,
 }: {
   settingsState: ReturnType<typeof useSettings>
   children: ReactNode
@@ -165,6 +167,7 @@ export function ShellLayout({
   selection?: WorktreeSelection
   showAtelier: () => void
   discoverCommands?: () => Promise<readonly Command[]>
+  searchSessions?: ComponentProps<typeof CommandPalette>['searchSessions']
 }) {
   const { settings, ready, error, update, appearance } = settingsState
   const { background, liveBackground, panelOpacity } = appearance
@@ -296,6 +299,7 @@ export function ShellLayout({
         <CommandPalette
           enabled={ready}
           discover={discoverCommands}
+          searchSessions={searchSessions}
           keybindings={settings.keybindings}
           onKeybindingChange={(id, keybinding) =>
             update((previous) => ({

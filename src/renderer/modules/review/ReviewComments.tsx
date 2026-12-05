@@ -75,9 +75,8 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
     void run(async () => {
       const target = { projectId, worktreePath }
       setReviewStatus('Relecture en cours…')
-      const { added, ignored, sent } = await window.wu.invoke('review:requestReview', { ...target, sessionId: authorId })
+      const { added, ignored } = await window.wu.invoke('review:requestReview', { ...target, sessionId: authorId })
       setReviewStatus(`${added} constat(s), ${ignored} ignoré(s).`)
-      if (!sent) setError('L’envoi à l’auteur a échoué. Les constats restent à envoyer.')
       return window.wu.invoke('review:comments', target)
     })
   }

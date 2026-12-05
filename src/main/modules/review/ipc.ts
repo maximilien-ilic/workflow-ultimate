@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { fixCiPrompt } from '../../../shared/fix-error-prompt'
 import type { AgentSessions } from '../agents/sessions'
 import type { AgentKind } from '../agents/socket'
 import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
@@ -64,14 +65,11 @@ export function registerReviewHandlers(
     reviewing.add(worktree)
     try {
       const { accepted, ignored } = await requestReview(worktree, reviewer, bins)
-      if (!accepted.length) return { added: 0, ignored, sent: true }
-      await checkedMutationWorktree(db, projectId, worktree)
-      const target = { projectId, worktreePath: worktree }
-      const ids = comments.addFindings(target, reviewer, accepted)
-      const sent = await comments.send(
-        target, (message) => agents.writeReview(sessionId, worktree, sender, message), new Set(ids),
-      ).then(() => true, () => false)
-      return { added: ids.length, ignored, sent }
+      if (accepted.length) {
+        await checkedMutationWorktree(db, projectId, worktree)
+        comments.addFindings({ projectId, worktreePath: worktree }, reviewer, accepted)
+      }
+      return { added: accepted.length, ignored }
     } finally {
       reviewing.delete(worktree)
     }
@@ -106,6 +104,13 @@ export function registerReviewHandlers(
   handle('review:pr', async ({ projectId, worktreePath }) =>
     readPullRequest(await checkedWorktree(db, projectId, worktreePath), (branch) => !ownsLocalBranch(projectId, branch)),
   )
+  // Prépare seulement le texte : l'envoi reste une action explicite de l'utilisateur.
+  handle('fixError:ci', async ({ projectId, worktreePath }) => {
+    const pr = await readPullRequest(await checkedWorktree(db, projectId, worktreePath))
+    if (pr.kind !== 'existing') throw new Error('Aucune pull request ouverte pour ce worktree.')
+    const failing = pr.checks.filter(({ bucket }) => bucket === 'fail').map(({ name }) => name)
+    return { prompt: fixCiPrompt({ title: pr.title, url: pr.url, failing }) }
+  })
   handle('review:createPr', async ({ projectId, worktreePath, branch, title, body }) =>
     createPullRequest(await checkedMutationWorktree(db, projectId, worktreePath), branch, title, body),
   )

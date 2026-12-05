@@ -1,0 +1,23 @@
+.automation-credit { display: grid; gap: 4px; }
+.automation-windows { margin: 0; padding-inline-start: 16px; list-style: disc; color: var(--muted); }
+.automation-form { display: grid; gap: 6px; margin-bottom: 8px; }
+.automation-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.automation-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.automation-item em { color: var(--warn); flex-basis: 100%; }
+
+.away-summary {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: grid;
+  gap: 6px;
+  max-width: min(420px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+  padding: 12px 14px;
+}
+.away-summary h3 { margin: 0; font-size: 12px; letter-spacing: 0.055em; text-transform: uppercase; color: var(--muted); }
+.away-summary p { margin: 0; }
+.away-summary ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.away-summary time { color: var(--muted); }

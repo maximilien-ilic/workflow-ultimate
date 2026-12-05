@@ -30,11 +30,13 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
+| `knowledge` | Carte graphify d'un projet : construction à la demande, reconstruction en arrière-plan après une PR fusionnée, ouverture | `shell`, `projects`, `orchestration` |
+| `memory` | Coffre Markdown facultatif par projet, recherche locale et validation des propositions | `projects`, `agents` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
-Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
+Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration` → `knowledge`.
 
-Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré), `knowledge` (graphify par projet),
+Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré),
 `automations` (tâches planifiées), `learning`, `plugins` (API d'extension).
 
 ## 3. Fonctionnalités v1 et critères d'acceptation
@@ -65,6 +67,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Plusieurs terminaux par worktree, en onglets et en splits horizontaux/verticaux.
 - « Nouveau terminal » dans la palette et Ctrl+Maj+T ouvrent un onglet dans le dossier de l’onglet actif ou, sans onglet, dans le worktree sélectionné.
 - Rendu GPU (addon WebGL de xterm.js), liens cliquables, recherche dans le scrollback, avec un repli si le GPU est indisponible. La prise en charge des images Sixel et iTerm est reportée après la v1.
+- Quand un terminal affiche une URL locale (`http(s)://localhost`, `127.0.0.1` ou `[::1]`, avec un port), l'appli garde la dernière par worktree et propose un bouton « Ouvrir <hôte:port> dans le navigateur » sous les onglets. Après vérification du frame demandeur, `shell:openUrl` ouvre directement les URL sans identifiants vers une origine autorisée ou vers l'un de ces trois hôtes locaux écrits littéralement dans l'autorité. Une confirmation est requise dans les autres cas.
 - L'appli sauvegarde jusqu'à 10 000 lignes par terminal toutes les cinq secondes quand le contenu change et à la fermeture de la fenêtre. Elle restaure les onglets et splits, affiche « session restaurée » et ouvre un nouveau shell dans le dernier dossier sauvegardé. Les fichiers d'historique (permissions 0600) sont supprimés quand on ferme leur volet.
 
 ### agents
@@ -77,11 +80,16 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Vue d’ensemble : les agents aux volets ouverts apparaissent dans des cartes avec leur portrait, leur état et leur durée depuis le lancement, les cinq dernières lignes du terminal et un accès à celui-ci. Les agents en attente apparaissent en premier. Échap ferme la vue et rend le focus au contrôle précédent.
 - Claude Code publie seulement une catégorie d’activité déduite localement de `PreToolUse` lancé en arrière-plan. Les outils de modification et de lecture ou recherche et les commandes de test explicitement reconnues, avec des arguments simples, donnent `code`, `review` et `tests`. Les autres donnent `other`. Aucun détail de l’outil n’est transmis ni conservé. L’activité reste en mémoire pendant l’état « travaille » et expire après 10 minutes pour les tests et 60 secondes pour les autres catégories. Codex et les sessions sans hook d’activité conservent le comportement existant.
 
+- Crédits : Codex donne ses fenêtres de quota par `account/rateLimits/read` du serveur local `codex app-server` (interface expérimentale ; en cas d’échec, le quota est « inconnu » avec sa raison). Claude Code les donne par `rate_limits` de la barre d’état, que l’appli ajoute par `--settings` seulement si l’utilisateur n’en a aucune (réglages utilisateur, projet, local ou géré) ; sinon le quota Claude reste « inconnu » et la configuration de l’utilisateur n’est jamais remplacée. Le niveau (suffisants, bas à 80 %, épuisés à 100 %) et les heures de renouvellement s’affichent dans l’Accueil.
+- Reprise automatique, au choix et par session : quand le quota est épuisé et que son heure de renouvellement est annoncée, l’utilisateur peut programmer la reprise de la session ouverte. L’appli envoie une seule fois « Continue la tâche en cours. » une minute après l’heure annoncée, et jamais rien d’autre : aucun achat de crédits. Elle n’est possible que pour une session « terminée » ou « en erreur » (arrêt sur limite) et rien n’est envoyé si la session a émis un événement ou si l’utilisateur a saisi dans son terminal depuis la programmation ; l’envoi est alors noté en échec avec la raison. À la fermeture de l’appli, le serveur Codex de quota est arrêté et attendu. Elle s’annule à tout moment.
+- Prompts programmés : un prompt est envoyé à une session ouverte (agent disponible) à l’heure choisie, seulement si l’appli est ouverte. Une heure manquée (appli fermée, heure tombée pendant la veille de la machine d’après `powerMonitor`, agent occupé) est signalée dans l’Accueil et jamais rattrapée en silence. Un seul essai.
+- Résumé d’absence : au retour de la fenêtre après au moins 5 minutes, un encart liste les questions, fins, erreurs, PR et résultats de CI survenus pendant l’absence, d’après un journal local conservé 7 jours (SQLite, migration 016).
+
 ### review
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.
 - Le diff suit le thème clair ou sombre et les couleurs KDE actives. Un changement de thème s’applique au diff ouvert.
 - Commentaires sur les lignes du diff, conservés en SQLite par worktree. Les commentaires en attente sont envoyés en un seul message à un agent disponible du worktree. Leur statut passe à « Envoyé » après confirmation de l’écriture dans le PTY.
-- « Faire relire » lance l’autre agent en lecture seule sur le diff du worktree, sans PR. La taille du diff détermine le modèle et l’effort via le routage existant. La sortie JSON est validée avant enregistrement. Les constats hors des lignes modifiées ou sur des fichiers inconnus sont ignorés et comptés. Les commentaires indiquent le relecteur et les constats bloquants. Ils sont envoyés en un lot à la session de l’auteur, sans les brouillons de l’utilisateur. Si l’envoi échoue, les constats restent à envoyer. Le diff transmis est limité à 1 Mo et la relecture à 5 minutes.
+- « Faire relire » lance l’autre agent en lecture seule sur le diff du worktree, sans PR. La taille du diff détermine le modèle et l’effort via le routage existant. La sortie JSON est validée avant enregistrement. Les constats hors des lignes modifiées ou sur des fichiers inconnus sont ignorés et comptés. Les commentaires indiquent le relecteur et les constats bloquants. Les constats restent à envoyer. « Envoyer à l’agent » transmet en un lot les constats et les commentaires de l’utilisateur à la session choisie. Claude Code utilise le mode restreint pour limiter ses outils de lecture au worktree. Le diff transmis est limité à 1 Mo et la relecture à 5 minutes.
 - Commit des fichiers sélectionnés avec un message saisi ou demandé à un agent, push et création de PR (`gh pr create`) depuis l'appli. Le push cible la branche courante et son upstream. Le panneau affiche l'état CI de la PR.
 - Avant un commit dans la revue, l’application inspecte les ajouts des fichiers cochés. Avant un push, elle inspecte les commits à envoyer d’après les références distantes connues localement. Elle signale les motifs courants de secrets (clés privées et jetons GitHub, AWS, OpenAI et Anthropic), les fichiers .env, les nouveaux fichiers de plus de 5 Mo et les marqueurs de test désactivé ou exclusif. Les alertes affichent le chemin et le motif sans reproduire la valeur détectée. Une action explicite permet de poursuivre malgré les alertes.
 - Avant toute mutation de la revue, l’application vérifie que le chemin désigne la racine du worktree et partage le dossier Git commun du projet enregistré.
@@ -97,6 +105,10 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Une tâche liée passe « En revue » quand l’agent a terminé et qu’une PR est ouverte pour sa branche. Elle passe « Fini » à la fusion. L’application vérifie l’état de la PR toutes les 30 secondes.
 - « Découper un objectif » (barre du tableau) : l'utilisateur écrit l'objectif, choisit l'agent, et le modèle est proposé selon la taille (module `prompts`). L'agent est lancé en lecture seule dans le dossier du projet (`claude --print --permission-mode plan`, `codex exec --sandbox read-only`) et rend un tableau JSON de tâches (titre, description, taille petite, moyenne ou grande, 12 tâches au plus). La sortie est validée par un schéma Zod avant tout affichage ; une sortie invalide affiche « Plan invalide » avec la cause et n'ajoute rien. L'utilisateur édite le titre et la description, retire des tâches, puis valide : seules les tâches validées entrent dans « À faire », en une seule opération, avec la taille estimée en label `size:S|M|L`. Canaux IPC `tasks:plan` (propose, n'écrit rien) et `tasks:addPlanned` (ajoute). Limite : l'appel dure 5 minutes au plus et n'est pas annulable avant.
 - Le tableau affiche la file d’attente et permet de la réordonner au clavier. Le réglage du nombre d’agents simultanés (3 par défaut) reporte les nouveaux envois jusqu’à ce qu’une place se libère.
+- « Corriger cette erreur » prépare un prompt, sans l’envoyer, depuis les vérifications CI en échec de la PR du worktree (bouton du panneau de PR) ou depuis la sélection du terminal actif (commande de la palette). Le prompt s’ouvre dans la vue d’ensemble des agents, où l’utilisateur le relit puis l’envoie.
+- Envoi à plusieurs agents : la vue d’ensemble permet de cocher des agents et d’envoyer le même prompt. Le nombre d’agents est confirmé avant l’envoi, et le résultat s’affiche par agent : envoyé, en file ou refusé. Un agent fermé ou en erreur est refusé.
+- File « quand il a fini » par agent, conservée en base : chaque prompt est visible, modifiable, réordonnable et retirable. Un seul prompt part par fin de tour. Rien n’est écrit tant que l’agent travaille, attend une autorisation ou une réponse, ou après une erreur. Le prompt est écrit comme un collage unique, sans caractères de contrôle.
+- Recettes : depuis une tâche à faire, « Lancer la recette » enchaîne worktree, agent, tests (`npm test`) puis pull request (poussée de la branche et PR avec `Closes #n`). Chaque étape est visible dans le tableau et la recette peut être arrêtée puis reprise à l’étape interrompue. Un échec arrête la recette. L’application ne fusionne jamais une PR. Une recette en cours au redémarrage est marquée arrêtée.
 
 ### city
 - La ville représente les sessions dont le terminal vit ou dont le volet est ouvert. La liste les conserve toutes et la scène affiche au plus 30 mascottes, en priorité celles qui attendent, sont en erreur ou travaillent. Chaque session garde son espèce, avec une tenue rouge pour Claude Code et bleue pour Codex.
@@ -117,11 +129,19 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Table de correspondance taille → modèle et effort, modifiable par agent et enregistrée dans les réglages (facultatifs). Claude Code : sonnet/low, sonnet/high, opus/high, opus/xhigh. Codex : la dernière version listée par `codex app-server` (`model/list`) de chaque famille légère, courante, complexe, sinon le modèle par défaut listé, sinon aucun `-m` (jamais de nom inventé).
 - Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
 - Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
-- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
+- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 015), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
+
+### knowledge
+- Les commandes « Construire la carte du projet » et « Ouvrir la carte du projet » (palette) agissent sur le projet sélectionné. La construction lance `graphify extract <projet> --code-only` puis `graphify cluster-only --no-label` (pas d'appel à un modèle), sans jamais écrire dans le repo ni dans son `graphify-out/` : la sortie va dans `$XDG_DATA_HOME/workflow-ultimate/knowledge/<id du projet>/`. L’application refuse une destination située dans le dépôt, y compris via un lien symbolique.
+- `graphify` est lancé par `execFile` (arguments en tableau) avec un délai global de 10 minutes pour la construction, vérification de version et récupération éventuelle de la source comprises. `WU_GRAPHIFY_BIN` remplace l'exécutable. S'il est absent, l'appli le dit clairement (installation : `uv tool install graphifyy`) et ne fait rien d'autre.
+- Une seule construction à la fois dans toute l’appli. Deux demandes manuelles pour le même projet partagent la construction en file ou en cours. Les reconstructions automatiques partagent une demande encore en file et récupèrent la source au démarrage.
+- Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, depuis une copie temporaire de la branche par défaut récupérée depuis `origin`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
+- Ouvrir la carte lance `graph.html` dans le navigateur système (`GRAPH_REPORT.md` à défaut). Sans carte, l'appli demande de la construire.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
 - Chaque action a un raccourci modifiable, et les raccourcis apparaissent dans la palette.
+- Un texte précédé de `?` (« ?migration ») cherche dans les journaux de Claude Code (`~/.claude/projects/*/*.jsonl`), de Codex (`~/.codex/sessions`) et le scrollback sauvegardé de l’appli. Les journaux sont cherchés avec `rg` (ripgrep), sans configuration utilisateur ni suivi des liens symboliques, avec un motif littéral insensible à la casse, une ligne par fichier et un délai de 5 s. Le scrollback est décodé avant la recherche. Une nouvelle recherche annule la précédente. Les 20 résultats les plus récents sont affichés. Chaque résultat affiche l’agent (ou « Terminal »), le projet, la date et un extrait, sans le copier dans l’appli ni dans SQLite (aucune migration). Choisir un résultat montre le volet s’il est ouvert, ou reprend la session de l’appli correspondante. Un journal sans session de l’appli reste listé, marqué « hors de l’appli », et ne se rouvre pas. Si `rg` est absent, la palette l’indique clairement. Au moins 2 caractères.
 
 ## 4. Stack technique
 
@@ -220,3 +240,12 @@ export type AgentKind = 'claude-code' | 'codex';
 ## 12. Questions ouvertes
 
 - Aucune pour l'instant.
+
+### Mémoire de projet
+
+Depuis Mémoire, activer un dossier Markdown (par défaut `~/Documents/Obsidian`) et régler le budget.
+Chaque projet a son dossier sous `Projets`, identifié par son nom et son UUID. Le graphe et sa liste
+affichent les liens wiki. La recherche locale utilise FTS5 en mémoire si disponible et un classement
+lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UTF-8 comme majorant
+du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
+Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.

@@ -21,10 +21,14 @@ export function readSettings(file: string): StoredSettings {
 }
 
 export function writeSettings(file: string, settings: StoredSettings): void {
+  writeAtomicJson(file, settings)
+}
+
+export function writeAtomicJson(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   const temporary = `${file}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temporary, JSON.stringify(settings), { mode: 0o600, flag: 'wx' })
+    writeFileSync(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' })
     renameSync(temporary, file)
   } catch (error) {
     rmSync(temporary, { force: true })
