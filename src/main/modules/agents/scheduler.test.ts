@@ -185,6 +185,17 @@ it('annule un envoi en attente', async () => {
   expect(states(scheduler)).toEqual(['cancelled'])
 })
 
+it('liste tous les envois en attente au-delà du plafond de l’historique', () => {
+  const scheduler = make()
+  const recent = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Annulé', runAt: START + 1 })
+  scheduler.cancel(recent.id)
+  const pending = Array.from({ length: 51 }, (_, index) =>
+    scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Suite', runAt: START + index + 10 }),
+  )
+
+  expect(scheduler.list()).toEqual([...pending, { ...recent, state: 'cancelled' }])
+})
+
 it('refuse une heure passée, une session inconnue et une seconde reprise', () => {
   const scheduler = make()
   expect(() => scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'x', runAt: START })).toThrow(/passée/)
