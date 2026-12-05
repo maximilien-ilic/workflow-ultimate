@@ -10,9 +10,25 @@ import axe from 'axe-core'
 
 const exec = promisify(execFile)
 
+const ANIMATION_SETTLE_TIMEOUT_MS = 2_000
+
+// Le fondu d'ouverture d'un espace (opacité 0→1) fausse le contraste mesuré : on audite l'état final (#431).
+// Seules les animations finies de la zone auditée comptent : un fond animé en boucle ne se termine jamais.
+async function settleAnimations(page: Page, selector?: string) {
+  await page.evaluate(async ({ selector, timeout }) => {
+    const scope = (selector && document.querySelector(selector)) || document.documentElement
+    const finished = scope
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+      .map((animation) => animation.finished.catch(() => undefined))
+    const limit = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Des animations finies ne se terminent pas')), timeout))
+    await Promise.race([Promise.all(finished), limit])
+  }, { selector, timeout: ANIMATION_SETTLE_TIMEOUT_MS })
+}
+
 async function audit(page: Page, view: string, selector?: string) {
-  // Le fondu d'ouverture d'un espace (opacité 0→1) fausse le contraste mesuré : on audite l'état final (#431).
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))))
+  await settleAnimations(page, selector)
   await page.evaluate((source) => (0, eval)(source), axe.source)
   const violations = await page.evaluate(async (context) => {
     const { violations } = await (window as Window & { axe: typeof axe }).axe.run(context ?? document)
@@ -160,3 +176,19 @@ for (const theme of themes) {
     }
   })
 }
+
+test('l’audit n’attend pas une animation infinie, seulement les animations finies de la zone auditée', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
+    await page.evaluate(() => {
+      document.body.animate({ opacity: [1, 0.99] }, { duration: 1_000, iterations: Infinity })
+      document.querySelector('main')!.animate({ opacity: [0, 1] }, 150)
+    })
+    await audit(page, 'Zone avec une animation infinie', 'main')
+  } finally {
+    await app.close()
+  }
+})
+
