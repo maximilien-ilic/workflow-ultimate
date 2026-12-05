@@ -3,6 +3,7 @@ import type { WebContents } from 'electron'
 import { CONFIRMED_WRITE_TIMEOUT_MS, type HostEvent } from '../../../shared/pty-protocol'
 import type { TerminalEvent } from '../../../shared/ipc'
 import { redirectsGitRepository } from '../projects/git-env'
+import { assertNotRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { FlowControl } from './flow-control'
 import { Pending, PendingTimeout } from './pending'
@@ -44,7 +45,7 @@ export type Terminals = {
 
 export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
-  const owners = new Map<string, WebContents>() // terminal → fenêtre qui reçoit sa sortie
+  const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
   const starting = new Set<string>() // lancements en cours (pas encore confirmés)
@@ -54,7 +55,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const writes = new Pending<void>()
 
   const sendTo = (id: string, event: TerminalEvent) => {
-    const owner = owners.get(id)
+    const owner = owners.get(id)?.owner
     if (owner && !owner.isDestroyed()) owner.send('terminal:event', event)
   }
 
@@ -90,7 +91,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     spawns.failAll(lost)
     replays.failAll(lost)
     writes.failAll(lost)
-    for (const owner of new Set(owners.values()))
+    for (const owner of new Set([...owners.values()].map(({ owner }) => owner)))
       if (!owner.isDestroyed())
         owner.send('terminal:event', { type: 'host-restarted' } satisfies TerminalEvent)
     // Un lancement en cours échoue déjà par son attente : seuls les terminaux qui tournaient sont « terminés ».
@@ -109,11 +110,13 @@ export function registerTerminalHandlers(host: PtyHost) {
   })
 
   const owned = (id: string, sender: WebContents) => {
-    if (owners.get(id) !== sender) throw new Error(`Terminal ${id} inconnu`)
+    const terminal = owners.get(id)
+    if (terminal?.owner !== sender) throw new Error(`Terminal ${id} inconnu`)
+    return terminal
   }
 
   function writeConfirmed(id: string, owner: WebContents, data: string): Promise<void> {
-    owned(id, owner)
+    assertNotRestoring(owned(id, owner).cwd)
     const receipt = randomUUID()
     // Laisser au host le temps de renvoyer son erreur d’écriture avant le délai de transport.
     const written = writes.wait(receipt, CONFIRMED_WRITE_TIMEOUT_MS + 1_000)
@@ -129,7 +132,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     if (owners.has(id)) throw new Error(`Terminal ${id} déjà ouvert`)
     if (releasing.has(id)) throw new Error(`Terminal ${id} en cours de fermeture, réessayer`)
     if (unavailable) throw new Error('pty-host indisponible (plantages répétés) : redémarrer l’appli')
-    owners.set(id, owner)
+    owners.set(id, { owner, cwd: process.cwd })
     const spawned = spawns.wait(id, 5000)
     host.send({ type: 'spawn', id, ...process })
     starting.add(id)
@@ -157,7 +160,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     return { pid }
   })
   handle('terminal:write', ({ id, data }, event) => {
-    owned(id, event.sender)
+    assertNotRestoring(owned(id, event.sender).cwd)
     host.send({ type: 'write', id, data })
     return null
   })
@@ -190,7 +193,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     spawn,
     writeConfirmed,
     onExit: (listener: ExitListener) => void exitListeners.push(listener),
-    isOpen: (id: string, sender: WebContents) => owners.get(id) === sender,
+    isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,
     processId: (id: string) => processIds.get(id),
   }
 }

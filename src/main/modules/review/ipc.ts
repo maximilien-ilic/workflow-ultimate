@@ -36,7 +36,7 @@ export async function checkedMutationWorktree(db: DatabaseSync, projectId: strin
 }
 
 export function registerReviewHandlers(
-  db: DatabaseSync, agents: AgentSessions, ownsLocalBranch: (projectId: string, branch: string) => boolean,
+  db: DatabaseSync, agents: Pick<AgentSessions, 'writeReview'>, ownsLocalBranch: (projectId: string, branch: string) => boolean,
 ): void {
   const comments = createReviewComments(db)
   handle('review:comments', async (target) => {

@@ -116,10 +116,10 @@ async function startWhenReady(): Promise<void> {
   registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const tasks = registerTaskHandlers(db, agents)
-  registerAgentQueue(db, agents)
+  const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)
-  registerCheckpointHandlers(db, agents.isOpen)
+  registerCheckpointHandlers(db, agents.hasActiveTurn, () => { void agentQueue.flush() })
   registerBubbleHandlers(db)
   const socket = socketPath
     ? await startAgentSocket({

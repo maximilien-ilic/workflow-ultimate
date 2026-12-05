@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
-import { assertNotRestoring } from '../projects/worktree-busy'
+import { assertNotRestoring, isRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
@@ -19,8 +19,8 @@ type Live = {
   owner: WebContents
   activitySince?: number
   activityTimer?: ReturnType<typeof setTimeout>
-  // Instant de la fin de tour dans laquelle un prompt a déjà été écrit : un seul envoi par fin de tour.
-  promptedDone?: number
+  // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
+  promptReservation?: symbol
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -46,6 +46,7 @@ function publishActivity(sessionId: string, session: Live, activity: AgentActivi
 
 export type AgentSessions = {
   isOpen(id: string): boolean
+  hasActiveTurn(cwd: string): boolean
   activeCount(): number
   onSlotAvailable(listener: () => void): void
   start(request: IpcRequest<'agents:start'>, owner: WebContents): Promise<AgentSession>
@@ -131,6 +132,7 @@ export function registerAgentHandlers(
     if (state === current.state) return
     clearActivity(session)
     const updatedAt = Date.now()
+    if (state === 'done') session.promptReservation = undefined
     session.activitySince = undefined
     db.prepare('UPDATE agent_sessions SET state = ?, updated_at = ? WHERE id = ?').run(
       state,
@@ -270,27 +272,31 @@ export function registerAgentHandlers(
   function promptable(sessionId: string): boolean {
     const session = live.get(sessionId)
     const saved = row(sessionId)
-    return Boolean(session && saved?.state === 'done' && session.promptedDone !== saved.updated_at)
+    return Boolean(session && saved?.state === 'done' && !session.promptReservation && !isRestoring(saved.cwd))
   }
 
   async function writePrompt(sessionId: string, message: string): Promise<void> {
     const session = live.get(sessionId)
     const saved = row(sessionId)
-    if (!session || !saved || !promptable(sessionId)) throw new Error(NOT_AVAILABLE)
-    const { owner } = session
+    if (!session || !saved) throw new Error(NOT_AVAILABLE)
+    assertNotRestoring(saved.cwd)
+    if (!promptable(sessionId)) throw new Error(NOT_AVAILABLE)
+    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
+    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
+    const reservation = Symbol()
+    session.promptReservation = reservation
     // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
     const codex = saved.agent === 'codex'
     if (codex) apply(sessionId, { type: 'prompt-submitted' })
-    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
-    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
-    session.promptedDone = saved.updated_at
     try {
-      await terminals.writeConfirmed(session.terminalId, owner, message)
+      await terminals.writeConfirmed(session.terminalId, session.owner, message)
     } catch (error) {
-      if (session.promptedDone === saved.updated_at) session.promptedDone = undefined
-      if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-        // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-        apply(sessionId, { type: 'turn-finished' }, { announce: false })
+      if (session.promptReservation === reservation) {
+        session.promptReservation = undefined
+        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+          apply(sessionId, { type: 'turn-finished' }, { announce: false })
+        }
       }
       throw error
     }
@@ -299,6 +305,13 @@ export function registerAgentHandlers(
   return {
     start,
     isOpen: (id) => live.has(id),
+    hasActiveTurn: (cwd) => [...live].some(([id, session]) => {
+      const saved = row(id)
+      return saved?.cwd === cwd && (
+        saved.state === 'starting' || saved.state === 'working' || saved.state === 'waiting' ||
+        (saved.state === 'done' && Boolean(session.promptReservation))
+      )
+    }),
     onSlotAvailable: (listener) => void slotListeners.add(listener),
     activeCount: () => [...live.keys()].filter((id) => {
       const state = row(id)?.state

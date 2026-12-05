@@ -1,7 +1,15 @@
+import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import { whileRestoring } from '../projects/worktree-busy'
 
-vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() }, app: {}, BrowserWindow: class {} }))
-const { shellEnv } = await import('./ipc')
+const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, handler: never) => handlers.set(channel, handler) },
+  app: { isPackaged: true },
+  BrowserWindow: class {},
+}))
+const { registerTerminalHandlers, shellEnv } = await import('./ipc')
+const { rendererUrl } = await import('../shell/window')
 
 describe('shellEnv', () => {
   it('ne transmet pas au shell les variables propres à Electron', () => {
@@ -28,4 +36,34 @@ describe('shellEnv', () => {
       TERM_PROGRAM: 'workflow-ultimate',
     })
   })
+})
+
+it('retient les saisies PTY du worktree restauré et laisse les autres terminaux utilisables', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const sender = { send: vi.fn(), isDestroyed: () => false }
+  const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+  const spawn = async (cwd: string) => {
+    const id = crypto.randomUUID()
+    const started = handlers.get('terminal:create')!(event, { id, cwd, cols: 80, rows: 24 })
+    host.emit('event', { type: 'spawned', id, pid: 1 })
+    await started
+    return id
+  }
+  const id = await spawn('/tmp/restaure')
+  const other = await spawn('/tmp/autre')
+  const type = (id: string) => handlers.get('terminal:write')!(event, { id, data: 'Suite\r' })
+  host.send.mockClear()
+
+  await whileRestoring('/tmp/restaure', async () => {
+    await expect(type(id)).rejects.toThrow(/restauré/)
+    expect(() => terminals.writeConfirmed(id, sender as never, 'Suite')).toThrow(/restauré/)
+    expect(host.send).not.toHaveBeenCalled()
+    await type(other)
+  })
+  await type(id)
+  expect(host.send.mock.calls).toEqual([
+    [{ type: 'write', id: other, data: 'Suite\r' }],
+    [{ type: 'write', id, data: 'Suite\r' }],
+  ])
 })

@@ -8,6 +8,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { IpcChannel } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
+import { isRestoring } from '../projects/worktree-busy'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
 import { checkpointAfterTurn, registerCheckpointHandlers } from './checkpoints-ipc'
@@ -21,7 +22,8 @@ let repo: string
 let db: DatabaseSync
 let projectId: string
 const sessionId = randomUUID()
-const isOpen = vi.fn((id: string) => id === sessionId)
+const hasActiveTurn = vi.fn<(worktree: string) => boolean>()
+const afterRestore = vi.fn()
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString()
 
 function invoke(channel: IpcChannel, request: unknown): Promise<unknown> {
@@ -36,6 +38,8 @@ const setState = (state: string) => db.prepare('UPDATE agent_sessions SET state 
 
 beforeEach(async () => {
   vi.mocked(ipcMain.handle).mockClear()
+  afterRestore.mockReset()
+  hasActiveTurn.mockReset().mockReturnValue(false)
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-checkpoints-ipc-')))
   repo = join(dir, 'projet')
   mkdirSync(repo)
@@ -51,7 +55,7 @@ beforeEach(async () => {
   db.prepare(
     `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, 'done', 1, 1)`,
   ).run(sessionId, repo)
-  registerCheckpointHandlers(db, isOpen)
+  registerCheckpointHandlers(db, hasActiveTurn, afterRestore)
 })
 afterEach(() => {
   db.close()
@@ -93,8 +97,11 @@ it('liste les points avec l’alerte de changements non sauvés, puis restaure a
     /Requête IPC invalide/,
   )
   expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v3\n')
+  afterRestore.mockClear()
+  afterRestore.mockImplementation(() => expect(isRestoring(repo)).toBe(false))
   await invoke('checkpoints:restore', { ...restore, discardUnsaved: true })
   expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
+  expect(afterRestore).toHaveBeenCalledOnce()
 })
 
 it.each(['starting', 'working', 'waiting'])('refuse de restaurer pendant que l’agent est en cours de tour (%s)', async (state) => {
@@ -102,11 +109,13 @@ it.each(['starting', 'working', 'waiting'])('refuse de restaurer pendant que l�
   await checkpointAfterTurn(db, sessionId)
   const id = (await listCheckpoints(repo, sessionId))[0]!.id
   setState(state)
+  hasActiveTurn.mockReturnValueOnce(true)
   await expect(
     invoke('checkpoints:restore', {
       projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,
     }),
   ).rejects.toThrow('en cours de tour')
+  expect(hasActiveTurn).toHaveBeenCalledExactlyOnceWith(repo)
 })
 
 it('ignore une ligne de session restée en cours de tour alors que son terminal est fermé', async () => {
@@ -114,7 +123,6 @@ it('ignore une ligne de session restée en cours de tour alors que son terminal 
   await checkpointAfterTurn(db, sessionId)
   const id = (await listCheckpoints(repo, sessionId))[0]!.id
   setState('working')
-  isOpen.mockReturnValueOnce(false)
   writeFileSync(join(repo, 'a.txt'), 'v3\n')
   await invoke('checkpoints:restore', {
     projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,

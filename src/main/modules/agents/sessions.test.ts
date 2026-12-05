@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentSessions } from './sessions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { whileRestoring } from '../projects/worktree-busy'
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
 vi.mock('electron', () => ({
@@ -172,11 +173,14 @@ describe('envoi d’un prompt en file', () => {
   ] as const)('n’écrit jamais quand l’agent %s', async (_label, events) => {
     const { id, hook } = await startClaude()
     for (const type of events) agents.onSocketEvent({ ...hook, event: { type } })
+    expect(agents.hasActiveTurn(dir)).toBe(events.at(-1) !== 'error')
     await expect(agents.writePrompt(id, 'Suite')).rejects.toThrow(/agent disponible/)
     expect(writeConfirmed).not.toHaveBeenCalled()
   })
 
-  it('écrit une fois par fin de tour, même si le hook de reprise tarde', async () => {
+  it('écrit une fois par fin de tour, même si deux tours se terminent dans la même milliseconde', async ({ onTestFinished }) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    onTestFinished(() => { clock.mockRestore() })
     const { id, terminalId, hook } = await startClaude()
     agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
     expect(agents.liveState(id)).toBe('done')
@@ -190,17 +194,34 @@ describe('envoi d’un prompt en file', () => {
     await expect(agents.writePrompt(id, 'Second')).resolves.toBeUndefined()
   })
 
+  it('retient la file et refuse les commentaires pour un agent ouvert pendant la restauration', async () => {
+    const { id, terminalId, hook } = await startClaude()
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    await whileRestoring(dir, async () => {
+      await expect(agents.writePrompt(id, 'Suite')).rejects.toThrow(/restauré/)
+      await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).rejects.toThrow(/restauré/)
+      expect(agents.promptable(id)).toBe(false)
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+    expect(agents.promptable(id)).toBe(true)
+    await agents.writePrompt(id, 'Suite')
+    expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, event.sender, 'Suite')
+  })
+
   it('réserve le tour avant la confirmation du PTY : revue et file ne s’écrivent pas en même temps', async () => {
     const { id, hook } = await startClaude()
     agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    expect(agents.hasActiveTurn(dir)).toBe(false)
     let refuse!: (error: Error) => void
     writeConfirmed.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { refuse = reject }))
     const first = agents.writePrompt(id, 'File')
+    expect(agents.hasActiveTurn(dir)).toBe(true)
     expect(agents.promptable(id)).toBe(false)
     await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).rejects.toThrow(/agent disponible/)
     await expect(agents.writePrompt(id, 'Autre')).rejects.toThrow(/agent disponible/)
     refuse(new Error('PTY refusé'))
     await expect(first).rejects.toThrow('PTY refusé')
+    expect(agents.hasActiveTurn(dir)).toBe(false)
     expect(agents.promptable(id)).toBe(true)
     await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).resolves.toBeUndefined()
     expect(writeConfirmed).toHaveBeenCalledTimes(2)
@@ -209,8 +230,10 @@ describe('envoi d’un prompt en file', () => {
   it('ne connaît l’état que d’une session dont le processus vit', async () => {
     const { id, terminalId } = await startClaude()
     expect(agents.liveState(id)).toBe('starting')
+    expect(agents.hasActiveTurn(dir)).toBe(true)
     terminalExited(terminalId, 0)
     expect(agents.liveState(id)).toBeUndefined()
+    expect(agents.hasActiveTurn(dir)).toBe(false)
   })
 })
 
