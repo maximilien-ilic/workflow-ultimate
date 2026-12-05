@@ -252,8 +252,10 @@ export const ipcRequestSchemas = {
   // Points de reprise d'un agent (refs/wu/checkpoints/<session>) : liste, diff avec le worktree, restauration confirmée.
   'checkpoints:list': checkpointTarget,
   'checkpoints:diff': checkpointTarget.extend({ id: checkpointId }),
+  'checkpoints:prepareRestore': checkpointTarget.extend({ id: checkpointId }),
   'checkpoints:restore': checkpointTarget.extend({
     id: checkpointId, confirmed: z.literal(true), discardUnsaved: z.boolean(),
+    expectedTree: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
   }),
   // File « quand il a fini » : un prompt n'est écrit que quand l'agent a fini son tour.
   'agentQueue:list': z.strictObject({}),
@@ -485,6 +487,7 @@ interface IpcResponses {
   'review:createPr': { url: string }
   'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
   'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:prepareRestore': { expectedTree: string; unsaved: boolean }
   'checkpoints:restore': null
   'agentQueue:list': QueuedPrompt[]
   'agentQueue:add': QueuedPrompt[]
