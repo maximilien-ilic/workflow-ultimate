@@ -21,15 +21,36 @@ export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: C
   return [...readOnlyArgs(agent, choice), '--', plannerPrompt(goal)]
 }
 
-// L'agent peut entourer son JSON de texte ou d'un bloc de code : on prend du premier crochet ou accolade au dernier.
-function extractJson(output: string): unknown {
-  const start = output.search(/[[{]/)
-  const end = Math.max(output.lastIndexOf(']'), output.lastIndexOf('}'))
-  if (start === -1 || end < start) throw new Error('Plan invalide : aucune liste JSON dans la réponse de l’agent.')
-  try {
-    return JSON.parse(output.slice(start, end + 1))
-  } catch {
-    throw new Error('Plan invalide : la réponse de l’agent n’est pas du JSON valide.')
+const OPENERS: Record<string, string> = { '[': ']', '{': '}' }
+
+// Fin du bloc équilibré qui commence à `start`, en ignorant les délimiteurs dans les chaînes JSON.
+function balancedEnd(text: string, start: number): number {
+  const stack: string[] = []
+  let inString = false
+  for (let index = start; index < text.length; index++) {
+    const char = text.charAt(index)
+    if (inString) {
+      if (char === '\\') index++
+      else if (char === '"') inString = false
+    } else if (char === '"') inString = true
+    else if (OPENERS[char]) stack.push(OPENERS[char])
+    else if (char === stack.at(-1)) {
+      stack.pop()
+      if (stack.length === 0) return index
+    }
+  }
+  return -1
+}
+
+// Blocs JSON valides de la réponse, du premier au dernier : le texte autour peut contenir des crochets ou accolades.
+function* jsonBlocks(output: string): Generator<unknown> {
+  for (let start = 0; start < output.length; start++) {
+    if (!OPENERS[output.charAt(start)]) continue
+    const end = balancedEnd(output, start)
+    if (end === -1) continue
+    try {
+      yield JSON.parse(output.slice(start, end + 1))
+    } catch { /* texte entre crochets, pas du JSON : on cherche le bloc suivant */ }
   }
 }
 
@@ -44,10 +65,16 @@ function toTasks(value: unknown): unknown {
   })
 }
 
+// Le premier bloc JSON qui respecte le schéma gagne ; sinon on rend l'erreur du premier bloc JSON trouvé.
 export function parsePlan(output: string): PlannedTask[] {
-  const parsed = planSchema.safeParse(toTasks(extractJson(output)))
-  if (!parsed.success) throw new Error(`Plan invalide : ${z.prettifyError(parsed.error)}`)
-  return parsed.data
+  let firstError: z.ZodError | undefined
+  for (const block of jsonBlocks(output)) {
+    const parsed = planSchema.safeParse(toTasks(block))
+    if (parsed.success) return parsed.data
+    firstError ??= parsed.error
+  }
+  if (firstError) throw new Error(`Plan invalide : ${z.prettifyError(firstError)}`)
+  throw new Error('Plan invalide : aucune liste JSON valide dans la réponse de l’agent.')
 }
 
 export async function planTasks(
