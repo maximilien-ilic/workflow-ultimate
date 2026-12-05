@@ -135,3 +135,22 @@ it('refuse un worktree qui n’appartient pas au projet', async () => {
     invoke('checkpoints:list', { projectId, worktreePath: join(dir, 'autre'), sessionId }),
   ).rejects.toThrow(/n'est pas un worktree de ce projet/)
 })
+
+it.each(['checkpoints:list', 'checkpoints:diff', 'checkpoints:restore'] as const)(
+  'refuse %s pour le point d’une session liée à un autre worktree',
+  async (channel) => {
+    const other = join(dir, 'autre')
+    git('worktree', 'add', '-qb', 'autre', other)
+    writeFileSync(join(repo, 'a.txt'), 'v2\n')
+    await checkpointAfterTurn(db, sessionId)
+    const id = (await listCheckpoints(repo, sessionId))[0]!.id
+    const target = { projectId, worktreePath: other, sessionId }
+    const request = channel === 'checkpoints:list' ? target : channel === 'checkpoints:diff'
+      ? { ...target, id }
+      : { ...target, id, confirmed: true, discardUnsaved: true }
+
+    await expect(invoke(channel, request)).rejects.toThrow('La session n’appartient pas à ce worktree')
+    expect(readFileSync(join(other, 'a.txt'), 'utf8')).toBe('v1\n')
+    expect(afterRestore).not.toHaveBeenCalled()
+  },
+)
