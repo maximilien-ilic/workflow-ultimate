@@ -163,3 +163,22 @@ it('demande une nouvelle confirmation si le worktree change après l’alerte', 
   await invoke('checkpoints:restore', { ...restore, expectedTree: latest.expectedTree })
   expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
 })
+
+it.each(['checkpoints:list', 'checkpoints:diff', 'checkpoints:prepareRestore', 'checkpoints:restore'] as const)(
+  'refuse %s pour le point d’une session liée à un autre worktree',
+  async (channel) => {
+    const other = join(dir, 'autre')
+    git('worktree', 'add', '-qb', 'autre', other)
+    writeFileSync(join(repo, 'a.txt'), 'v2\n')
+    await checkpointAfterTurn(db, sessionId)
+    const id = (await listCheckpoints(repo, sessionId))[0]!.id
+    const target = { projectId, worktreePath: other, sessionId }
+    const request = channel === 'checkpoints:list' ? target : channel === 'checkpoints:restore'
+      ? { ...target, id, confirmed: true, discardUnsaved: true }
+      : { ...target, id }
+
+    await expect(invoke(channel, request)).rejects.toThrow('La session n’appartient pas à ce worktree')
+    expect(readFileSync(join(other, 'a.txt'), 'utf8')).toBe('v1\n')
+    expect(afterRestore).not.toHaveBeenCalled()
+  },
+)
