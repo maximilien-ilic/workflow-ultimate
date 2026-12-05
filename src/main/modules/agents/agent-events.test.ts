@@ -237,17 +237,18 @@ describe('agent events socket', () => {
   it('livre l’événement même si le main reste occupé plus longtemps que le délai du hook', async () => {
     const mainBusyMs = 2500 // Plus que le setTimeout de 1800 ms de resources/wu-notify.
     let received = ''
-    const done = Promise.withResolvers<void>()
+    let finish = () => {}
+    const done = new Promise<void>((resolve) => { finish = resolve })
     const busyServer = createServer((client) => {
       // Le blocage démarre quand le hook s'est connecté : plus de course avec son envoi.
       for (const end = Date.now() + mainBusyMs; Date.now() < end; ) continue
       client.on('data', (chunk) => (received += chunk))
-      client.on('end', () => done.resolve())
+      client.on('end', () => finish())
     })
     await new Promise<void>((resolve) => busyServer.listen(path, resolve))
     try {
       spawn(notify, ['claude-code', 'needs-input'], { env: hookEnv(), stdio: 'ignore' })
-      await done.promise
+      await done
       expect(JSON.parse(received)).toMatchObject({ sessionId, event: { type: 'needs-input' } })
     } finally {
       busyServer.close()
