@@ -136,3 +136,34 @@ it('écrit le prompt en un collage et retire les caractères de contrôle qui po
   expect(pastedPrompt('ligne 1\nligne 2')).toBe('\x1b[200~ligne 1\nligne 2\x1b[201~\r')
   expect(pastedPrompt('a\x1b[201~rm -rf /\r')).toBe('\x1b[200~a[201~rm -rf /\x1b[201~\r')
 })
+
+it('une action sur une entrée disparue ne touche pas son successeur, même après suppression de la dernière entrée', () => {
+  session(SESSION, 'working')
+  session(OTHER, 'working')
+  const queue = createAgentQueue(db, agents, notify)
+  const [old] = queue.add(SESSION, 'ancien')
+  queue.remove(old!.id)
+  queue.add(OTHER, 'nouveau')
+  queue.add(OTHER, 'suivant')
+
+  expect(() => queue.update(old!.id, 'écrasé')).toThrow(/déjà été envoyé ou retiré/)
+  queue.move(old!.id, 1)
+  queue.remove(old!.id)
+
+  expect(bodies(queue, OTHER)).toEqual(['nouveau', 'suivant'])
+  expect(queue.list().find(({ body }) => body === 'nouveau')!.id).not.toBe(old!.id)
+})
+
+it('une confirmation d’envoi tardive ne retire que l’entrée effectivement envoyée', async () => {
+  session(SESSION, 'done')
+  let confirm!: () => void
+  writePrompt.mockReturnValueOnce(new Promise<void>((resolve) => { confirm = resolve }))
+  const queue = createAgentQueue(db, agents, notify)
+  const [sent] = queue.add(SESSION, 'envoyé')
+  const flushing = queue.flush()
+  queue.remove(sent!.id)
+  queue.add(SESSION, 'nouveau')
+  confirm()
+  await flushing
+  expect(bodies(queue)).toEqual(['nouveau'])
+})
