@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test, type Page } from '@playwright/test'
-import { electronOptions } from './electron-profile'
+import { disableRendererCoreDump, electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
@@ -73,6 +73,7 @@ test('un shell survit au plantage forcé du renderer et sa sortie est réaffich�
     .poll(() => page.evaluate((id) => window.wu.invoke('terminal:attach', { id }).then((r) => r.data), id))
     .toContain('pret-7')
 
+  await disableRendererCoreDump(app)
   // Plantage puis rechargement pilotés depuis le main : la page Playwright plantée n'est plus utilisable,
   // on interroge donc directement le nouveau renderer.
   await app.evaluate(({ BrowserWindow }) => {

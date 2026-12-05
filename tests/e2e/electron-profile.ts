@@ -1,7 +1,8 @@
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempDisposableSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { test as base } from '@playwright/test'
+import { test as base, type ElectronApplication } from '@playwright/test'
 
 export const test = base.extend<{ profileDir: string }>({
   // Un chemin court laisse la place au nom du socket Unix.
@@ -38,4 +39,14 @@ export function electronOptions(dir: string, overrides: NodeJS.ProcessEnv = {}, 
       XDG_RUNTIME_DIR: runtime,
     },
   }
+}
+
+// Un renderer planté volontairement laisse le système produire un vidage mémoire (systemd-coredump, par exemple),
+// ce qui peut retarder `render-process-gone` de plus de 25 s. On coupe le vidage avant de planter (#431).
+export async function disableRendererCoreDump(app: ElectronApplication) {
+  const pid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId())
+  // shortcut: sans prlimit, la limite de vidage dépend du runner ; retirer ce repli si l’outil devient obligatoire.
+  const limit = spawnSync('prlimit', ['--pid', String(pid), '--core=0:0'], { encoding: 'utf8' })
+  if ((limit.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' && limit.status !== 0)
+    throw limit.error ?? new Error(limit.stderr)
 }
