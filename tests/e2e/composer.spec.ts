@@ -91,7 +91,11 @@ test('le contexte du composeur suit le worktree du destinataire', async ({ profi
   }))
   try {
     const page = await app.firstWindow()
-    for (const path of [repoA, repoB]) await page.evaluate(path => window.wu.invoke('projects:add', { path }), path)
+    const projectA = await page.evaluate(path => window.wu.invoke('projects:add', { path }), repoA)
+    await page.evaluate(path => window.wu.invoke('projects:add', { path }), repoB)
+    await page.evaluate(projectId => window.wu.invoke('tasks:create', {
+      projectId, title: 'Ticket de A', body: 'Contenu de A',
+    }), projectA.id)
     await page.reload()
     await page.getByRole('treeitem', { name: 'branche-a', exact: true }).click()
     await page.keyboard.press('Control+Alt+Shift+k')
@@ -111,8 +115,19 @@ test('le contexte du composeur suit le worktree du destinataire', async ({ profi
     await expect(editor).toHaveValue(/ligne alpha/)
     await expect(editor).not.toHaveValue(/ligne bravo/)
 
+    await dialog.getByRole('button', { name: '@ticket' }).click()
+    const ticket = dialog.getByRole('combobox', { name: 'Choisir un ticket' })
+    await expect(ticket.getByRole('option', { name: 'Ticket de A' })).toBeAttached()
+
+    await dialog.getByRole('button', { name: 'Structurer', exact: true }).click()
+    await page.keyboard.insertText('Contexte du test')
+    await editor.press('Tab')
+    await page.keyboard.insertText('Vérifier la provenance')
+    await expect(editor).toHaveValue(/ligne alpha/)
+
     await dialog.getByLabel('Destinataire').selectOption('claude-code')
     await expect(source).toHaveValue(repoB)
+    await expect.soft(ticket).toBeHidden({ timeout: 1_500 })
     await dialog.getByRole('button', { name: /Envoyer/ }).click()
     await expect(dialog.getByRole('alert')).toContainText('autre worktree')
 

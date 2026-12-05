@@ -70,8 +70,8 @@ function ComposerDialog({ selection, groups, close }: { selection?: WorktreeSele
     editor.current?.focus()
     editor.current?.setSelectionRange(...range)
   }
-  function replace(text: string, slots: Field[]) {
-    defaultOrigins.current.clear()
+  function replace(text: string, slots: Field[], keepOrigins = false) {
+    if (!keepOrigins) defaultOrigins.current.clear()
     flushSync(() => {
       setBody(text)
       setFields(slots)
@@ -103,7 +103,7 @@ function ComposerDialog({ selection, groups, close }: { selection?: WorktreeSele
     const shifted = fields.map(field => ({ ...field, start: field.start + offset, end: field.end + offset }))
     const suffix = text.indexOf('\n\nContexte :', 'Objectif : '.length + body.trim().length)
     const added = templateFields(text).filter(field => field.start >= suffix || !body.trim())
-    replace(text, [...shifted, ...added])
+    replace(text, [...shifted, ...added], true)
   }
   async function send() {
     if (busy) return
@@ -168,7 +168,8 @@ function ComposerDialog({ selection, groups, close }: { selection?: WorktreeSele
               if (range) { event.preventDefault(); selectField(range) }
             }
           }} />
-        <ComposerContext source={source} pane={paneCwd === source?.path ? pane : null} insert={insert} report={report} />
+        <ComposerContext key={source?.path} source={source} pane={paneCwd === source?.path ? pane : null}
+          insert={insert} report={report} />
         <label>Source des contextes <select value={source?.path ?? noSource}
           onChange={event => setChosenSource(event.target.value === recipient?.path ? undefined : event.target.value)}>
           {!source && <option value={noSource}>Aucun worktree</option>}
