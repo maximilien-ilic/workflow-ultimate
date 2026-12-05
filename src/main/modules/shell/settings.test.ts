@@ -1,11 +1,15 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { ntfySettingsSchema, settingsSchema } from '../../../shared/settings'
 import { builtInThemes, defaultThemeId } from '../../../shared/theme-settings'
-import { readSettings, writeSettings } from './settings'
+import { readSettings, registerSettings, writeSettings } from './settings'
+
+const handlers = vi.hoisted(() => new Map<string, (request: unknown) => unknown>())
+vi.mock('electron', () => ({ app: { once: vi.fn() } }))
+vi.mock('./ipc', () => ({ handle: (channel: string, handler: never) => handlers.set(channel, handler) }))
 
 describe('settings', () => {
   let directory: string
@@ -131,6 +135,25 @@ describe('settings', () => {
     writeSettings(file, { ...defaultSettings, notificationSound: false })
     expect(readSettings(file)).toEqual({ ...defaultSettings, notificationSound: false })
     expect(settingsSchema.safeParse(readSettings(file)).success).toBe(false)
+  })
+
+  it('lit un settings.json sans champ ntfy comme une alerte désactivée', () => {
+    writeFileSync(file, JSON.stringify({ layout: defaultSettings.layout }))
+    expect(readSettings(file).ntfy).toBeUndefined()
+  })
+
+  it('settings:getNtfy ne renvoie jamais le jeton', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', directory)
+    try {
+      registerSettings()
+      const url = 'https://ntfy.example/sujet'
+      handlers.get('settings:setNtfy')?.({ url, token: 'jeton-secret' })
+      const saved = handlers.get('settings:getNtfy')?.({})
+      expect(saved).toEqual({ url, hasToken: true })
+      expect(JSON.stringify(saved)).not.toContain('jeton-secret')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('remplace le fichier et ne laisse pas de fichier temporaire', () => {
