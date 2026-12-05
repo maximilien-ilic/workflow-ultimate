@@ -185,6 +185,29 @@ it('annule un envoi en attente', async () => {
   expect(states(scheduler)).toEqual(['cancelled'])
 })
 
+it.each([
+  { kind: 'prompt', outcome: { state: 'sent', detail: null } },
+  { kind: 'resume', outcome: { state: 'failed', detail: 'PTY fermé' } },
+] as const)('refuse une annulation pendant la confirmation de $kind', async ({ kind, outcome }) => {
+  let confirm!: () => void
+  let refuse!: (error: Error) => void
+  send.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+    confirm = resolve
+    refuse = reject
+  }))
+  const scheduler = make()
+  const { id } = scheduler.add({ sessionId: session, kind, prompt: 'Suite', runAt: START + 100 })
+  await advance(100)
+  expect(send).toHaveBeenCalledOnce()
+
+  expect(() => scheduler.cancel(id)).toThrow(/trop tard/)
+  expect(states(scheduler)).toEqual(['pending'])
+  if (outcome.detail) refuse(new Error(outcome.detail))
+  else confirm()
+  await advance(0)
+  expect(scheduler.list()[0]).toMatchObject(outcome)
+})
+
 it('refuse une heure passée, une session inconnue et une seconde reprise', () => {
   const scheduler = make()
   expect(() => scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'x', runAt: START })).toThrow(/passée/)

@@ -103,6 +103,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       }
     },
     cancel(id: number): void {
+      if (sending.has(id)) throw new Error('Il est trop tard pour annuler : l’envoi est déjà engagé.')
       clearTimeout(timers.get(id))
       timers.delete(id)
       settle(id, 'cancelled')
