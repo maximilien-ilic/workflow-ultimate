@@ -18,10 +18,16 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
 export type SearchRoots = { claude: string; codex: string; scrollback: string }
 type Candidate = { path: string; text: string }
 
+// Le journal stocke le texte échappé en JSON : on cherche aussi la forme échappée de la requête.
+function patterns(query: string): string[] {
+  const escaped = JSON.stringify(query).slice(1, -1)
+  return [...new Set([query, escaped])].flatMap((pattern) => ['-e', pattern])
+}
+
 function runRipgrep(query: string, roots: string[], rg: string, signal?: AbortSignal): Promise<string> {
   // -F : motif littéral ; -m 1 : une ligne par fichier ; --sortr : les sessions récentes d'abord.
   const args = ['--no-config', '--no-follow']
-  if (roots.length) args.push('--json', '-F', '-i', '-m', '1', '--sortr', 'modified', '-g', '*.jsonl', '-e', query, '--', ...roots)
+  if (roots.length) args.push('--json', '-F', '-i', '-m', '1', '--sortr', 'modified', '-g', '*.jsonl', ...patterns(query), '--', ...roots)
   else args.push('--version') // Sans chemin, vérifier seulement la présence de rg.
   return new Promise((resolve) => {
     let output = ''
@@ -53,6 +59,18 @@ function excerptAround(text: string, query: string): string {
   const flat = text.replace(/\s+/g, ' ')
   const at = Math.max(0, flat.toLowerCase().indexOf(query.toLowerCase().replace(/\s+/g, ' ')))
   return flat.slice(Math.max(0, at - EXCERPT_RADIUS), at + query.length + EXCERPT_RADIUS).trim()
+}
+
+// Les valeurs texte de la ligne JSON, décodées ; la ligne brute si elle n'est pas du JSON.
+function decodedText(line: string): string {
+  const parsed = parseJson(line)
+  if (parsed === undefined) return line
+  const strings: string[] = []
+  JSON.stringify(parsed, (_key, value: unknown) => {
+    if (typeof value === 'string') strings.push(value)
+    return value
+  })
+  return strings.join('\n')
 }
 
 const projectName = (cwd: unknown) => (typeof cwd === 'string' ? basename(cwd) : '')
@@ -103,7 +121,10 @@ async function describe({ path, text }: Candidate, query: string, claude: string
   const info = await fileInfo(path)
   if (!info) return
   const date = info.mtime.toISOString()
-  const excerpt = excerptAround(text.replace(/\\[nrt"]/g, ' '), query)
+  const decoded = decodedText(text)
+  // Un guillemet ou un antislash de la requête peut correspondre à la structure JSON seule.
+  if (!decoded.toLowerCase().includes(query.toLowerCase())) return
+  const excerpt = excerptAround(decoded, query)
   if (claudeJournal) {
     const line = parseJson(text) as { cwd?: unknown } | null | undefined
     const project = projectName(line?.cwd) || basename(dirname(path))
