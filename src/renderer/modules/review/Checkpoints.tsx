@@ -5,6 +5,8 @@ import { pointsOfSession, type LoadedCheckpoints } from './checkpoint-view'
 
 type Props = { projectId: string; worktreePath: string; onRestored: () => Promise<void> }
 type Diff = IpcResponse<'checkpoints:diff'>
+type RestoreSnapshot = IpcResponse<'checkpoints:prepareRestore'>
+type Confirmation = { sessionId: string; point: Checkpoint; snapshot?: RestoreSnapshot }
 
 const formatDate = (ms: number) => new Date(ms).toLocaleString('fr-FR')
 
@@ -14,7 +16,8 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
   const [sessionId, setSessionId] = useState('')
   const [loaded, setLoaded] = useState<LoadedCheckpoints | null>(null)
   const [diff, setDiff] = useState<{ sessionId: string; id: string; value: Diff } | null>(null)
-  const [confirming, setConfirming] = useState<{ sessionId: string; point: Checkpoint } | null>(null)
+  const [confirming, setConfirming] = useState<Confirmation | null>(null)
+  const [restoring, setRestoring] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
 
@@ -61,18 +64,38 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
       setError(String(cause))
     }
   }
-  const restore = async ({ sessionId: id, point }: { sessionId: string; point: Checkpoint }) => {
+  const prepareRestore = async (point: Checkpoint) => {
+    const request = { sessionId, point }
     setError('')
+    setStatus('')
+    setConfirming(request)
+    try {
+      const snapshot = await window.wu.invoke('checkpoints:prepareRestore', {
+        projectId, worktreePath, sessionId, id: point.id,
+      })
+      setConfirming((active) => active === request ? { ...request, snapshot } : active)
+    } catch (cause) {
+      setConfirming((active) => active === request ? null : active)
+      setError(String(cause))
+    }
+  }
+  const restore = async ({ sessionId: id, point, snapshot }: Confirmation) => {
+    if (!snapshot) return
+    setError('')
+    setConfirming(null)
+    setRestoring(true)
     try {
       await window.wu.invoke('checkpoints:restore', {
-        projectId, worktreePath, sessionId: id, id: point.id, confirmed: true, discardUnsaved: view?.unsaved ?? false,
+        projectId, worktreePath, sessionId: id, id: point.id, confirmed: true,
+        discardUnsaved: snapshot.unsaved, expectedTree: snapshot.expectedTree,
       })
       setStatus(`Worktree restauré au point du ${formatDate(point.createdAt)}.`)
-      setConfirming(null)
       setDiff(null)
       await Promise.all([load(id), onRestored()])
     } catch (cause) {
       setError(String(cause))
+    } finally {
+      setRestoring(false)
     }
   }
 
@@ -103,7 +126,7 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
           <li key={point.id}>
             <span>{formatDate(point.createdAt)}</span>{' '}
             <button type="button" onClick={() => void showDiff(point.id)}>Voir le diff</button>{' '}
-            <button type="button" onClick={() => setConfirming({ sessionId, point })}>Restaurer…</button>
+            <button type="button" disabled={restoring} onClick={() => void prepareRestore(point)}>Restaurer…</button>
           </li>
         ))}
       </ul>
@@ -113,13 +136,13 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
           <pre aria-label="Diff du point de reprise" tabIndex={0}>{shownDiff.value.patch || 'Aucune différence.'}</pre>
         </div>
       )}
-      {shownConfirmation && (
+      {shownConfirmation?.snapshot && (
         <div role="alertdialog" aria-label="Confirmer la restauration">
           <p>
             Restaurer le worktree au point du {formatDate(shownConfirmation.point.createdAt)} ?
             Les fichiers seront remplacés.
           </p>
-          {view?.unsaved && (
+          {shownConfirmation.snapshot.unsaved && (
             <p role="alert">
               Des changements non sauvés par un point de reprise seront perdus.
             </p>

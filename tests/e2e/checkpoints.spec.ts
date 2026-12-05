@@ -45,6 +45,12 @@ test('un point de reprise est enregistré à la fin du tour, puis restauré apr�
     await points.getByRole('button', { name: 'Restaurer…' }).click()
     await expect(points.getByRole('alertdialog').getByRole('alert')).toContainText('changements non sauvés')
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('modifié ensuite\n') // rien avant la confirmation
+    writeFileSync(join(repo, 'notes.txt'), 'modifié après l’alerte\n')
+    await points.getByRole('button', { name: 'Confirmer la restauration' }).click()
+    await expect(points.getByRole('alert')).toContainText('Confirmez à nouveau')
+    expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('modifié après l’alerte\n')
+    await points.getByRole('button', { name: 'Restaurer…' }).click()
+    await expect(points.getByRole('alertdialog').getByRole('alert')).toContainText('changements non sauvés')
     await points.getByRole('button', { name: 'Confirmer la restauration' }).click()
     await expect(points.getByRole('status')).toContainText('Worktree restauré')
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('travail de l’agent\n')

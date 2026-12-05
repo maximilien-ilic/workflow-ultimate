@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { IpcChannel } from '../../../shared/ipc'
+import type { IpcChannel, IpcRequest, IpcResponse } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
 import { isRestoring } from '../projects/worktree-busy'
 import { migrate } from '../shell/db'
@@ -35,6 +35,8 @@ function invoke(channel: IpcChannel, request: unknown): Promise<unknown> {
   return handler(event, request)
 }
 const setState = (state: string) => db.prepare('UPDATE agent_sessions SET state = ? WHERE id = ?').run(state, sessionId)
+const prepareRestore = (target: IpcRequest<'checkpoints:prepareRestore'>) =>
+  invoke('checkpoints:prepareRestore', target) as Promise<IpcResponse<'checkpoints:prepareRestore'>>
 
 beforeEach(async () => {
   vi.mocked(ipcMain.handle).mockClear()
@@ -89,7 +91,8 @@ it('liste les points avec l’alerte de changements non sauvés, puis restaure a
   const diff = (await invoke('checkpoints:diff', { ...target, id })) as { patch: string }
   expect(diff.patch).toContain('+v2')
 
-  const restore = { ...target, id, confirmed: true }
+  const { expectedTree } = await prepareRestore({ ...target, id })
+  const restore = { ...target, id, confirmed: true, expectedTree }
   await expect(invoke('checkpoints:restore', { ...restore, discardUnsaved: false })).rejects.toThrow(
     'changements non sauvés',
   )
@@ -108,11 +111,13 @@ it.each(['starting', 'working', 'waiting'])('refuse de restaurer pendant que l�
   writeFileSync(join(repo, 'a.txt'), 'v2\n')
   await checkpointAfterTurn(db, sessionId)
   const id = (await listCheckpoints(repo, sessionId))[0]!.id
+  const target = { projectId, worktreePath: repo, sessionId, id }
+  const { expectedTree } = await prepareRestore(target)
   setState(state)
   hasActiveTurn.mockReturnValueOnce(true)
   await expect(
     invoke('checkpoints:restore', {
-      projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,
+      ...target, confirmed: true, discardUnsaved: true, expectedTree,
     }),
   ).rejects.toThrow('en cours de tour')
   expect(hasActiveTurn).toHaveBeenCalledExactlyOnceWith(repo)
@@ -124,8 +129,10 @@ it('ignore une ligne de session restée en cours de tour alors que son terminal 
   const id = (await listCheckpoints(repo, sessionId))[0]!.id
   setState('working')
   writeFileSync(join(repo, 'a.txt'), 'v3\n')
+  const target = { projectId, worktreePath: repo, sessionId, id }
+  const { expectedTree } = await prepareRestore(target)
   await invoke('checkpoints:restore', {
-    projectId, worktreePath: repo, sessionId, id, confirmed: true, discardUnsaved: true,
+    ...target, confirmed: true, discardUnsaved: true, expectedTree,
   })
   expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
 })
@@ -134,4 +141,25 @@ it('refuse un worktree qui n’appartient pas au projet', async () => {
   await expect(
     invoke('checkpoints:list', { projectId, worktreePath: join(dir, 'autre'), sessionId }),
   ).rejects.toThrow(/n'est pas un worktree de ce projet/)
+})
+
+it('demande une nouvelle confirmation si le worktree change après l’alerte', async () => {
+  writeFileSync(join(repo, 'a.txt'), 'v2\n')
+  await checkpointAfterTurn(db, sessionId)
+  const id = (await listCheckpoints(repo, sessionId))[0]!.id
+  const target = { projectId, worktreePath: repo, sessionId, id }
+  writeFileSync(join(repo, 'a.txt'), 'v3\n')
+  const prepared = await prepareRestore(target)
+  expect(prepared.unsaved).toBe(true)
+
+  writeFileSync(join(repo, 'a.txt'), 'v4\n')
+  const restore = { ...target, confirmed: true, discardUnsaved: true }
+  await expect(invoke('checkpoints:restore', { ...restore, expectedTree: prepared.expectedTree }))
+    .rejects.toThrow('Confirmez à nouveau')
+  await expect(invoke('checkpoints:restore', restore)).rejects.toThrow('Confirmez à nouveau')
+  expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v4\n')
+
+  const latest = await prepareRestore(target)
+  await invoke('checkpoints:restore', { ...restore, expectedTree: latest.expectedTree })
+  expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('v2\n')
 })
