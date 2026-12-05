@@ -67,7 +67,7 @@ describe('planTasks', () => {
   it('lance l’agent simulé dans le dossier du projet et rend le plan validé', async () => {
     const run = vi.fn().mockResolvedValue(fenced(plan))
     await expect(planTasks(request, '/projet', bins, run)).resolves.toEqual(plan)
-    expect(run).toHaveBeenCalledWith('claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet', expect.any(Object))
+    expect(run).toHaveBeenCalledWith('claude-code', 'claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet')
   })
 
   it('refuse une sortie invalide sans rien rendre', async () => {

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { fixCiPrompt } from '../../../shared/fix-error-prompt'
 import type { AgentSessions } from '../agents/sessions'
+import type { AgentKind } from '../agents/socket'
 import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
 import { listWorktreeRecords } from '../projects/worktrees'
 import { handle } from '../shell/ipc'
@@ -9,6 +10,7 @@ import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
 import { reviewGuards } from './guards'
 import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
+import { requestReview } from './reviewer'
 import { createWorktreePrCache } from './worktree-pr-cache'
 
 // Le renderer désigne un worktree ; on vérifie qu'il appartient bien à ce projet avant toute lecture.
@@ -37,8 +39,10 @@ async function checkedMutationWorktree(db: DatabaseSync, projectId: string, work
 
 export function registerReviewHandlers(
   db: DatabaseSync, agents: AgentSessions, ownsLocalBranch: (projectId: string, branch: string) => boolean,
+  bins: Record<AgentKind, string>,
 ): void {
   const comments = createReviewComments(db)
+  const reviewing = new Set<string>()
   handle('review:comments', async (target) => {
     await checkedWorktree(db, target.projectId, target.worktreePath)
     return comments.list(target)
@@ -52,6 +56,23 @@ export function registerReviewHandlers(
     const target = { projectId, worktreePath: await checkedMutationWorktree(db, projectId, worktreePath) }
     await comments.send(target, (message) => agents.writeReview(sessionId, target.worktreePath, event.sender, message))
     return comments.list(target)
+  })
+  handle('review:requestReview', async ({ projectId, worktreePath, sessionId }, { sender }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    if (reviewing.has(worktree)) throw new Error('Une relecture est déjà en cours dans ce worktree.')
+    const author = agents.reviewAuthor(sessionId, worktree, sender)
+    const reviewer = author === 'claude-code' ? 'codex' : 'claude-code'
+    reviewing.add(worktree)
+    try {
+      const { accepted, ignored } = await requestReview(worktree, reviewer, bins)
+      if (accepted.length) {
+        await checkedMutationWorktree(db, projectId, worktree)
+        comments.addFindings({ projectId, worktreePath: worktree }, reviewer, accepted)
+      }
+      return { added: accepted.length, ignored }
+    } finally {
+      reviewing.delete(worktree)
+    }
   })
   handle('review:changes', async ({ projectId, worktreePath }) => {
     const { base, mergeBase, files } = await changedFiles(await checkedWorktree(db, projectId, worktreePath))
