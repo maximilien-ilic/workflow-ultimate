@@ -234,6 +234,18 @@ describe('agent events socket', () => {
     })
   })
 
+  it('livre l’événement même si le main reste occupé plus longtemps que le délai du hook', async () => {
+    const mainBusyMs = 2500 // Plus que le setTimeout de 1800 ms de resources/wu-notify.
+    server = await start()
+    const child = spawn(notify, ['claude-code', 'needs-input'], { env: hookEnv(), stdio: 'pipe' })
+    const exited = once(child, 'exit')
+    for (const end = Date.now() + mainBusyMs; Date.now() < end; ) continue // Boucle d'événements bloquée.
+    await exited
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionId, event: { type: 'needs-input' } }),
+    ))
+  })
+
   it('extrait uniquement thread-id du JSON ajouté par Codex', async () => {
     server = await startAgentSocket({
       path,
