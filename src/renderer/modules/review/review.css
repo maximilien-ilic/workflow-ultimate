@@ -146,3 +146,12 @@
 @media (max-width: 700px) {
   .review-tools { margin-inline-start: 0; }
 }
+
+.review-checkpoints { overflow: auto; }
+.review-checkpoints h3 { margin: 8px 0; }
+.review-checkpoints pre {
+  max-height: 12em;
+  overflow: auto;
+  font-family: var(--font-mono, monospace);
+  white-space: pre;
+}

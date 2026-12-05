@@ -96,6 +96,9 @@ export const memoryConfigSchema = z.strictObject({
 })
 const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
+const checkpointId = z.string().regex(/^\d{6}$/, 'identifiant de point de reprise attendu')
+const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
+
 export const ipcRequestSchemas = {
   'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'prompts:catalog': z.object({}).strict(),
@@ -245,6 +248,12 @@ export const ipcRequestSchemas = {
         .strict(),
     })
     .strict(),
+  // Points de reprise d'un agent (refs/wu/checkpoints/<session>) : liste, diff avec le worktree, restauration confirmée.
+  'checkpoints:list': checkpointTarget,
+  'checkpoints:diff': checkpointTarget.extend({ id: checkpointId }),
+  'checkpoints:restore': checkpointTarget.extend({
+    id: checkpointId, confirmed: z.literal(true), discardUnsaved: z.boolean(),
+  }),
   // File « quand il a fini » : un prompt n'est écrit que quand l'agent a fini son tour.
   'agentQueue:list': z.strictObject({}),
   'agentQueue:add': z.strictObject({ sessionId: z.uuid(), body: queuedPromptBody }),
@@ -390,6 +399,7 @@ export type AgentEvent = { sessionId: string; terminalId: string } & (
   | { state: AgentState; type?: never }
   | { state: 'working'; type: 'activity'; activity: AgentActivity | null }
 )
+export type Checkpoint = { id: string; createdAt: number }
 export type ChangedFile = {
   status: 'added' | 'modified' | 'deleted' | 'renamed'
   path: string
@@ -471,6 +481,9 @@ interface IpcResponses {
   'review:sendComments': ReviewComment[]
   'review:requestReview': { added: number; ignored: number }
   'review:createPr': { url: string }
+  'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
+  'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:restore': null
   'agentQueue:list': QueuedPrompt[]
   'agentQueue:add': QueuedPrompt[]
   'agentQueue:update': QueuedPrompt[]

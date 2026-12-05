@@ -18,6 +18,7 @@ import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
+import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
 import { registerReviewHandlers } from './modules/review/ipc'
 import { registerKnowledgeHandlers } from './modules/knowledge/ipc'
 import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
@@ -128,18 +129,22 @@ async function startWhenReady(): Promise<void> {
   const tasks = registerTaskHandlers(db, agents,
     (projectId) => void knowledge.rebuildIfBuilt(projectId), automation.activity.recordPullRequest,
   )
-  registerAgentQueue(db, agents)
+  const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch, agentBins)
+  registerCheckpointHandlers(db, agents.hasActiveTurn, () => { void agentQueue.flush() })
   registerBubbleHandlers(db)
   const socket = socketPath
     ? await startAgentSocket({
         path: socketPath,
         sessionAgent: agents.sessionAgent,
-        onEvent: agents.onSocketEvent,
+        onEvent: (event) => {
+          agents.onSocketEvent(event)
+          if (event.event.type === 'turn-finished') void checkpointAfterTurn(db, event.sessionId)
+        },
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 

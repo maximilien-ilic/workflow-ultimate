@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { app, type WebContents } from 'electron'
 import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import { assertNotRestoring, isRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
@@ -23,6 +24,8 @@ type Live = {
   activitySince?: number
   lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
   activityTimer?: ReturnType<typeof setTimeout>
+  // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
+  promptReservation?: symbol
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -48,6 +51,7 @@ function publishActivity(sessionId: string, session: Live, activity: AgentActivi
 
 export type AgentSessions = {
   isOpen(id: string): boolean
+  hasActiveTurn(cwd: string): boolean
   activeCount(): number
   onSlotAvailable(listener: () => void): void
   start(request: IpcRequest<'agents:start'>, owner: WebContents): Promise<AgentSession>
@@ -132,6 +136,9 @@ export function registerAgentHandlers(
     const current = row(sessionId)
     const session = live.get(sessionId)
     if (!current || !session) return
+    // Une reprise peut finir alors que l’état reste « erreur ».
+    if (event.type === 'turn-finished' || event.type === 'error' || event.type === 'pty-exit')
+      session.promptReservation = undefined
     // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
     if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
       session.activitySince = Date.now()
@@ -208,6 +215,7 @@ export function registerAgentHandlers(
     owner: WebContents,
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
+    assertNotRestoring(cwd)
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
     const memory = !resume && req.prompt && opts.memory
       ? await opts.memory(cwd, req.prompt).catch(() => {
@@ -215,6 +223,7 @@ export function registerAgentHandlers(
         return undefined
       })
       : undefined
+    assertNotRestoring(cwd) // Une restauration a pu démarrer pendant la lecture du contexte.
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
@@ -323,34 +332,41 @@ export function registerAgentHandlers(
     const saved = row(sessionId)
     if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
       throw new Error(NOT_AVAILABLE)
-    return { session, agent: saved.agent }
+    return { session, saved }
   }
 
   function promptable(sessionId: string): boolean {
-    return live.has(sessionId) && row(sessionId)?.state === 'done'
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    return Boolean(session && saved?.state === 'done' && !session.promptReservation && !isRestoring(saved.cwd))
   }
 
   async function writePrompt(sessionId: string, message: string): Promise<void> {
     const session = live.get(sessionId)
-    if (!session || row(sessionId)?.state !== 'done') throw new Error(NOT_AVAILABLE)
-    await deliver(sessionId, session, message)
+    const saved = row(sessionId)
+    if (!session || saved?.state !== 'done') throw new Error(NOT_AVAILABLE)
+    await deliver(sessionId, session, saved, message)
   }
 
-  // Chemin commun de toute écriture dans le PTY d'un agent (revue, prompt programmé, reprise) : le tour est
-  // réservé tout de suite (état « travaille »), pour qu'un second envoi ne voie pas encore « terminé » avant le hook suivant.
-  async function deliver(sessionId: string, session: Live, message: string): Promise<void> {
+  // Réserve le tour avant le premier await, y compris lors d’une reprise depuis l’état « erreur ».
+  async function deliver(sessionId: string, session: Live, saved: Row, message: string): Promise<void> {
+    assertNotRestoring(saved.cwd)
+    if (session.promptReservation) throw new Error(NOT_AVAILABLE)
+    const reservation = Symbol()
+    session.promptReservation = reservation
     session.lastEventAt = Date.now()
-    // Depuis « erreur » aucune transition n'est possible : la réservation passe alors par `lastEventAt` seulement.
-    const state = row(sessionId)?.state
-    const reserved = state !== 'working' && state !== 'error'
+    const reserved = saved.state !== 'working' && saved.state !== 'error'
     if (reserved) apply(sessionId, { type: 'prompt-submitted' })
     const taken = reserved && row(sessionId)?.state === 'working'
     try {
       await terminals.writeConfirmed(session.terminalId, session.owner, message)
     } catch (error) {
-      if (taken && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-        // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-        apply(sessionId, { type: 'turn-finished' }, { announce: false })
+      if (session.promptReservation === reservation) {
+        session.promptReservation = undefined
+        if (taken && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+          apply(sessionId, { type: 'turn-finished' }, { announce: false })
+        }
       }
       throw error
     }
@@ -359,15 +375,22 @@ export function registerAgentHandlers(
   return {
     start,
     isOpen: (id) => live.has(id),
+    hasActiveTurn: (cwd) => [...live].some(([id, session]) => {
+      const saved = row(id)
+      return saved?.cwd === cwd && (
+        saved.state === 'starting' || saved.state === 'working' || saved.state === 'waiting' ||
+        Boolean(session.promptReservation)
+      )
+    }),
     onSlotAvailable: (listener) => void slotListeners.add(listener),
     activeCount: () => [...live.keys()].filter((id) => {
       const state = row(id)?.state
       return state === 'starting' || state === 'working' || state === 'waiting'
     }).length,
-    reviewAuthor: (sessionId, cwd, owner) => reviewRecipient(sessionId, cwd, owner).agent,
+    reviewAuthor: (sessionId, cwd, owner) => reviewRecipient(sessionId, cwd, owner).saved.agent,
     async writeReview(sessionId, cwd, owner, message) {
-      const { session } = reviewRecipient(sessionId, cwd, owner)
-      return deliver(sessionId, session, message)
+      const { session, saved } = reviewRecipient(sessionId, cwd, owner)
+      return deliver(sessionId, session, saved, message)
     },
     async sendPrompt(sessionId, text, allowed, unchangedSince) {
       const session = live.get(sessionId)
@@ -377,7 +400,7 @@ export function registerAgentHandlers(
         throw new Error(`L’agent est dans l’état « ${saved.state} » : le prompt n’est pas envoyé.`)
       if (unchangedSince !== undefined && Math.max(saved.updated_at, session.lastEventAt ?? 0) > unchangedSince)
         throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
-      await deliver(sessionId, session, pastedPrompt(text))
+      await deliver(sessionId, session, saved, pastedPrompt(text))
     },
     writePrompt,
     promptable,

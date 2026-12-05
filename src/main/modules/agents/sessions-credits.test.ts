@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { whileRestoring } from '../projects/worktree-busy'
 import type { AgentSessions } from './sessions'
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
@@ -30,12 +31,14 @@ let agents: AgentSessions
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
 const onUserInput = vi.fn()
+const memory = vi.fn()
 const credits = { reportClaude: vi.fn(), claudeStatusLineIsUsers: vi.fn() }
 
 beforeEach(() => {
   handlers.clear()
   spawn.mockReset().mockResolvedValue(1)
   writeConfirmed.mockReset().mockResolvedValue(undefined)
+  memory.mockReset().mockResolvedValue(undefined)
   credits.reportClaude.mockReset()
   credits.claudeStatusLineIsUsers.mockReset()
   dir = mkdtempSync(join(tmpdir(), 'wu-sessions-credits-'))
@@ -46,7 +49,7 @@ beforeEach(() => {
   agents = registerAgentHandlers(
     db,
     { spawn, writeConfirmed, onExit: vi.fn(), onUserInput },
-    { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits },
+    { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits, memory },
   )
 })
 afterEach(() => {
@@ -79,6 +82,19 @@ it('transmet le quota reçu de Claude, pas celui d’un autre agent', async () =
   const { id } = await startClaude()
   agents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: 1, event: { type: 'rate-limits', windows } })
   expect(credits.reportClaude).toHaveBeenCalledExactlyOnceWith(windows)
+})
+
+it('refuse un lancement si la restauration démarre pendant la lecture du contexte', async () => {
+  let contextReady!: () => void
+  memory.mockReturnValueOnce(new Promise<void>((resolve) => { contextReady = resolve }))
+  const starting = call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Suite', ...size })
+  expect(memory).toHaveBeenCalledOnce()
+
+  await whileRestoring(dir, async () => {
+    contextReady()
+    await expect(starting).rejects.toThrow(/restauré/)
+    expect(spawn).not.toHaveBeenCalled()
+  })
 })
 
 it('envoie un prompt seulement à une session ouverte dans un état permis', async () => {
@@ -159,6 +175,51 @@ describe('reprise après un arrêt sur limite', () => {
 
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
   afterEach(() => vi.useRealTimers())
+
+  it('refuse un prompt programmé pendant la restauration, même si le tour est terminé', async () => {
+    const { id } = await startCodex()
+    codexEvent(id, 'turn-finished')
+    await whileRestoring(dir, async () => {
+      await expect(agents.sendPrompt(id, 'Suite', ['done'])).rejects.toThrow(/restauré/)
+      expect(agents.liveState(id)).toBe('done')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+    await agents.sendPrompt(id, 'Suite', ['done'])
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  it('refuse la reprise programmée d’un agent en erreur pendant la restauration', async () => {
+    const { id } = await startCodex()
+    codexEvent(id, 'error')
+    const armedAt = Date.now()
+    vi.setSystemTime(armedAt + 1000)
+    const resume = () => agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)
+
+    await whileRestoring(dir, async () => {
+      await expect(resume()).rejects.toThrow(/restauré/)
+      expect(agents.liveState(id)).toBe('error')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+    await resume()
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  it('réserve le worktree dès l’envoi d’une reprise en erreur jusqu’à la fin du tour', async () => {
+    const { id } = await startCodex()
+    codexEvent(id, 'error')
+    const armedAt = Date.now()
+    vi.setSystemTime(armedAt + 1000)
+    let confirm!: () => void
+    writeConfirmed.mockReturnValueOnce(new Promise<void>((resolve) => { confirm = resolve }))
+
+    const sent = agents.sendPrompt(id, 'continue', [...resumeStates], armedAt)
+    expect(agents.hasActiveTurn(dir)).toBe(true)
+    confirm()
+    await sent
+    expect(agents.hasActiveTurn(dir)).toBe(true)
+    codexEvent(id, 'turn-finished')
+    expect(agents.hasActiveTurn(dir)).toBe(false)
+  })
 
   it('reprend une session arrêtée en erreur, une seule fois', async () => {
     const { id } = await startCodex()

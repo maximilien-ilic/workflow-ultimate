@@ -26,7 +26,7 @@ export async function checkedWorktree(db: DatabaseSync, projectId: string, workt
   return (await checkedWorktreeRecord(getProject(db, projectId).path, worktreePath)).path
 }
 
-async function checkedMutationWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
+export async function checkedMutationWorktree(db: DatabaseSync, projectId: string, worktreePath: string) {
   const project = await checkedProjectRepo(db, projectId)
   const worktree = await checkedWorktreeRecord(project.path, worktreePath)
   const target = await repoInfo(worktree.path)
@@ -38,7 +38,8 @@ async function checkedMutationWorktree(db: DatabaseSync, projectId: string, work
 }
 
 export function registerReviewHandlers(
-  db: DatabaseSync, agents: AgentSessions, ownsLocalBranch: (projectId: string, branch: string) => boolean,
+  db: DatabaseSync, agents: Pick<AgentSessions, 'reviewAuthor' | 'writeReview'>,
+  ownsLocalBranch: (projectId: string, branch: string) => boolean,
   bins: Record<AgentKind, string>,
 ): void {
   const comments = createReviewComments(db)
