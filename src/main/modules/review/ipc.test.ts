@@ -9,6 +9,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcChannel } from '../../../shared/ipc'
 import { runReadOnlyAgent } from '../agents/read-only'
 import { addProject } from '../projects/registry'
+import { whileRestoring } from '../projects/worktree-busy'
 import { listWorktreeRecords } from '../projects/worktrees'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
@@ -182,4 +183,25 @@ it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserv
   await expect(invoke('review:requestReview', { ...target, sessionId }))
     .resolves.toEqual({ added: 0, ignored: 1 })
   expect(agents.writeReview).toHaveBeenCalledOnce()
+})
+
+it('refuse de lancer une relecture pendant la restauration du worktree', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-restoring-'))
+  const repo = realpathSync(directory.path)
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: repo })
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-qm', 'Initial'], { cwd: repo })
+  const { id: projectId } = await addProject(db, repo)
+  registerReviewHandlers(db, agents, () => false, bins)
+  let finish = () => {}
+  const restoration = whileRestoring(repo, () => new Promise<void>((resolve) => { finish = resolve }))
+  try {
+    await expect(invoke('review:requestReview', { projectId, worktreePath: repo, sessionId: randomUUID() }))
+      .rejects.toThrow('restauré')
+    expect(runReadOnlyAgent).not.toHaveBeenCalled()
+  } finally {
+    finish()
+    await restoration
+  }
 })
