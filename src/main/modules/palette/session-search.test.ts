@@ -70,6 +70,21 @@ it('describes a Claude Code hit with its session, project, date and excerpt', as
   expect(Number.isNaN(Date.parse(hits[0]?.date ?? ''))).toBe(false)
 })
 
+it('searches the decoded text of a journal, so a quote or backslash in the query matches', async () => {
+  const file = join(roots.claude, '-home-x-demo', `${claudeId}.jsonl`)
+  mkdirSync(join(roots.claude, '-home-x-demo'))
+  const line = JSON.stringify({ cwd: '/home/x/demo', message: 'erreur "EACCES" dans C:\\tmp' })
+  writeFileSync(file, line)
+  installFakeRg([matchEvent(file, line)])
+  const { hits } = await searchSessions('"EACCES" dans C:\\tmp', roots, fakeRg)
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args).toContain(JSON.stringify('"EACCES" dans C:\\tmp').slice(1, -1))
+  expect(hits[0]?.excerpt).toContain('erreur "EACCES" dans C:\\tmp')
+  // Un guillemet seul ne doit pas correspondre à la structure JSON.
+  installFakeRg([matchEvent(file, line)])
+  await expect(searchSessions('"cwd"', roots, fakeRg)).resolves.toEqual({ hits: [], unavailable: false })
+})
+
 it('reads the project of a Codex session from its first line', async () => {
   const file = join(roots.codex, `rollout-2026-12-04T10-00-00-${codexId}.jsonl`)
   const meta = JSON.stringify({ type: 'session_meta', payload: { cwd: '/home/x/codex-proj' } })
@@ -128,7 +143,7 @@ it('ignores files that are not sessions and caps the result count', async () => 
     const file = join(roots.claude, 'p', `${id}.jsonl`)
     mkdirSync(join(roots.claude, 'p'), { recursive: true })
     writeFileSync(file, '{}')
-    events.push(matchEvent(file, '{"cwd":"/a/p"}'))
+    events.push(matchEvent(file, '{"cwd":"/a/p","message":"x"}'))
   }
   installFakeRg(events)
   const { hits } = await searchSessions('x', roots, fakeRg)

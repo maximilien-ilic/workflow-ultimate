@@ -82,6 +82,20 @@ describe('agent events socket', () => {
     }
   })
 
+  it.each(['claude-code', 'codex'] as const)('transmet uniquement le bloc explicite de fin de tour pour %s', async agent => {
+    server = await startAgentSocket({ path, sessionAgent: () => agent, onEvent })
+    const proposal = 'commande | Tests\nLancer `npm test`.'
+    const message = 'Privé avant le bloc\n```wu-memory\n' + proposal + '\n```'
+    const args = [agent, 'turn-finished']
+    if (agent === 'codex') args.push(JSON.stringify({ type: 'agent-turn-complete', 'last-assistant-message': message }))
+    const child = spawn(notify, args, {env: {...hookEnv(), WU_MEMORY_PROPOSALS:'1'},stdio:'pipe'})
+    child.stdin.end(JSON.stringify({hook_event_name:'Stop',last_assistant_message:message}))
+    expect(await once(child,'close')).toEqual([0,null])
+    await vi.waitFor(()=>expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId,agent,event:{type:'turn-finished'},ts:expect.any(Number),proposal,
+    }))
+  })
+
   async function notifyTool(tool_name: string, tool_input: unknown, agent = 'claude-code') {
     const child = spawn(notify, [agent, 'activity'], { env: hookEnv(), stdio: 'pipe' })
     let output = ''

@@ -1,3 +1,4 @@
+import { registerMemory } from './modules/memory/ipc'
 import { app, dialog } from 'electron'
 import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
@@ -18,6 +19,7 @@ import { registerProjectHandlers } from './modules/projects/ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
 import { registerReviewHandlers } from './modules/review/ipc'
+import { registerKnowledgeHandlers } from './modules/knowledge/ipc'
 import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
@@ -100,6 +102,7 @@ async function startWhenReady(): Promise<void> {
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
   const agents = registerAgentHandlers(db, terminals, {
+    memory: registerMemory(db),
     notify: {
       node: process.execPath,
       script: app.isPackaged
@@ -115,7 +118,8 @@ async function startWhenReady(): Promise<void> {
   })
   registerPlannerHandlers(db, agentBins)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
-  const tasks = registerTaskHandlers(db, agents)
+  const knowledge = registerKnowledgeHandlers(db, process.env['WU_GRAPHIFY_BIN'] || 'graphify')
+  const tasks = registerTaskHandlers(db, agents, (projectId) => void knowledge.rebuildIfBuilt(projectId))
   const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
   registerReviewHandlers(db, agents, tasks.ownsLocalBranch)

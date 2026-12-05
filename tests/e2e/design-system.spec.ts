@@ -48,6 +48,8 @@ test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clav
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Ville', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Mémoire', exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(themes).toBeFocused()
     await expect(themes).toHaveCSS('outline-width', '2px')
     await page.keyboard.press('Enter')

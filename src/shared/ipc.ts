@@ -1,3 +1,4 @@
+import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
 import { efforts, type CodexModel } from './model-routing'
 import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
@@ -88,6 +89,10 @@ export type PromptCatalog = {
   days: number
 }
 
+export const memoryConfigSchema = z.strictObject({
+  enabled: z.boolean(), vault: absolutePath, budget: z.int().min(128).max(16_384),
+})
+const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
 const checkpointId = z.string().regex(/^\d{6}$/, 'identifiant de point de reprise attendu')
 const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
@@ -100,6 +105,11 @@ export const ipcRequestSchemas = {
   'prompts:remember': z.object({ body: z.string().min(1).max(maxAgentPromptLength) }).strict(),
   'prompts:remove': z.object({ id: promptId }).strict(),
   'prompts:configure': z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(365) }).strict(),
+  'memory:config': z.strictObject({}),
+  'memory:configure': memoryConfigSchema,
+  'memory:view': memoryProject,
+  'memory:decide': memoryProject.extend({ id:z.string().regex(/^[a-f0-9]{64}\.md$/), accept:z.boolean() }),
+  'memory:open': memoryProject.extend({ id:z.string().max(128) }),
   'app:info': z.object({}).strict(),
   'projects:list': z.object({}).strict(),
   'projects:add': z.object({ path: absolutePath }).strict(),
@@ -121,6 +131,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'knowledge:build': z.strictObject({ projectId: z.uuid() }),
+  'knowledge:open': z.strictObject({ projectId: z.uuid() }),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:status': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:snapshot': z.object({ projectId: z.uuid() }).strict(),
@@ -390,6 +402,11 @@ interface IpcResponses {
   'prompts:remember': null
   'prompts:remove': null
   'prompts:configure': null
+  'memory:config': MemoryConfig
+  'memory:configure': MemoryConfig
+  'memory:view': MemoryView
+  'memory:decide': null
+  'memory:open': null
   'app:info': AppInfo
   'projects:list': Project[]
   'projects:add': Project
@@ -474,6 +491,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'knowledge:build': null
+  'knowledge:open': null
 }
 
 export type IpcChannel = keyof typeof ipcRequestSchemas
