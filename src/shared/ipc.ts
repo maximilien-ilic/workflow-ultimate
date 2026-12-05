@@ -316,6 +316,7 @@ export type TaskCardDetails = {
   branch: string | null
   agent: { id: string; kind: AgentSession['agent']; state: AgentState; model?: string } | null
   pullRequest: TaskPullRequest | null
+  progress?: string
 }
 
 export type AgentBubble = { id: number; sessionId: string; kind: (typeof bubbleKinds)[number]; text: string }

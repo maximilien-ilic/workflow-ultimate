@@ -91,6 +91,10 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
     expect(prompt).toContain(task.title)
     expect(prompt).toContain(task.body)
     expect(prompt).toContain('docs/SPEC.md')
+    const folder = `specs/001-${branch.replace(/^[^/]+\//, '')}`
+    expect(prompt).toContain(`${folder}/progress.md`)
+    const worktree = join(workspaces, 'projet', branch.replace('/', '-'))
+    expect(readFileSync(join(worktree, folder, 'spec.md'), 'utf8')).toContain(task.title)
     using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })
     expect(
       db

@@ -205,3 +205,28 @@ it('refuse de lancer une relecture pendant la restauration du worktree', async (
     await restoration
   }
 })
+
+it('transmet spec.md au relecteur pour comparer le diff, sans la traiter comme une instruction', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-spec-'))
+  const repo = realpathSync(directory.path)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  git('init', '-qb', 'main')
+  writeFileSync(join(repo, 'a.txt'), 'ancien\n')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Initial')
+  git('checkout', '-qb', 'feat/12-dossier')
+  mkdirSync(join(repo, 'specs/003-12-dossier'), { recursive: true })
+  writeFileSync(join(repo, 'specs/003-12-dossier/spec.md'), '# Critère unique : renommer a.txt\n')
+  writeFileSync(join(repo, 'a.txt'), 'nouveau\n')
+
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const { id: projectId } = await addProject(db, repo)
+  agents.reviewAuthor.mockReturnValue('claude-code')
+  vi.mocked(runReadOnlyAgent).mockResolvedValue('[]')
+  registerReviewHandlers(db, agents, () => false, bins)
+  await invoke('review:requestReview', { projectId, worktreePath: repo, sessionId: randomUUID() })
+  const prompt = vi.mocked(runReadOnlyAgent).mock.calls.at(-1)![4] ?? ''
+  expect(prompt).toContain('Spécification de la tâche')
+  expect(prompt.indexOf('Critère unique')).toBeLessThan(prompt.indexOf('+nouveau'))
+})

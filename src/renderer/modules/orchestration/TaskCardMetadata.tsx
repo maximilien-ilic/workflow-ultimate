@@ -17,7 +17,7 @@ export function TaskCardMetadata({ detail, currentState, queued, issue }: {
   queued?: TaskQueueItem
   issue: number | null
 }) {
-  const { agent, branch, pullRequest } = detail ?? {}
+  const { agent, branch, pullRequest, progress } = detail ?? {}
   const state = currentState ?? agent?.state
   return (
     <>
@@ -30,6 +30,7 @@ export function TaskCardMetadata({ detail, currentState, queued, issue }: {
           <span>{stateLabel[state].text}</span>
         </div>
       )}
+      {progress && <p className="task-card-progress">{progress}</p>}
       {queued && <p className="task-card-agent">{agentLabel[queued.agent]} · En file d’attente</p>}
       {(issue || branch || pullRequest) && (
         <div className="task-card-labels">

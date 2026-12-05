@@ -18,6 +18,7 @@ vi.mock('../shell/ipc', async (importOriginal) => {
   }
 })
 vi.mock('./github-sync', () => ({ syncIssues: vi.fn() }))
+vi.mock('./task-progress', () => ({ readTaskProgress: vi.fn(async () => new Map([['feat/x', 'En cours : tests écrits']])) }))
 const { syncIssues } = await import('./github-sync')
 const { migrate } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
@@ -109,4 +110,14 @@ it('expose le modèle de l’agent dans les détails de carte quand il est connu
   db.prepare("UPDATE tasks SET agent_session_id = 's1', agent_branch = 'feat/x' WHERE id = ?").run(task!.id)
   const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { agent: unknown }>
   expect(details[task!.id]!.agent).toEqual({ id: 's1', kind: 'claude-code', state: 'working', model: 'opus' })
+})
+
+it('ajoute la ligne d’avancement du dossier de tâche aux détails de carte quand elle existe', async () => {
+  await invoke('tasks:create', { projectId, title: 'A', body: '' })
+  const [first, second] = (await invoke('tasks:create', { projectId, title: 'B', body: '' })) as { id: number }[]
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/x' WHERE id = ?").run(first!.id)
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/y' WHERE id = ?").run(second!.id)
+  const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { progress?: string }>
+  expect(details[first!.id]!.progress).toBe('En cours : tests écrits')
+  expect(details[second!.id]).not.toHaveProperty('progress')
 })

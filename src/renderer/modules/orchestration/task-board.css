@@ -139,6 +139,13 @@
   margin-block: 7px;
 }
 
+.task-card-progress {
+  margin-block: 7px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .task-card-labels span {
   padding: 1px 6px;
   border: 1px solid var(--line);
