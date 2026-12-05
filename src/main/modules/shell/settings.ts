@@ -119,7 +119,7 @@ function createSettingsBatch(settings: Settings) {
   return { settings, result, write }
 }
 
-export function registerSettings(): void {
+export function registerSettings(onNtfyChange: () => void = () => {}): void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: ReturnType<typeof createSettingsBatch> | undefined
 
@@ -140,6 +140,7 @@ export function registerSettings(): void {
     const previous = saved.ntfy?.url === next?.url ? saved.ntfy?.token : undefined
     const ntfy = next ? { url: next.url, token: next.token ?? (next.clearToken ? undefined : previous) } : undefined
     writeSettings(file, { ...saved, ntfy })
+    if (saved.ntfy?.url !== ntfy?.url || saved.ntfy?.token !== ntfy?.token) onNtfyChange()
     return null
   })
 
