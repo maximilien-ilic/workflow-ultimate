@@ -11,6 +11,8 @@ import axe from 'axe-core'
 const exec = promisify(execFile)
 
 async function audit(page: Page, view: string, selector?: string) {
+  // Le fondu d'ouverture d'un espace (opacité 0→1) fausse le contraste mesuré : on audite l'état final (#431).
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))))
   await page.evaluate((source) => (0, eval)(source), axe.source)
   const violations = await page.evaluate(async (context) => {
     const { violations } = await (window as Window & { axe: typeof axe }).axe.run(context ?? document)
