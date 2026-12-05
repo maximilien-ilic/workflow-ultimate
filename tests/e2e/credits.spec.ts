@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
 import { electronOptions } from './electron-profile'
+import { execFileSync } from 'node:child_process'
 
 let dir: string
 test.beforeEach(() => {
@@ -60,6 +61,56 @@ test('deux demandes de fermeture attendent l’arrêt du serveur de quota Codex'
     expect(() => process.kill(pid!, 0)).toThrow(/ESRCH/)
   } finally {
     if (pid) stopQuotaFixture(pid)
+    await app.close()
+  }
+})
+
+test('la sortie du destinataire choisi ne redirige pas le prompt vers un autre agent', async () => {
+  for (const name of ['alpha', 'beta']) execFileSync('git', ['init', '-q', join(dir, name)])
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'question',
+  }))
+  try {
+    const page = await app.firstWindow()
+    for (const name of ['alpha', 'beta'])
+      await page.evaluate((path) => window.wu.invoke('projects:add', { path }), join(dir, name))
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toContainText('attend une réponse')
+    await page.getByRole('treeitem', { name: 'beta', exact: true }).press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Claude Code dans beta' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · beta/ })).toContainText('attend une réponse')
+    await page.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
+
+    const panel = page.getByRole('region', { name: 'Prompts programmés' })
+    const agent = panel.getByLabel('Agent')
+    const time = panel.getByLabel('Heure')
+    const prompt = panel.getByRole('textbox', { name: 'Prompt' })
+    const submit = panel.getByRole('button', { name: 'Programmer' })
+    const beta = await agent.selectOption({ label: 'Claude Code · beta' })
+    await time.fill('2099-01-01T10:00')
+    await prompt.fill('Relis les changements de beta')
+    await page.evaluate(async (id) => {
+      const sessions = await window.wu.invoke('agents:list', {})
+      const terminalId = sessions.find((session) => session.id === id)?.terminalId
+      if (!terminalId) throw new Error('Terminal de beta introuvable')
+      await window.wu.invoke('terminal:write', { id: terminalId, data: 'oui\r' })
+    }, beta[0]!)
+
+    await expect(agent.getByRole('option', { name: 'Claude Code · beta' })).toHaveCount(0)
+    await expect(agent).toHaveValue('')
+    await expect(submit).toBeDisabled()
+    await expect(prompt).toHaveValue('Relis les changements de beta')
+    await expect(time).toHaveValue('2099-01-01T10:00')
+    expect(await page.evaluate(() => window.wu.invoke('schedule:list', {}))).toEqual([])
+
+    const [alpha] = await agent.selectOption({ label: 'Claude Code · alpha' })
+    await submit.click()
+    await expect(panel.getByRole('listitem')).toContainText('Claude Code · alpha')
+    expect(await page.evaluate(() => window.wu.invoke('schedule:list', {}))).toMatchObject([{ sessionId: alpha }])
+  } finally {
     await app.close()
   }
 })

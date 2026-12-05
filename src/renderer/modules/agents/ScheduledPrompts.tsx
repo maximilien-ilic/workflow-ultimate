@@ -14,10 +14,15 @@ type Props = {
 }
 
 export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props) {
-  const [sessionId, setSessionId] = useState('')
+  // null autorise le choix initial ; une chaîne vide exige une nouvelle sélection.
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const [when, setWhen] = useState('')
   const [prompt, setPrompt] = useState('')
-  const target = sessions.find(([, info]) => info.sessionId === sessionId)?.[1].sessionId ?? sessions[0]?.[1].sessionId
+  const available = sessions.filter(([, info]) => !info.exited)
+  const target = sessionId === null
+    ? available[0]?.[1].sessionId
+    : available.find(([, info]) => info.sessionId === sessionId)?.[1].sessionId
+  if (sessionId && !target) setSessionId('')
   const runAt = parseLocalDateTime(when)
   const titles = new Map(sessions.map(([, info]) => [info.sessionId, info.title]))
   const items = scheduled.filter(({ kind }) => kind === 'prompt').slice(0, SHOWN_ITEMS)
@@ -26,7 +31,7 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
     <section aria-labelledby="home-scheduled">
       <h3 id="home-scheduled">Prompts programmés</h3>
       <p className="home-empty">Envoyés seulement si l’appli est ouverte à l’heure prévue ; une heure manquée est signalée, pas rattrapée.</p>
-      {sessions.length > 0 && (
+      {(available.length > 0 || sessionId !== null) && (
         <form className="automation-form" onSubmit={(event) => {
           event.preventDefault()
           if (!target || Number.isNaN(runAt) || !prompt.trim()) return
@@ -34,8 +39,9 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
           setPrompt('')
         }}>
           <label>Agent
-            <select value={target} onChange={(event) => setSessionId(event.target.value)}>
-              {sessions.map(([terminalId, info]) => <option key={terminalId} value={info.sessionId}>{info.title}</option>)}
+            <select value={target ?? ''} onChange={(event) => setSessionId(event.target.value)} required>
+              {!target && <option value="" disabled>Session indisponible. Choisissez un agent.</option>}
+              {available.map(([terminalId, info]) => <option key={terminalId} value={info.sessionId}>{info.title}</option>)}
             </select>
           </label>
           <label>Heure
@@ -44,7 +50,7 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
           <label>Prompt
             <textarea value={prompt} maxLength={maxAgentPromptLength} rows={2} onChange={(event) => setPrompt(event.target.value)} required />
           </label>
-          <button type="submit" className="primary-action">Programmer</button>
+          <button type="submit" className="primary-action" disabled={!target}>Programmer</button>
         </form>
       )}
       {items.length > 0 && (
