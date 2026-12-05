@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { migrate } from '../db'
 import { migrations } from './index'
 
-const PREVIOUS_VERSION = 17
+const PREVIOUS_VERSION = 18
 const idsMigration = migrations.find(({ name }) => name === 'agent-queue-unique-ids')!
 
 it('garde les files existantes et ne réutilise plus l’id de la dernière entrée supprimée', () => {
