@@ -3,6 +3,7 @@ import { fixCiPrompt } from '../../../shared/fix-error-prompt'
 import type { AgentSessions } from '../agents/sessions'
 import type { AgentKind } from '../agents/socket'
 import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
+import { assertNotRestoring } from '../projects/worktree-busy'
 import { listWorktreeRecords } from '../projects/worktrees'
 import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
@@ -60,6 +61,7 @@ export function registerReviewHandlers(
   })
   handle('review:requestReview', async ({ projectId, worktreePath, sessionId }, { sender }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    assertNotRestoring(worktree)
     if (reviewing.has(worktree)) throw new Error('Une relecture est déjà en cours dans ce worktree.')
     const author = agents.reviewAuthor(sessionId, worktree, sender)
     const reviewer = author === 'claude-code' ? 'codex' : 'claude-code'
