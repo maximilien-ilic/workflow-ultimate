@@ -32,3 +32,7 @@ export const awayKindLabel: Record<AwayItem['kind'], string> = {
 
 // Valeur d'un <input type="datetime-local"> (heure locale, sans fuseau) → ms epoch ; NaN si vide ou invalide.
 export const parseLocalDateTime = (value: string): number => (value ? new Date(value).getTime() : Number.NaN)
+
+export function automationErrorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause)
+}

@@ -1,12 +1,69 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import type { ScheduledPrompt } from '../../src/shared/schedule'
 import { electronOptions } from './electron-profile'
 
 let dir: string
 test.beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-credits-')))
+})
+
+test('la programmation conserve le brouillon refusé et celui saisi pendant la confirmation', async () => {
+  const project = join(dir, 'projet')
+  execFileSync('git', ['init', '-q', project])
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'question',
+  }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), project)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · projet/ })).toContainText('attend une réponse')
+    await page.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
+
+    const panel = page.getByRole('region', { name: 'Prompts programmés' })
+    const agent = panel.getByLabel('Agent')
+    const time = panel.getByLabel('Heure')
+    const prompt = panel.getByRole('textbox', { name: 'Prompt' })
+    const submit = panel.getByRole('button', { name: 'Programmer' })
+    const target = await agent.inputValue()
+    await time.fill('2000-01-01T10:00')
+    await prompt.fill('Relis les changements')
+    await submit.click()
+    await expect(prompt).toHaveValue('Relis les changements')
+    await expect(panel.getByRole('alert')).toHaveText(/passée/)
+    await expect(time).toHaveValue('2000-01-01T10:00')
+    await expect(agent).toHaveValue(target)
+
+    await time.fill('2099-01-01T10:00')
+    await submit.click()
+    await expect(panel.getByRole('listitem')).toContainText('Relis les changements')
+    await expect(prompt).toHaveValue('')
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+
+    // Retarder la seule réponse d’ajout pour saisir un deuxième brouillon avant sa confirmation.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('schedule:add')
+      ipcMain.handle('schedule:add', async (_event, request: Pick<ScheduledPrompt, 'sessionId' | 'prompt' | 'runAt'>) => {
+        await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-schedule', () => resolve()))
+        return [{ ...request, id: 2, kind: 'prompt', createdAt: Date.now(), state: 'pending', detail: null }] satisfies ScheduledPrompt[]
+      })
+    })
+    await prompt.fill('Vérifie les tests')
+    await submit.click()
+    await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-schedule'))).toBe(1)
+    await prompt.fill('Relis la documentation')
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-schedule') })
+    await expect(panel.getByRole('listitem')).toContainText('Vérifie les tests')
+    await expect(prompt).toHaveValue('Relis la documentation')
+  } finally {
+    await app.close()
+  }
 })
 test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
