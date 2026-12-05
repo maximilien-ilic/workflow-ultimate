@@ -57,6 +57,7 @@ export type AgentSessions = {
   // Pour le socket : seule une session lancée dans cette exécution accepte des événements.
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
+  reviewAuthor(sessionId: string, cwd: string, owner: WebContents): AgentKind
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
   // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
   // Avec `unchangedSince`, refuse aussi si la session a bougé depuis (elle a déjà repris par ailleurs).
@@ -320,6 +321,14 @@ export function registerAgentHandlers(
     `).all() as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
+  function reviewRecipient(sessionId: string, cwd: string, owner: WebContents) {
+    const session = live.get(sessionId)
+    const saved = row(sessionId)
+    if (!session || session.owner !== owner || saved?.cwd !== cwd || saved.state !== 'done')
+      throw new Error(NOT_AVAILABLE)
+    return { session, saved }
+  }
+
   function promptable(sessionId: string): boolean {
     const session = live.get(sessionId)
     const saved = row(sessionId)
@@ -372,11 +381,10 @@ export function registerAgentHandlers(
       const state = row(id)?.state
       return state === 'starting' || state === 'working' || state === 'waiting'
     }).length,
+    reviewAuthor: (sessionId, cwd, owner) => reviewRecipient(sessionId, cwd, owner).saved.agent,
     async writeReview(sessionId, cwd, owner, message) {
-      const session = live.get(sessionId)
-      if (!session || session.owner !== owner || row(sessionId)?.cwd !== cwd)
-        throw new Error(NOT_AVAILABLE)
-      return writePrompt(sessionId, message)
+      const { session, saved } = reviewRecipient(sessionId, cwd, owner)
+      return deliver(sessionId, session, saved, message)
     },
     async sendPrompt(sessionId, text, allowed, unchangedSince) {
       const session = live.get(sessionId)

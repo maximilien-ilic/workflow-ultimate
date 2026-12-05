@@ -354,6 +354,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
           <div key={key} className="review-tools" hidden={!visible}>
             <ReviewComments
               {...worktree}
+              canReview={visible && count > 0}
               ref={visible ? commentEditor : undefined}
               filePath={visible ? file?.path : undefined}
               anchor={visible ? activeAnchor : undefined}

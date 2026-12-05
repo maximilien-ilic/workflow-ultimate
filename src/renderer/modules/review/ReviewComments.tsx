@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useImperativeHandle, useState, useSyncExternalStore, type FormEvent, type Ref } from 'react'
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useState, useSyncExternalStore, type FormEvent, type Ref } from 'react'
+import { agentLabel } from '../../../shared/agent-label'
 import type { ReviewComment, ReviewCommentSide } from '../../../shared/ipc'
 import { agentStore } from '../agents/agent-store'
+import { registerCommand } from '../palette/commands'
 import { paneIds } from '../terminals/pane-tree'
 import { terminalStore } from '../terminals/terminal-store'
 
@@ -8,17 +10,18 @@ export type CommentAnchor = { line: number; maxLine: number; side: ReviewComment
 export type ReviewCommentEditor = { selectLine(path: string, anchor: CommentAnchor): void }
 type Props = {
   projectId: string; worktreePath: string; filePath?: string; anchor?: CommentAnchor
-  ref?: Ref<ReviewCommentEditor>
+  canReview: boolean; ref?: Ref<ReviewCommentEditor>
 }
 type Draft = Omit<CommentAnchor, 'line'> & { line: string; body: string }
 const sideLabel = { before: 'Avant', after: 'Après' }
 const anchorToDraft = (anchor: CommentAnchor): Draft => ({ ...anchor, line: String(anchor.line), body: '' })
 
-export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref }: Props) {
+export function ReviewComments({ projectId, worktreePath, filePath, anchor, canReview, ref }: Props) {
   const [comments, setComments] = useState<ReviewComment[] | null>(null)
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
   const [selectedAgent, setSelectedAgent] = useState('')
   const [error, setError] = useState('')
+  const [reviewStatus, setReviewStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const { tabs } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version)
@@ -50,18 +53,38 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref 
     return () => { active = false }
   }, [projectId, worktreePath])
 
-  async function run(action: () => Promise<ReviewComment[]>) {
+  const run = useCallback(async (action: () => Promise<ReviewComment[]>) => {
     if (busy) return
     setBusy(true)
     setError('')
+    setReviewStatus('')
     try {
       setComments(await action())
     } catch (cause) {
+      setReviewStatus('')
       setError(String(cause))
     } finally {
       setBusy(false)
     }
+  }, [busy])
+
+  const authorId = recipient?.sessionId
+  const readyToReview = canReview && comments !== null && Boolean(authorId) && !busy
+  function startReview() {
+    if (!readyToReview || !authorId) return
+    void run(async () => {
+      const target = { projectId, worktreePath }
+      setReviewStatus('Relecture en cours…')
+      const { added, ignored } = await window.wu.invoke('review:requestReview', { ...target, sessionId: authorId })
+      setReviewStatus(`${added} constat(s), ${ignored} ignoré(s).`)
+      return window.wu.invoke('review:comments', target)
+    })
   }
+
+  const runReviewCommand = useEffectEvent(startReview)
+  useEffect(() => {
+    if (readyToReview) return registerCommand({ id: 'review.request', title: 'Faire relire', run: () => runReviewCommand() })
+  }, [readyToReview])
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -83,6 +106,16 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref 
   return (
     <section className="review-comments" aria-label="Commentaires de revue" tabIndex={0}>
       <h3>Commentaires de revue</h3>
+      <div className="review-actions">
+        {agents.length > 1 && (canReview || hasPending) && (
+          <label>Auteur <select value={authorId} disabled={busy} onChange={(event) => setSelectedAgent(event.target.value)}>
+            {agents.map(({ sessionId, title }) => <option key={sessionId} value={sessionId}>{title}</option>)}
+          </select></label>
+        )}
+        <button type="button" disabled={!readyToReview} onClick={startReview}>Faire relire</button>
+        {(canReview || hasPending) && !recipient && <span>Aucun agent disponible dans ce worktree.</span>}
+        <span aria-live="polite">{reviewStatus}</span>
+      </div>
       {filePath && draft && (
         <form key={filePath} onSubmit={add}>
           <span id="review-comment-side">{sideLabel[draft.side]}</span>
@@ -102,25 +135,22 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, ref 
         <ul>
           {comments.map((comment) => (
             <li key={comment.id}>
+              {comment.reviewer && (
+                <strong className="review-comment-author" data-blocking={comment.blocking}>
+                  Relecteur {agentLabel[comment.reviewer]}{comment.blocking && ' · Bloquant'}
+                </strong>
+              )}
               {comment.path}:{comment.line} ({comment.side ? sideLabel[comment.side].toLowerCase() : 'côté indéterminé'}) — {comment.body} · <span>{comment.sentAt ? 'Envoyé' : 'À envoyer'}</span>
             </li>
           ))}
         </ul>
       )}
       {hasPending && (
-        <>
-          {agents.length > 1 && (
-            <label>Agent <select value={recipient?.sessionId} onChange={(event) => setSelectedAgent(event.target.value)}>
-              {agents.map(({ sessionId, title }) => <option key={sessionId} value={sessionId}>{title}</option>)}
-            </select></label>
-          )}
-          <button type="button" disabled={busy || !recipient} onClick={() => {
-            if (recipient) void run(() => window.wu.invoke('review:sendComments', {
-              projectId, worktreePath, sessionId: recipient.sessionId,
-            }))
-          }}>Envoyer à l’agent</button>
-          {!recipient && <p>Aucun agent disponible dans ce worktree.</p>}
-        </>
+        <button type="button" disabled={busy || !authorId} onClick={() => {
+          if (authorId) void run(() => window.wu.invoke('review:sendComments', {
+            projectId, worktreePath, sessionId: authorId,
+          }))
+        }}>Envoyer à l’agent</button>
       )}
       {error && <p role="alert">{error}</p>}
     </section>

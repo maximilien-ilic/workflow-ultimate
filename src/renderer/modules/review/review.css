@@ -132,6 +132,15 @@
   min-width: 0;
 }
 .review-comments input[type='number'] { width: 6ch; }
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+.review-comment-author { color: var(--blue); margin-inline-end: 6px; }
+.review-comment-author[data-blocking='true'] { color: var(--error); }
 .review-comments ul { overflow-wrap: anywhere; }
 
 @media (max-width: 700px) {
