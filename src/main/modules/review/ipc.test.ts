@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempDisposableSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempDisposableSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcChannel } from '../../../shared/ipc'
+import { runReadOnlyAgent } from '../agents/read-only'
 import { addProject } from '../projects/registry'
 import { listWorktreeRecords } from '../projects/worktrees'
 import { migrate } from '../shell/db'
@@ -15,9 +17,16 @@ import { registerReviewHandlers } from './ipc'
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 vi.mock('../shell/window', () => ({ rendererUrl: () => 'file:///workflow-ultimate/index.html' }))
 vi.mock('../projects/worktrees', { spy: true })
+vi.mock('../agents/read-only', { spy: true })
+vi.mock('../prompts/codex-models', () => ({
+  listCodexModels: async () => [{ model: 'test-luna', isDefault: true }],
+}))
+vi.mock('../shell/settings', () => ({ readModelRouting: () => ({}) }))
+
+const bins = { 'claude-code': 'claude-simule', codex: 'codex-simule' }
 
 beforeEach(() => {
-  vi.mocked(ipcMain.handle).mockClear()
+  vi.clearAllMocks()
 })
 
 const agents = {
@@ -28,6 +37,7 @@ const agents = {
   sessionAgent: vi.fn(),
   start: vi.fn(),
   writeReview: vi.fn(),
+  reviewAuthor: vi.fn(),
   writePrompt: vi.fn(),
   sendPrompt: vi.fn(),
   liveState: vi.fn(),
@@ -54,7 +64,7 @@ it('limite la lecture et la sauvegarde de commentaires aux worktrees du projet',
     migrate(db, migrations)
     const project = await addProject(db, repo)
     const otherProject = await addProject(db, other)
-    registerReviewHandlers(db, agents, () => false)
+    registerReviewHandlers(db, agents, () => false, bins)
 
     const draft = { path: 'src/fichier.ts', side: 'after', line: 1, body: 'À vérifier' }
     const target = { projectId: otherProject.id, worktreePath: other }
@@ -100,11 +110,75 @@ it.each([
   using db = new DatabaseSync(':memory:')
   migrate(db, migrations)
   const project = await addProject(db, repo)
-  registerReviewHandlers(db, agents, () => false)
+  registerReviewHandlers(db, agents, () => false, bins)
   vi.mocked(listWorktreeRecords).mockResolvedValueOnce([
     { path: target, main: false, branch: 'topic', head: null },
   ])
   await expect(invoke('review:addComment', {
     projectId: project.id, worktreePath: target, path: 'fichier.ts', side: 'after', line: 1, body: 'À vérifier',
   })).rejects.toThrow(error)
+})
+
+it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserve les constats en attendant l’envoi groupé', async (author) => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-agent-'))
+  const repo = realpathSync(directory.path)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  git('init', '-qb', 'main')
+  writeFileSync(join(repo, 'a.txt'), 'préface\nancien\nfin\n')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Initial')
+  writeFileSync(join(repo, 'a.txt'), 'préface\nnouveau\nfin\n')
+  writeFileSync(join(repo, 'b.txt'), 'sans suivi\n')
+
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const { id: projectId } = await addProject(db, repo)
+  const target = { projectId, worktreePath: repo }
+  const sessionId = randomUUID()
+  const finding = { path: 'a.txt', line: 2, side: 'after', body: 'Régression', blocking: true }
+  agents.reviewAuthor.mockReturnValue(author)
+  agents.writeReview.mockResolvedValue(undefined)
+  vi.mocked(runReadOnlyAgent).mockResolvedValue(JSON.stringify([
+    finding, { ...finding, side: 'before', body: 'Suppression', blocking: false },
+    { ...finding, path: 'b.txt', line: 1, body: 'Nouveau fichier', blocking: false },
+    { ...finding, path: 'inconnu.txt' }, { ...finding, line: 1 }, { ...finding, line: 500 },
+  ]))
+  registerReviewHandlers(db, agents, () => false, bins)
+  await invoke('review:addComment', { ...target, path: 'a.txt', line: 2, side: 'after', body: 'Brouillon utilisateur' })
+
+  const reviewer = author === 'claude-code' ? 'codex' : 'claude-code'
+  const result = await invoke('review:requestReview', { ...target, sessionId })
+  expect(runReadOnlyAgent).toHaveBeenCalledExactlyOnceWith(
+    bins[reviewer],
+    expect.arrayContaining(reviewer === 'codex'
+      ? ['--sandbox', 'read-only', '-m', 'test-luna']
+      : ['--permission-mode', 'plan', '--model', 'sonnet', '--restricted', '--tools', 'Read,Grep,Glob']),
+    repo, expect.stringContaining('+nouveau'),
+  )
+  expect(agents.writeReview).not.toHaveBeenCalled()
+  expect(result).toEqual({ added: 3, ignored: 3 })
+  await expect(invoke('review:comments', target)).resolves.toMatchObject([
+    { body: 'Brouillon utilisateur', sentAt: null },
+    { ...finding, reviewer, sentAt: null },
+    { side: 'before', reviewer, blocking: false, sentAt: null },
+    { path: 'b.txt', reviewer, sentAt: null },
+  ])
+  await expect(invoke('review:sendComments', { ...target, sessionId })).resolves.toMatchObject(
+    Array.from({ length: 4 }, () => ({ sentAt: expect.any(Number) })),
+  )
+  expect(agents.writeReview).toHaveBeenCalledExactlyOnceWith(
+    sessionId, repo, undefined, expect.stringMatching(/Brouillon utilisateur.*\n.*Régression.*\n.*Suppression.*\n.*Nouveau fichier/s),
+  )
+
+  vi.mocked(runReadOnlyAgent).mockResolvedValueOnce(JSON.stringify([{ ...finding, blocking: 'oui' }]))
+  await expect(invoke('review:requestReview', { ...target, sessionId })).rejects.toThrow('Relecture invalide')
+  expect(agents.writeReview).toHaveBeenCalledOnce()
+
+  vi.mocked(runReadOnlyAgent).mockImplementationOnce(async () => {
+    writeFileSync(join(repo, 'a.txt'), 'préface\nchangement pendant la revue\nfin\n')
+    return JSON.stringify([finding])
+  })
+  await expect(invoke('review:requestReview', { ...target, sessionId }))
+    .resolves.toEqual({ added: 0, ignored: 1 })
+  expect(agents.writeReview).toHaveBeenCalledOnce()
 })
