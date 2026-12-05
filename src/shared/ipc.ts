@@ -128,6 +128,8 @@ export const ipcRequestSchemas = {
     })
     .strict(),
   'projects:orcaDismiss': z.object({}).strict(),
+  'projects:templatePreview': z.strictObject({ projectId: z.uuid() }),
+  'projects:templateApply': z.strictObject({ projectId: z.uuid() }),
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
@@ -406,6 +408,9 @@ export type ChangedFile = {
   oldPath?: string
 }
 export type PickResult = { added: Project[]; rejected: { path: string; reason: string }[] }
+// Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
+export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }
+export type ProjectBranch = { worktreePath: string; branch: string; files: string[] }
 export type OrcaImport = {
   repos: { path: string; name: string; color: string | null }[]
   worktrees: { repoPath: string; path: string; name: string }[]
@@ -435,6 +440,8 @@ interface IpcResponses {
   'projects:orcaPreview': OrcaImport | null
   'projects:orcaImport': PickResult & { activeWorktree: string | null }
   'projects:orcaDismiss': null
+  'projects:templatePreview': TemplatePreview
+  'projects:templateApply': ProjectBranch
   'worktrees:list': Worktree[]
   'worktrees:status': { path: string; status: GitStatus | null }[]
   'worktrees:snapshot': (Worktree & { status: GitStatus | null })[]

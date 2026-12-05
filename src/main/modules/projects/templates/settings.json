@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit*)",
+            "command": "{{test}} >&2 || { echo 'Tests en échec : corrigez avant de commiter.' >&2; exit 2; }"
+          }
+        ]
+      }
+    ]
+  }
+}

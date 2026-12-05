@@ -4,6 +4,7 @@ import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
+import { ProjectTemplate } from './modules/projects/ProjectTemplate'
 import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
@@ -157,8 +158,11 @@ export function App() {
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}
       searchSessions={searchSessions}
-      notice={picker.source === 'atelier' && picker.messages.length > 0 &&
-        <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
+      notice={<>
+        {picker.source === 'atelier' && picker.messages.length > 0 &&
+          <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
+        <ProjectTemplate project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
+      </>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
       rightPanel={page !== 'memory' && page !== 'city' && selection && (
         <PullRequestPanel
