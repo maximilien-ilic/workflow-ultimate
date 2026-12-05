@@ -1,17 +1,17 @@
 import { commandRegistry } from '../palette/commands'
 
 // Prompt en cours de préparation, partagé entre « Corriger cette erreur » et la vue des agents.
-let text = ''
+let draft = { text: '' }
 const listeners = new Set<() => void>()
 
 export const promptDraft = {
-  get: () => text,
+  get: () => draft,
   subscribe(listener: () => void) {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   },
   set(value: string) {
-    text = value
+    draft = { text: value }
     listeners.forEach((listener) => listener())
   },
 }
