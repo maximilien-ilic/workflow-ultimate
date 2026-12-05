@@ -9,6 +9,7 @@ import { handle } from '../shell/ipc'
 import { changedFiles, fileVersions, insideWorktree } from './changes'
 import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
+import { guardAnalysis } from './guard-analysis'
 import { reviewGuards } from './guards'
 import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
 import { requestReview } from './reviewer'
@@ -92,7 +93,11 @@ export function registerReviewHandlers(
       throw new Error('Impossible d’analyser les changements avant le commit ou le push.')
     })
   })
-  // shortcut: le formulaire applique les garde-fous, faire bloquer le main si un autre appelant de commit/push apparaît.
+  handle('review:guardAnalysis', async ({ projectId, worktreePath, paths }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    return guardAnalysis(worktree, paths?.map((path) => insideWorktree(worktree, path)))
+  })
+  // shortcut: le main ne revérifie pas l’empreinte après l’analyse du formulaire, à revoir si un autre appelant de commit/push apparaît.
   handle('review:commit', async ({ projectId, worktreePath, message, paths }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     return { sha: await commitChanges(worktree, message, paths?.map((path) => insideWorktree(worktree, path))) }
