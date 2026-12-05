@@ -5,6 +5,7 @@ import { handle } from '../shell/ipc'
 import { readAppSettings } from '../shell/settings'
 import { gitStatus } from './git-status'
 import { registerOrcaImport } from './orca-import-ipc'
+import { applyAuditFix, auditProject } from './project-audit'
 import { applyTemplate, previewTemplate } from './project-template'
 import { addProject, checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
 import {
@@ -98,6 +99,10 @@ export function registerProjectHandlers(db: DatabaseSync): void {
   handle('projects:templatePreview', async ({ projectId }) => previewTemplate(await checkedProjectPath(db, projectId)))
   handle('projects:templateApply', async ({ projectId }) =>
     applyTemplate(await checkedProjectPath(db, projectId), projectWorkspaces()),
+  )
+  handle('projects:structureAudit', async ({ projectId }) => auditProject(await checkedProjectPath(db, projectId)))
+  handle('projects:structureFix', async ({ projectId, id }) =>
+    applyAuditFix(await checkedProjectPath(db, projectId), projectWorkspaces(), id),
   )
 
   handle('projects:pick', async ({ mode }) => {

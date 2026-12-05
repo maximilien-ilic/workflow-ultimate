@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Project, ProjectBranch, TemplatePreview } from '../../../shared/ipc'
 import { registerCommand } from '../palette/commands'
+import { ipcMessage } from './ipc-message'
 import type { Workspace } from './workspace'
 
 // Un projet ajouté depuis moins de ce délai reçoit la proposition tout seul, une seule fois.
@@ -10,9 +11,6 @@ const NOTHING_TO_PROPOSE = 'Rien à proposer : les fichiers du gabarit existent 
 const NO_PROJECT = 'Sélectionnez d’abord un projet.'
 // La proposition garde son projet : la sélection peut changer (ou se rafraîchir) pendant qu'elle est affichée.
 type View = { projectId: string | undefined; name: string; preview: TemplatePreview | null; error: string }
-const message = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-
 function readProposed(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(PROPOSED_KEY) ?? '[]')
@@ -48,7 +46,7 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
       if (automatic) markProposed(id)
       return { projectId: id, name, preview, error: preview.files.length ? '' : NOTHING_TO_PROPOSE }
     } catch (cause) {
-      return automatic ? null : { projectId: id, name, preview: null, error: message(cause) }
+      return automatic ? null : { projectId: id, name, preview: null, error: ipcMessage(cause) }
     }
   }, [])
 
@@ -82,7 +80,7 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
       await refresh()
       select(result.worktreePath)
     } catch (cause) {
-      setView({ ...view, error: message(cause) })
+      setView({ ...view, error: ipcMessage(cause) })
     } finally {
       setBusy(false)
     }
