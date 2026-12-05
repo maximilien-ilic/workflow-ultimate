@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { modelRoutingSchema } from './routing-settings'
+import { mergeModelRouting, modelRoutingSchema } from './routing-settings'
 import { decodeSettings } from './settings'
 
 const routing = {
@@ -26,4 +26,18 @@ it('relit les réglages sans choix, avec choix, et ignore un choix illisible', (
   expect(decodeSettings({}).modelRouting).toBeUndefined()
   expect(decodeSettings({ modelRouting: routing }).modelRouting).toEqual(routing)
   expect(decodeSettings({ modelRouting: { credits: { codex: 1 } } }).modelRouting).toBeUndefined()
+})
+
+it('fusionne des modifications distinctes sans effacer le reste de la table', () => {
+  const saved = modelRoutingSchema.parse(routing)
+  const route = { model: null, effort: 'low' } as const
+  const merged = mergeModelRouting(
+    mergeModelRouting(saved, modelRoutingSchema.parse({ routes: { codex: { small: route } } })),
+    modelRoutingSchema.parse({ credits: { 'claude-code': 'low' } }),
+  )
+  expect(merged).toEqual({
+    routes: { codex: { large: routing.routes.codex.large, small: route } },
+    credits: { codex: 'out', 'claude-code': 'low' },
+  })
+  expect(mergeModelRouting(saved, modelRoutingSchema.parse({ credits: { codex: 'ok' } })).credits).toEqual({ codex: 'ok' })
 })

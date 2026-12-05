@@ -16,8 +16,8 @@ function isTaskSize(value: string): value is TaskSize {
   return (taskSizes as readonly string[]).includes(value)
 }
 
-function withRoute(routing: ModelRouting, agent: RoutedAgent, size: TaskSize, route: ModelChoice): ModelRouting {
-  return { ...routing, routes: { ...routing.routes, [agent]: { ...routing.routes[agent], [size]: route } } }
+function routeChange(agent: RoutedAgent, size: TaskSize, route: ModelChoice): ModelRouting {
+  return { routes: { [agent]: { [size]: route } }, credits: {} }
 }
 
 function SizeBars({ size }: { size: TaskSize }) {
@@ -87,7 +87,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
               {efforts.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
             </select>
           </label>
-          <button type="button" onClick={() => void save(withRoute(routing, agent, size, route))}>
+          <button type="button" onClick={() => void save(routeChange(agent, size, route))}>
             Mémoriser pour {taskSizeLabel[size].toLowerCase()}
           </button>
         </div>
@@ -101,7 +101,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
         <label>
           Crédits {agentLabel[agent]}
           <select value={routing.credits[agent] ?? 'ok'}
-            onChange={(event) => void save({ ...routing, credits: { ...routing.credits, [agent]: event.target.value as CreditLevel } })}>
+            onChange={(event) => void save({ routes: {}, credits: { [agent]: event.target.value as CreditLevel } })}>
             {creditLevels.map((level) => <option key={level} value={level}>{creditLabel[level]}</option>)}
           </select>
         </label>

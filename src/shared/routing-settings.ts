@@ -16,3 +16,11 @@ export const modelRoutingSchema = z.strictObject({
 })
 export type ModelRouting = z.output<typeof modelRoutingSchema>
 export const emptyModelRouting: ModelRouting = { routes: {}, credits: {} }
+
+// Une modification ne porte que sur les champs qu'elle change : le reste de la table enregistrée est conservé.
+export function mergeModelRouting(saved: ModelRouting, patch: ModelRouting): ModelRouting {
+  const routes = { ...saved.routes }
+  for (const agent of Object.keys(patch.routes) as (keyof ModelRouting['routes'])[])
+    routes[agent] = { ...saved.routes[agent], ...patch.routes[agent] }
+  return { routes, credits: { ...saved.credits, ...patch.credits } }
+}

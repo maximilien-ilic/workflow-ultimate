@@ -181,6 +181,7 @@ export const ipcRequestSchemas = {
   'prompts:models': z.object({}).strict(),
   'prompts:routing': z.object({}).strict(),
   'prompts:saveRouting': modelRoutingSchema,
+  'prompts:patchRouting': modelRoutingSchema,
   'agents:resumable': z.object({}).strict(),
   // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
   'credits:get': z.strictObject({ refresh: z.boolean() }),
@@ -461,6 +462,7 @@ interface IpcResponses {
   'prompts:models': CodexModel[]
   'prompts:routing': ModelRouting
   'prompts:saveRouting': ModelRouting
+  'prompts:patchRouting': ModelRouting
   'agents:resumable': AgentSession[]
   'credits:get': AgentCredits[]
   'schedule:list': ScheduledPrompt[]

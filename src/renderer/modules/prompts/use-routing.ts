@@ -15,10 +15,11 @@ export function useRouting() {
     return () => { active = false }
   }, [])
 
-  const save = useCallback(async (next: ModelRouting) => {
+  // `change` ne contient que le champ modifié : le main le fusionne dans la table enregistrée.
+  const save = useCallback(async (change: ModelRouting) => {
     setError('')
     try {
-      setRouting(await window.wu.invoke('prompts:saveRouting', next))
+      setRouting(await window.wu.invoke('prompts:patchRouting', change))
     } catch (cause) {
       setError(`Enregistrement impossible : ${(cause as Error).message}`)
     }

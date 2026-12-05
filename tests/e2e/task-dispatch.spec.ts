@@ -129,6 +129,15 @@ test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec 
     await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
       routes: { codex: { large: { effort: 'max' } } },
     })
+    // Un autre panneau enregistre un effort pendant que celui-ci reste ouvert avec son ancienne copie.
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { small: { model: null, effort: 'low' } } }, credits: {},
+    }))
+    await card.getByRole('combobox', { name: 'Crédits Codex' }).selectOption('low')
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { codex: { large: { effort: 'max' } }, 'claude-code': { small: { effort: 'low' } } },
+      credits: { codex: 'low' },
+    })
     await card.getByRole('button', { name: 'Envoyer', exact: true }).click()
     await expect(board.getByRole('region', { name: 'En cours' }).getByText(task.title)).toBeVisible()
     using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })
