@@ -10,7 +10,25 @@ import axe from 'axe-core'
 
 const exec = promisify(execFile)
 
+const ANIMATION_SETTLE_TIMEOUT_MS = 2_000
+
+// Le fondu d'ouverture d'un espace (opacité 0→1) fausse le contraste mesuré : on audite l'état final (#431).
+// Seules les animations finies de la zone auditée comptent : un fond animé en boucle ne se termine jamais.
+async function settleAnimations(page: Page, selector?: string) {
+  await page.evaluate(async ({ selector, timeout }) => {
+    const scope = (selector && document.querySelector(selector)) || document.documentElement
+    const finished = scope
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+      .map((animation) => animation.finished.catch(() => undefined))
+    const limit = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Des animations finies ne se terminent pas')), timeout))
+    await Promise.race([Promise.all(finished), limit])
+  }, { selector, timeout: ANIMATION_SETTLE_TIMEOUT_MS })
+}
+
 async function audit(page: Page, view: string, selector?: string) {
+  await settleAnimations(page, selector)
   await page.evaluate((source) => (0, eval)(source), axe.source)
   const violations = await page.evaluate(async (context) => {
     const { violations } = await (window as Window & { axe: typeof axe }).axe.run(context ?? document)
@@ -158,3 +176,23 @@ for (const theme of themes) {
     }
   })
 }
+
+test('l’audit attend les animations finies de la zone auditée et ignore ses animations infinies', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
+    await page.evaluate(() => {
+      const zone = document.querySelector('main')!
+      zone.animate({ opacity: [1, 1] }, { duration: 1_000, iterations: Infinity })
+      const finite = zone.firstElementChild!.animate({ opacity: [0, 1] }, 400)
+      const state = window as unknown as { finiteAnimationEnded: boolean }
+      state.finiteAnimationEnded = false
+      void finite.finished.then(() => { state.finiteAnimationEnded = true })
+    })
+    await audit(page, 'Zone avec une animation infinie', 'main')
+    expect(await page.evaluate(() => (window as unknown as { finiteAnimationEnded: boolean }).finiteAnimationEnded)).toBe(true)
+  } finally {
+    await app.close()
+  }
+})

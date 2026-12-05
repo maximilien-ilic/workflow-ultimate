@@ -1,9 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { electronOptions, test } from './electron-profile'
+import { disableRendererCoreDump, electronOptions, test } from './electron-profile'
 
 function isolatedProfile(profileDir: string) {
   const repo = join(profileDir, 'projet')
@@ -44,11 +44,7 @@ function currentRenderer<T>(app: ElectronApplication, source: string): Promise<T
 }
 
 async function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Promise<boolean> {
-  const pid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId())
-  // shortcut: sans prlimit, la limite de vidage dépend du runner ; retirer ce repli si l’outil devient obligatoire.
-  const limit = spawnSync('prlimit', ['--pid', String(pid), '--core=0:0'], { encoding: 'utf8' })
-  if ((limit.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' && limit.status !== 0)
-    throw limit.error ?? new Error(limit.stderr)
+  await disableRendererCoreDump(app)
 
   return app.evaluate(({ BrowserWindow }, timeoutMs) => {
     const contents = BrowserWindow.getAllWindows()[0]!.webContents

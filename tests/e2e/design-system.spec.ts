@@ -286,7 +286,9 @@ test('regroupe les écritures des trois curseurs et conserve les derniers régla
   try {
     const page = await app.firstWindow()
     await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
-    await page.evaluate(async () => {
+    // Une seule tâche : le main regroupe les écritures dans une fenêtre de 250 ms qui repart à chaque réglage.
+    // Étalée sur plusieurs images, la rafale se coupe en deux écritures dès qu'une image dure plus que cette fenêtre (#431).
+    await page.evaluate(() => {
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
       for (let step = 1; step <= 6; step++) {
         for (const [id, start] of [['panelOpacity', 78], ['terminalOpacity', 74], ['effectIntensity', 60]] as const) {
@@ -297,7 +299,6 @@ test('regroupe les écritures des trois curseurs et conserve les derniers régla
             throw new Error(`La valeur affichée du curseur ${id} n’a pas suivi le déplacement`)
           }
         }
-        await new Promise(requestAnimationFrame)
       }
     })
     await expect(page.locator('.shell')).toHaveCSS('--panel-opacity', '84%')

@@ -213,6 +213,8 @@ test('deux onglets agents restent compacts et une liste longue défile à la mol
   }))
   try {
     const page = await app.firstWindow()
+    // Sous Wayland, redimensionner une fenêtre pas encore affichée bloque son premier rendu : la fenêtre ne s’affiche jamais (#431).
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(true)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 860))
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
     await page.reload()
