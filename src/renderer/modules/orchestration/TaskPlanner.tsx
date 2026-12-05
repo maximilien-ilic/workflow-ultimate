@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { MAX_PLAN_GOAL_LENGTH, type AgentSession, type PlannedTask, type Task } from '../../../shared/ipc'
 import type { LaunchChoice } from '../../../shared/model-routing'
@@ -15,6 +15,31 @@ export function TaskPlanner({ projectId, onAdded }: { projectId: string; onAdded
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
+  const section = useRef<HTMLElement>(null)
+  const openButton = useRef<HTMLButtonElement>(null)
+  const focusAfterRender = useRef<'title' | 'open' | undefined>(undefined)
+
+  // Le focus ne bouge qu'une fois le nouvel écran rendu : le contrôle actif vient d'être démonté.
+  useEffect(() => {
+    const target = focusAfterRender.current
+    focusAfterRender.current = undefined
+    if (target === 'title') section.current?.querySelector<HTMLElement>('ul input')?.focus()
+    if (target === 'open') openButton.current?.focus()
+  }, [plan, open])
+
+  // Une réponse tardive ne reprend pas le focus si l'utilisateur est parti ailleurs.
+  const userStillHere = () => {
+    const active = document.activeElement
+    return !active || active === document.body || !!section.current?.contains(active)
+  }
+  const focusIfStillHere = (target: 'title' | 'open') => {
+    if (userStillHere()) focusAfterRender.current = target
+  }
+  const close = () => {
+    focusAfterRender.current = 'open'
+    setPlan(null)
+    setOpen(false)
+  }
 
   async function run(work: () => Promise<void>) {
     if (inFlight.current) return
@@ -33,11 +58,17 @@ export function TaskPlanner({ projectId, onAdded }: { projectId: string; onAdded
 
   const submitGoal = (event: FormEvent) => {
     event.preventDefault()
-    void run(async () => setPlan(await window.wu.invoke('tasks:plan', { projectId, goal, agent, ...choice })))
+    void run(async () => {
+      const proposed = await window.wu.invoke('tasks:plan', { projectId, goal, agent, ...choice })
+      focusIfStillHere('title')
+      setPlan(proposed)
+    })
   }
   const validate = () => void run(async () => {
     if (!plan) return
-    onAdded(await window.wu.invoke('tasks:addPlanned', { projectId, tasks: plan }))
+    const added = await window.wu.invoke('tasks:addPlanned', { projectId, tasks: plan })
+    focusIfStillHere('open')
+    onAdded(added)
     setPlan(null)
     setGoal('')
     setOpen(false)
@@ -46,9 +77,9 @@ export function TaskPlanner({ projectId, onAdded }: { projectId: string; onAdded
     setPlan((current) => current && current.map((task, i) => (i === index ? { ...task, ...change } : task)))
   const remove = (index: number) => setPlan((current) => current && current.filter((_, i) => i !== index))
 
-  if (!open) return <button type="button" onClick={() => setOpen(true)}>Découper un objectif</button>
+  if (!open) return <button ref={openButton} type="button" onClick={() => setOpen(true)}>Découper un objectif</button>
   return (
-    <section className="task-planner" aria-label="Découper un objectif">
+    <section ref={section} className="task-planner" aria-label="Découper un objectif">
       {!plan && (
         <form className="task-dispatch-form" onSubmit={submitGoal}>
           <label>
@@ -65,7 +96,7 @@ export function TaskPlanner({ projectId, onAdded }: { projectId: string; onAdded
           </label>
           <ModelChoicePanel agent={agent} text={goal} onAgentChange={setAgent} onChange={setChoice} />
           <button className="primary-action" type="submit" disabled={busy}>{busy ? 'Découpage…' : 'Découper'}</button>
-          <button type="button" disabled={busy} onClick={() => setOpen(false)}>Annuler</button>
+          <button type="button" disabled={busy} onClick={close}>Annuler</button>
         </form>
       )}
       {plan && (
@@ -88,7 +119,7 @@ export function TaskPlanner({ projectId, onAdded }: { projectId: string; onAdded
             Ajouter à « À faire » ({plan.length})
           </button>
           <button type="button" disabled={busy} onClick={() => setPlan(null)}>Refaire le découpage</button>
-          <button type="button" disabled={busy} onClick={() => { setPlan(null); setOpen(false) }}>Abandonner</button>
+          <button type="button" disabled={busy} onClick={close}>Abandonner</button>
         </>
       )}
       {error && <p role="alert">{error}</p>}
