@@ -177,18 +177,22 @@ for (const theme of themes) {
   })
 }
 
-test('l’audit n’attend pas une animation infinie, seulement les animations finies de la zone auditée', async ({ profileDir }) => {
+test('l’audit attend les animations finies de la zone auditée et ignore ses animations infinies', async ({ profileDir }) => {
   const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
     await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeVisible()
     await page.evaluate(() => {
-      document.body.animate({ opacity: [1, 0.99] }, { duration: 1_000, iterations: Infinity })
-      document.querySelector('main')!.animate({ opacity: [0, 1] }, 150)
+      const zone = document.querySelector('main')!
+      zone.animate({ opacity: [1, 1] }, { duration: 1_000, iterations: Infinity })
+      const finite = zone.firstElementChild!.animate({ opacity: [0, 1] }, 400)
+      const state = window as unknown as { finiteAnimationEnded: boolean }
+      state.finiteAnimationEnded = false
+      void finite.finished.then(() => { state.finiteAnimationEnded = true })
     })
     await audit(page, 'Zone avec une animation infinie', 'main')
+    expect(await page.evaluate(() => (window as unknown as { finiteAnimationEnded: boolean }).finiteAnimationEnded)).toBe(true)
   } finally {
     await app.close()
   }
 })
-
