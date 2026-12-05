@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# Les tests Git créent leurs propres dépôts et index.
+git_env_vars=$(git rev-parse --local-env-vars)
+unset $git_env_vars
+
+npm run typecheck
+npm run lint
+npm test
