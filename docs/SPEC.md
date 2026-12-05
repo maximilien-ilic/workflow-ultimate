@@ -169,6 +169,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ```
 npm ci               # installe les dépendances du lockfile (node-pty utilise N-API)
 node node_modules/electron/install.js # installe le binaire Electron, comme en CI
+git config --local core.hooksPath .githooks # active le hook dans ce clone et ses worktrees
 npm run dev          # appli en mode dev, rechargement à chaud
 npm run typecheck    # tsc --noEmit sur main, preload et renderer
 npm run lint         # eslint . (npm run lint -- --fix pour corriger)
@@ -193,7 +194,11 @@ src/
   shared/          → types et contrats IPC partagés (aucun import Node ni DOM)
 tests/e2e/         → tests Playwright
 docs/              → SPEC, DESIGN, ROADMAP, ORCHESTRATION, adr/
+.githooks/         → hook de commit Git versionné
+.claude/agents/    → définition de la revue Claude Code en lecture seule
 ```
+
+L’[AGENTS.md racine](../AGENTS.md) donne les consignes communes et pointe vers les fiches courtes des modules qui ont leurs propres invariants. `CLAUDE.md` charge ces mêmes consignes avec `@AGENTS.md`.
 
 Les tests unitaires sont posés à côté du code (`foo.ts` → `foo.test.ts`).
 
@@ -219,6 +224,7 @@ export type AgentKind = 'claude-code' | 'codex';
 - **Intégration** : modules main avec un vrai repo git temporaire et un vrai PTY (pas de mock de git).
 - **E2E (Playwright)** : un parcours par module (ajouter un projet, ouvrir un terminal, lancer un faux agent, voir un diff).
   Les agents sont remplacés par un script `fake-agent` qui imite les hooks, pour que la CI ne consomme pas d'API.
+- Le hook de commit lance typecheck, lint et la suite Vitest, qui exclut `tests/e2e/`. Activez-le avec la [commande du README](../README.md#vérifier-et-empaqueter).
 - La CI (GitHub Actions) lance `typecheck`, `lint`, `test` et `test:e2e` (sous xvfb) sur chaque PR.
 
 ## 9. Limites
@@ -235,11 +241,15 @@ export type AgentKind = 'claude-code' | 'codex';
 4. Du ticket GitHub à la PR ouverte sans toucher la souris.
 5. CI verte, AppImage installable, démarrage à froid < 1,5 s.
 
-## 11. Décisions prises (2026-11-22)
+## 11. Décisions prises
 
-- Nom : **Workflow Ultimate**.
-- Import de la config Orca au premier lancement : oui (module `projects`).
-- Raccourcis globaux hors fenêtre : oui (module `shell`, portail xdg).
+- Socle [Electron + React + TypeScript](adr/0001-electron-react-ts.md), [SQLite intégré à Node](adr/0002-node-sqlite.md) et [node-pty sans recompilation pour Electron](adr/0003-node-pty-napi.md).
+- Nom officiel [Workflow Ultimate](adr/0004-nom-du-projet.md).
+- [Import Orca au premier lancement](adr/0005-import-orca.md), dans `projects`.
+- [Raccourcis globaux par le portail xdg](adr/0006-raccourcis-globaux.md), dans `shell`.
+- [Revue croisée et CI verte avant fusion](adr/0007-revue-et-fusion.md).
+- [Report du design visuel à M5](adr/0008-design-visuel-m5.md).
+- [Structure du dépôt pour le travail délégué aux agents](adr/0009-structure-du-depot.md).
 
 ## 12. Questions ouvertes
 
