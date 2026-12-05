@@ -16,7 +16,9 @@ test('réessaie un échec Codex dans le même worktree sans remplacer une sessio
   }))
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--allow-empty'])
+  // L'appli interroge aussi `codex app-server` pour le quota : cette sonde ne doit pas consommer le premier échec.
   writeFileSync(agent, `#!/bin/sh
+if [ "$1" = app-server ]; then exit 1; fi
 if [ ! -f "$WU_RETRY_MARKER" ]; then touch "$WU_RETRY_MARKER"; exit 2; fi
 exec "$WU_TEST_AGENT" "$@"
 `, { mode: 0o700 })

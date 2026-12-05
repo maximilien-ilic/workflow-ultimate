@@ -41,6 +41,8 @@ describe('shellEnv', () => {
 it('retient les saisies PTY du worktree restauré et laisse les autres terminaux utilisables', async () => {
   const host = Object.assign(new EventEmitter(), { send: vi.fn() })
   const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const typed = vi.fn()
+  terminals.onUserInput(typed)
   const sender = { send: vi.fn(), isDestroyed: () => false }
   const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
   const spawn = async (cwd: string) => {
@@ -59,6 +61,7 @@ it('retient les saisies PTY du worktree restauré et laisse les autres terminaux
     await expect(type(id)).rejects.toThrow(/restauré/)
     expect(() => terminals.writeConfirmed(id, sender as never, 'Suite')).toThrow(/restauré/)
     expect(host.send).not.toHaveBeenCalled()
+    expect(typed).not.toHaveBeenCalled()
     await type(other)
   })
   await type(id)
@@ -66,4 +69,23 @@ it('retient les saisies PTY du worktree restauré et laisse les autres terminaux
     [{ type: 'write', id: other, data: 'Suite\r' }],
     [{ type: 'write', id, data: 'Suite\r' }],
   ])
+})
+
+describe('saisie de l’utilisateur', () => {
+  it('prévient les écouteurs pour terminal:write, pas pour une écriture de l’appli', async () => {
+    const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+    const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+    const typed = vi.fn()
+    terminals.onUserInput(typed)
+    const sender = { send: vi.fn(), isDestroyed: () => false }
+    const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+    const id = crypto.randomUUID()
+    const created = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+    host.emit('event', { type: 'spawned', id, pid: 1 })
+    await created
+    await handlers.get('terminal:write')!(event, { id, data: 'oui\n' })
+    expect(typed).toHaveBeenCalledExactlyOnceWith(id, 'oui\n')
+    void terminals.writeConfirmed(id, sender as never, 'envoi programmé').catch(() => {})
+    expect(typed).toHaveBeenCalledTimes(1)
+  })
 })

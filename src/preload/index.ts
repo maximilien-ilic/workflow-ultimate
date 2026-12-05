@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { ipcRequestSchemas } from '../shared/ipc'
+import type { AutomationChanged } from '../shared/schedule'
 import type {
   AgentDesktopEvent,
   AgentEvent,
@@ -55,6 +56,11 @@ const api = {
     const wrapped = (_: unknown, event: TasksChanged) => listener(event)
     ipcRenderer.on('tasks:changed', wrapped)
     return () => ipcRenderer.removeListener('tasks:changed', wrapped)
+  },
+  onAutomationChanged: (listener: (event: AutomationChanged) => void): (() => void) => {
+    const wrapped = (_: unknown, event: AutomationChanged) => listener(event)
+    ipcRenderer.on('automation:changed', wrapped)
+    return () => ipcRenderer.removeListener('automation:changed', wrapped)
   },
   onOrchestrationChanged: (listener: (event: OrchestrationChanged) => void): (() => void) => {
     const wrapped = (_: unknown, event: OrchestrationChanged) => listener(event)

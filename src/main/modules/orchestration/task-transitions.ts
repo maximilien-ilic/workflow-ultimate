@@ -43,10 +43,13 @@ function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done'):
   )
 }
 
+export type PullRequestChange = (branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null) => void
+
 export function createTaskTransitions(
   db: DatabaseSync,
   notify: (projectId: string) => void,
   onMerged: (projectId: string) => void = () => undefined,
+  onPullRequestChange: PullRequestChange = () => undefined,
 ) {
   let closed = false
   let requested = false
@@ -70,7 +73,9 @@ export function createTaskTransitions(
       cache.set(task.id, { branch: task.branch, sessionId: task.sessionId, pr })
       if (cache.size > MAX_CACHED_PULL_REQUESTS) cache.delete(cache.keys().next().value!)
     }
-    return previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
+    const changed = previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
+    if (changed) onPullRequestChange(task.branch, pr, previous)
+    return changed
   }
 
   async function verifyProject([projectId, tasks]: [string, Candidate[]]): Promise<void> {

@@ -7,6 +7,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 
 ### Ajouté
 
+- Crédits de Codex (serveur local) et de Claude Code (barre d’état fournie par l’appli seulement si l’utilisateur n’en a pas), reprise automatique à l’heure annoncée, prompts programmés et résumé d’absence.
 - La ville affiche l’activité des agents Claude Code. Les tests animent l’observatoire et la revue allume le faisceau du phare. Seule la catégorie d’activité est transmise par le hook.
 - Huit thèmes à effet (Sakura, Aurore, Synthwave, Phosphore, Abysses, Braises, Pluie néon et Automne) apportent leur fond, leur effet animé, leur arrondi ou leur habillage. L’effet et son intensité se règlent dans l’espace Thèmes.
 

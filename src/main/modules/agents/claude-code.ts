@@ -10,11 +10,18 @@ export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}
 const notifyCommand = ({ node, script }: NotifyTarget, event: string) =>
   `ELECTRON_RUN_AS_NODE=1 ${shellQuote(node)} ${shellQuote(script)} claude-code ${event}`
 
-export function claudeHookSettings(notify: NotifyTarget): { hooks: Record<string, Hook[]> } {
+type StatusLine = { type: 'command'; command: string }
+
+export function claudeHookSettings(
+  notify: NotifyTarget,
+  { statusLine = false }: { statusLine?: boolean } = {},
+): { hooks: Record<string, Hook[]>; statusLine?: StatusLine } {
   const hook = (event: string, matcher?: string): Hook[] => [
     { matcher, hooks: [{ type: 'command', command: notifyCommand(notify, event), timeout: 5 }] },
   ]
   return {
+    // Seulement si l'utilisateur n'a pas la sienne : elle lit `rate_limits` sur l'entrée standard.
+    ...(statusLine && { statusLine: { type: 'command', command: notifyCommand(notify, 'rate-limits') } }),
     hooks: {
       UserPromptSubmit: hook('prompt-submitted'),
       // Le rappel après un tour terminé et les notifications d’authentification ne bloquent pas Claude.
@@ -32,12 +39,13 @@ export function claudeArgs(opts: {
   resume: boolean
   prompt?: string
   notify: NotifyTarget
+  statusLine?: boolean
   model?: string
   effort?: string
 }): string[] {
   // Notre id de session devient celui de Claude : la reprise est un simple --resume <id>.
   const session = opts.resume ? ['--resume', opts.sessionId] : ['--session-id', opts.sessionId]
-  const settings = ['--settings', JSON.stringify(claudeHookSettings(opts.notify))]
+  const settings = ['--settings', JSON.stringify(claudeHookSettings(opts.notify, { statusLine: opts.statusLine }))]
   // Une session existante garde son modèle : le choix ne vaut que pour un lancement neuf.
   const model = opts.resume || !opts.model ? [] : ['--model', opts.model]
   const effort = opts.resume || !opts.effort ? [] : ['--effort', opts.effort]

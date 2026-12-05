@@ -55,6 +55,27 @@ async function toolActivity() {
   return 'other'
 }
 
+const quotaWindows = { five_hour: 300, seven_day: 10080 }
+
+// Entrée de la barre d'état : on ne garde que les pourcentages et les heures de renouvellement.
+async function rateLimits() {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length
+    if (bytes <= maxToolPayloadBytes) chunks.push(chunk)
+  }
+  if (bytes > maxToolPayloadBytes) return
+  const limits = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.rate_limits
+  const windows = []
+  for (const [name, windowMinutes] of Object.entries(quotaWindows)) {
+    const { used_percentage: used, resets_at: resets } = limits?.[name] ?? {}
+    if (!Number.isFinite(used)) continue
+    windows.push({ usedPercent: used, resetsAt: Number.isFinite(resets) ? resets * 1000 : null, windowMinutes })
+  }
+  return windows.length > 0 ? windows : undefined
+}
+
 const maxProposalBytes = 8192
 async function lastProposal() {
   if (process.env.WU_MEMORY_PROPOSALS !== '1' || type !== 'turn-finished') return
@@ -97,6 +118,11 @@ async function notify() {
     const activity = await toolActivity()
     if (!activity) return
     event.activity = activity
+  } else if (type === 'rate-limits') {
+    if (agent !== 'claude-code') return
+    const windows = await rateLimits()
+    if (!windows) return
+    event.windows = windows
   } else if (!hookEvents.includes(type)) {
     return
   }
