@@ -1,4 +1,6 @@
+import { Memory } from './modules/memory/Memory'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
@@ -15,6 +17,7 @@ import { PullRequestPanel } from './modules/review/PullRequestPanel'
 import { ReviewView } from './modules/review/ReviewView'
 import { TerminalArea } from './modules/terminals/TerminalArea'
 import { terminalStore } from './modules/terminals/terminal-store'
+import { AwaySummaryCard } from './modules/agents/AwaySummaryCard'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
@@ -67,6 +70,7 @@ export function App() {
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
+  useEffect(() => registerCommand({ id: 'memory.open', title: 'Ouvrir la mémoire', run: () => showPage('memory') }), [showPage])
   const showThemes = useCallback(() => showPage('themes'), [showPage])
   useEffect(() => {
     let previousRequest = terminalStore.get().focusRequest
@@ -156,7 +160,7 @@ export function App() {
       notice={picker.source === 'atelier' && picker.messages.length > 0 &&
         <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
-      rightPanel={page !== 'city' && selection && (
+      rightPanel={page !== 'memory' && page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}
           projectId={selection.project.id}
@@ -167,6 +171,7 @@ export function App() {
     >
       <Composer selection={selection} />
       <ProjectPicker workspace={workspace} />
+      <AwaySummaryCard />
       {homeOpen && home}
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
@@ -177,6 +182,7 @@ export function App() {
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} onClose={showAtelier} />
+      {page === 'memory' && <Memory key={selection?.project.id} projectId={selection?.project.id} />}
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
           <CityWorkspace targets={workspace.targets} appearance={shellSettings.appearance} />
@@ -185,6 +191,7 @@ export function App() {
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
         onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
+      <KnowledgeMap projectId={selection?.project.id} />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>
   )

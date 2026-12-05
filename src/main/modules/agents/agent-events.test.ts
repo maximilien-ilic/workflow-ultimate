@@ -82,6 +82,20 @@ describe('agent events socket', () => {
     }
   })
 
+  it.each(['claude-code', 'codex'] as const)('transmet uniquement le bloc explicite de fin de tour pour %s', async agent => {
+    server = await startAgentSocket({ path, sessionAgent: () => agent, onEvent })
+    const proposal = 'commande | Tests\nLancer `npm test`.'
+    const message = 'Privé avant le bloc\n```wu-memory\n' + proposal + '\n```'
+    const args = [agent, 'turn-finished']
+    if (agent === 'codex') args.push(JSON.stringify({ type: 'agent-turn-complete', 'last-assistant-message': message }))
+    const child = spawn(notify, args, {env: {...hookEnv(), WU_MEMORY_PROPOSALS:'1'},stdio:'pipe'})
+    child.stdin.end(JSON.stringify({hook_event_name:'Stop',last_assistant_message:message}))
+    expect(await once(child,'close')).toEqual([0,null])
+    await vi.waitFor(()=>expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId,agent,event:{type:'turn-finished'},ts:expect.any(Number),proposal,
+    }))
+  })
+
   async function notifyTool(tool_name: string, tool_input: unknown, agent = 'claude-code') {
     const child = spawn(notify, [agent, 'activity'], { env: hookEnv(), stdio: 'pipe' })
     let output = ''
@@ -126,6 +140,38 @@ describe('agent events socket', () => {
     await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith({
       sessionId, agent: 'claude-code', ts: expect.any(Number), event: { type: 'activity', activity },
     }))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  async function notifyRateLimits(input: string) {
+    const child = spawn(notify, ['claude-code', 'rate-limits'], { env: hookEnv(), stdio: 'pipe' })
+    let output = ''
+    child.stdout.on('data', (data: Buffer) => { output += data.toString() })
+    child.stdin.end(input)
+    expect(await once(child, 'close')).toEqual([0, null])
+    expect(output).toBe('') // la barre d'état de l'appli reste vide
+  }
+
+  it('transmet seulement pourcentages et heures de la barre d’état', async () => {
+    server = await start()
+    await notifyRateLimits(JSON.stringify({
+      cwd: '/privé', session_id: 'secret',
+      rate_limits: { five_hour: { used_percentage: 42, resets_at: 1_800_000_000 }, seven_day: { used_percentage: 7 } },
+    }))
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId, agent: 'claude-code', ts: expect.any(Number),
+      event: { type: 'rate-limits', windows: [
+        { usedPercent: 42, resetsAt: 1_800_000_000_000, windowMinutes: 300 },
+        { usedPercent: 7, resetsAt: null, windowMinutes: 10_080 },
+      ] },
+    }))
+  })
+
+  it('ignore une barre d’état sans limites ou illisible', async () => {
+    server = await start()
+    await notifyRateLimits(JSON.stringify({ model: 'x' }))
+    await notifyRateLimits('pas du json')
+    expect(onEvent).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
   })
 

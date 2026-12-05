@@ -20,10 +20,34 @@ it('publie seulement le projet, l’agent et l’état et limite le débit', asy
     }), async () => 'Projet')
     const session = { agent: 'codex', cwd: '/tmp/worktree', prompt: 'privé' } as const
     await publish(session, 'waiting')
-    await publish(session, 'error')
     expect(posts).toEqual([['POST', '/sujet', 'Bearer test-token', 'Projet · Codex · attend une réponse']])
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+it('regroupe les alertes de deux sessions reçues dans la fenêtre en une notification', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] })
+  const bodies: string[] = []
+  const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+    bodies.push(String(init.body))
+    return new Response(null)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const publish = createNtfyPublisher(() => ({ url: 'http://127.0.0.1/sujet' }), async (cwd) => cwd)
+    await publish({ agent: 'codex', cwd: 'premier' }, 'waiting')
+    await publish({ agent: 'codex', cwd: 'deuxième' }, 'waiting')
+    await publish({ agent: 'claude-code', cwd: 'troisième' }, 'error')
+    expect(bodies).toEqual(['premier · Codex · attend une réponse'])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toMatch(/^1 agent attend, 1 en erreur\n/)
+    expect(bodies[1]).toContain('deuxième · Codex · attend une réponse')
+    expect(bodies[1]).toContain('troisième')
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   }
 })
 

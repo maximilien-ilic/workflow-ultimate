@@ -1,0 +1,127 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { ScheduledKind, ScheduledPrompt } from '../../../shared/schedule'
+
+// Latence normale d'un minuteur. Au-delà (réveil après une veille, même courte), l'heure est signalée manquée au lieu d'être rattrapée en silence.
+export const LATENCY_TOLERANCE_MS = 5_000
+const MAX_TIMER_MS = 2 ** 31 - 1
+const RECENT_LIMIT = 50
+
+type Row = ScheduledPrompt
+type Options = {
+  send: (sessionId: string, text: string, kind: ScheduledKind, armedAt: number) => Promise<void>
+  now?: () => number
+  onChange?: () => void
+}
+export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number }
+
+const COLUMNS = 'id, session_id AS sessionId, kind, prompt, run_at AS runAt, created_at AS createdAt, state, detail'
+
+// Envois programmés, exécutés seulement tant que l'appli est ouverte : un seul essai, jamais rattrapé en silence.
+export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChange = () => {} }: Options) {
+  const timers = new Map<number, ReturnType<typeof setTimeout>>()
+  let closed = false
+
+  const settle = (id: number, state: ScheduledPrompt['state'], detail: string | null = null) => {
+    db.prepare("UPDATE scheduled_prompts SET state = ?, detail = ? WHERE id = ? AND state = 'pending'").run(state, detail, id)
+    onChange()
+  }
+
+  // Envois commencés dont la promesse n'est pas finie : ni réarmés ni envoyés une seconde fois.
+  const sending = new Set<number>()
+  let suspendedAt: number | null = null
+
+  async function fire(item: Row): Promise<void> {
+    timers.delete(item.id)
+    // Pendant la veille rien ne part : `resume()` tranche entre manqué et réarmé.
+    if (closed || suspendedAt !== null) return
+    const late = now() - item.runAt
+    if (late > LATENCY_TOLERANCE_MS)
+      return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
+    sending.add(item.id)
+    try {
+      await send(item.sessionId, item.prompt, item.kind, item.createdAt)
+      if (!closed) settle(item.id, 'sent')
+    } catch (error) {
+      if (!closed) settle(item.id, 'failed', (error as Error).message)
+    } finally {
+      sending.delete(item.id)
+    }
+  }
+
+  function arm(item: Row): void {
+    if (suspendedAt !== null) return // armé au réveil
+    // setTimeout plafonne à ~24 jours : on se réarme jusqu'à l'heure prévue.
+    const delay = item.runAt - now()
+    const timer = setTimeout(() => (item.runAt - now() > 0 ? arm(item) : void fire(item)), Math.min(Math.max(delay, 0), MAX_TIMER_MS))
+    timer.unref()
+    timers.set(item.id, timer)
+  }
+
+  const pending = () => db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE state = 'pending' ORDER BY run_at`).all() as Row[]
+
+  return {
+    // Au démarrage : les heures passées pendant que l'appli était fermée sont signalées manquées.
+    start(): void {
+      for (const item of pending()) {
+        if (item.runAt <= now()) settle(item.id, 'missed', 'L’application était fermée à l’heure prévue : rien n’a été envoyé.')
+        else arm(item)
+      }
+    },
+    add({ sessionId, kind, prompt, runAt }: NewScheduled): ScheduledPrompt {
+      if (runAt <= now()) throw new Error('L’heure prévue est déjà passée.')
+      let id: number
+      try {
+        const result = db
+          .prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
+          .run(sessionId, kind, prompt, runAt, now())
+        id = Number(result.lastInsertRowid)
+      } catch (error) {
+        const message = (error as Error).message
+        if (/UNIQUE/.test(message)) throw new Error('Une reprise est déjà programmée pour cette session.', { cause: error })
+        if (/FOREIGN KEY/.test(message)) throw new Error('Session inconnue.', { cause: error })
+        throw error
+      }
+      const item = db.prepare(`SELECT ${COLUMNS} FROM scheduled_prompts WHERE id = ?`).get(id) as Row
+      arm(item)
+      onChange()
+      return item
+    },
+    // Veille de la machine (powerMonitor) : un envoi dont l'heure tombe pendant la veille est manqué, jamais envoyé au réveil.
+    suspend(): void {
+      suspendedAt = now()
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    },
+    resume(): void {
+      if (suspendedAt === null) return
+      suspendedAt = null
+      for (const item of pending()) {
+        if (sending.has(item.id)) continue
+        // Échu sans être parti : l'heure est tombée pendant la veille. Les autres sont réarmés (un minuteur ne compte pas la veille).
+        if (item.runAt <= now()) settle(item.id, 'missed', 'La machine était en veille à l’heure prévue : rien n’a été envoyé.')
+        else arm(item)
+      }
+    },
+    cancel(id: number): void {
+      clearTimeout(timers.get(id))
+      timers.delete(id)
+      settle(id, 'cancelled')
+    },
+    // Les envois en attente d'abord, puis les derniers terminés (dont les manqués, à signaler).
+    list(): ScheduledPrompt[] {
+      return db
+        .prepare(`
+          SELECT ${COLUMNS} FROM scheduled_prompts
+          ORDER BY state = 'pending' DESC, CASE WHEN state = 'pending' THEN run_at END, id DESC LIMIT ?`)
+        .all(RECENT_LIMIT) as Row[]
+    },
+    close(): void {
+      closed = true
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+      for (const id of sending) settle(id, 'failed', 'La fermeture a interrompu la confirmation de l’envoi.')
+    },
+  }
+}
+
+export type Scheduler = ReturnType<typeof createScheduler>

@@ -30,11 +30,13 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `orchestration` | Tableau de tâches, envoi d'une tâche à un agent, file d'attente, alertes « attend une réponse » | `agents`, `review` |
 | `city` | Ville 3D Lac Rouge et liste accessible des sessions | `shell`, `agents`, `projects`, `orchestration`, `review` |
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
+| `knowledge` | Carte graphify d'un projet : construction à la demande, reconstruction en arrière-plan après une PR fusionnée, ouverture | `shell`, `projects`, `orchestration` |
+| `memory` | Coffre Markdown facultatif par projet, recherche locale et validation des propositions | `projects`, `agents` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
-Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration`.
+Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration` → `knowledge`.
 
-Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré), `knowledge` (graphify par projet),
+Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré),
 `automations` (tâches planifiées), `learning`, `plugins` (API d'extension).
 
 ## 3. Fonctionnalités v1 et critères d'acceptation
@@ -79,6 +81,11 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Vue d’ensemble : les agents aux volets ouverts apparaissent dans des cartes avec leur portrait, leur état et leur durée depuis le lancement, les cinq dernières lignes du terminal et un accès à celui-ci. Les agents en attente apparaissent en premier. Échap ferme la vue et rend le focus au contrôle précédent.
 - Claude Code publie seulement une catégorie d’activité déduite localement de `PreToolUse` lancé en arrière-plan. Les outils de modification et de lecture ou recherche et les commandes de test explicitement reconnues, avec des arguments simples, donnent `code`, `review` et `tests`. Les autres donnent `other`. Aucun détail de l’outil n’est transmis ni conservé. L’activité reste en mémoire pendant l’état « travaille » et expire après 10 minutes pour les tests et 60 secondes pour les autres catégories. Codex et les sessions sans hook d’activité conservent le comportement existant.
 
+- Crédits : Codex donne ses fenêtres de quota par `account/rateLimits/read` du serveur local `codex app-server` (interface expérimentale ; en cas d’échec, le quota est « inconnu » avec sa raison). Claude Code les donne par `rate_limits` de la barre d’état, que l’appli ajoute par `--settings` seulement si l’utilisateur n’en a aucune (réglages utilisateur, projet, local ou géré) ; sinon le quota Claude reste « inconnu » et la configuration de l’utilisateur n’est jamais remplacée. Le niveau (suffisants, bas à 80 %, épuisés à 100 %) et les heures de renouvellement s’affichent dans l’Accueil.
+- Reprise automatique, au choix et par session : quand le quota est épuisé et que son heure de renouvellement est annoncée, l’utilisateur peut programmer la reprise de la session ouverte. L’appli envoie une seule fois « Continue la tâche en cours. » une minute après l’heure annoncée, et jamais rien d’autre : aucun achat de crédits. Elle n’est possible que pour une session « terminée » ou « en erreur » (arrêt sur limite) et rien n’est envoyé si la session a émis un événement ou si l’utilisateur a saisi dans son terminal depuis la programmation ; l’envoi est alors noté en échec avec la raison. À la fermeture de l’appli, le serveur Codex de quota est arrêté et attendu. Elle s’annule à tout moment.
+- Prompts programmés : un prompt est envoyé à une session ouverte (agent disponible) à l’heure choisie, seulement si l’appli est ouverte. Une heure manquée (appli fermée, heure tombée pendant la veille de la machine d’après `powerMonitor`, agent occupé) est signalée dans l’Accueil et jamais rattrapée en silence. Un seul essai.
+- Résumé d’absence : au retour de la fenêtre après au moins 5 minutes, un encart liste les questions, fins, erreurs, PR et résultats de CI survenus pendant l’absence, d’après un journal local conservé 7 jours (SQLite, migration 016).
+
 ### review
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.
 - Le diff suit le thème clair ou sombre et les couleurs KDE actives. Un changement de thème s’applique au diff ouvert.
@@ -122,7 +129,14 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Table de correspondance taille → modèle et effort, modifiable par agent et enregistrée dans les réglages (facultatifs). Claude Code : sonnet/low, sonnet/high, opus/high, opus/xhigh. Codex : la dernière version listée par `codex app-server` (`model/list`) de chaque famille légère, courante, complexe, sinon le modèle par défaut listé, sinon aucun `-m` (jamais de nom inventé).
 - Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
 - Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
-- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 012), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
+- Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 015), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
+
+### knowledge
+- Les commandes « Construire la carte du projet » et « Ouvrir la carte du projet » (palette) agissent sur le projet sélectionné. La construction lance `graphify extract <projet> --code-only` puis `graphify cluster-only --no-label` (pas d'appel à un modèle), sans jamais écrire dans le repo ni dans son `graphify-out/` : la sortie va dans `$XDG_DATA_HOME/workflow-ultimate/knowledge/<id du projet>/`. L’application refuse une destination située dans le dépôt, y compris via un lien symbolique.
+- `graphify` est lancé par `execFile` (arguments en tableau) avec un délai global de 10 minutes pour la construction, vérification de version et récupération éventuelle de la source comprises. `WU_GRAPHIFY_BIN` remplace l'exécutable. S'il est absent, l'appli le dit clairement (installation : `uv tool install graphifyy`) et ne fait rien d'autre.
+- Une seule construction à la fois dans toute l’appli. Deux demandes manuelles pour le même projet partagent la construction en file ou en cours. Les reconstructions automatiques partagent une demande encore en file et récupèrent la source au démarrage.
+- Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, depuis une copie temporaire de la branche par défaut récupérée depuis `origin`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
+- Ouvrir la carte lance `graph.html` dans le navigateur système (`GRAPH_REPORT.md` à défaut). Sans carte, l'appli demande de la construire.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.
@@ -226,3 +240,12 @@ export type AgentKind = 'claude-code' | 'codex';
 ## 12. Questions ouvertes
 
 - Aucune pour l'instant.
+
+### Mémoire de projet
+
+Depuis Mémoire, activer un dossier Markdown (par défaut `~/Documents/Obsidian`) et régler le budget.
+Chaque projet a son dossier sous `Projets`, identifié par son nom et son UUID. Le graphe et sa liste
+affichent les liens wiki. La recherche locale utilise FTS5 en mémoire si disponible et un classement
+lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UTF-8 comme majorant
+du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
+Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.

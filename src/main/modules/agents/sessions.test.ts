@@ -47,6 +47,7 @@ beforeEach(() => {
       spawn,
       writeConfirmed,
       onExit: (listener) => { terminalExited = listener },
+      onUserInput: () => {},
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -240,7 +241,7 @@ describe('sessions refusées par le PTY', () => {
     db.prepare("UPDATE agent_sessions SET state = 'done', updated_at = 42 WHERE id = ?").run(session.id)
     // Le processus est fini (sinon la reprise serait refusée comme « déjà ouverte »).
     handlers.clear()
-    registerAgentHandlers(db, { spawn, onExit: () => {} } as never, {
+    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {} } as never, {
       notify: { node: '/n', script: '/s' },
       socketPath: '/tmp/x.sock',
       bins: { 'claude-code': 'claude', codex: 'codex' },

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { app, type WebContents } from 'electron'
+import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
@@ -8,6 +9,7 @@ import { showMainWindow } from '../shell/single-instance'
 import type { Terminals } from '../terminals/ipc'
 import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
+import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
@@ -17,10 +19,10 @@ type Row = Identity & { state: AgentState; updated_at: number; model: string | n
 type Live = {
   terminalId: string
   owner: WebContents
+  propose?: (value: string) => void
   activitySince?: number
+  lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
   activityTimer?: ReturnType<typeof setTimeout>
-  // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
-  promptReservation?: symbol
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -53,6 +55,9 @@ export type AgentSessions = {
   sessionAgent(sessionId: string): AgentKind | undefined
   onSocketEvent(event: AgentSocketEvent): void
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
+  // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
+  // Avec `unchangedSince`, refuse aussi si la session a bougé depuis (elle a déjà repris par ailleurs).
+  sendPrompt(sessionId: string, text: string, allowed: AgentState[], unchangedSince?: number): Promise<void>
   // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
   writePrompt(sessionId: string, message: string): Promise<void>
   // État d'une session dont le processus vit dans cette exécution, sinon undefined.
@@ -61,6 +66,13 @@ export type AgentSessions = {
   promptable(sessionId: string): boolean
 }
 
+// Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~\r'
+// eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
+const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
+export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END
+
 export function registerAgentHandlers(
   db: DatabaseSync,
   terminals: Terminals,
@@ -68,7 +80,10 @@ export function registerAgentHandlers(
     notify: NotifyTarget
     socketPath: string
     bins: Record<AgentKind, string>
+    memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
     onStateChange?: (session: AgentSession) => void
+    // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
+    credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
   },
 ): AgentSessions {
   const live = new Map<string, Live>()
@@ -131,7 +146,6 @@ export function registerAgentHandlers(
     if (state === current.state) return
     clearActivity(session)
     const updatedAt = Date.now()
-    if (state === 'done') session.promptReservation = undefined
     session.activitySince = undefined
     db.prepare('UPDATE agent_sessions SET state = ?, updated_at = ? WHERE id = ?').run(
       state,
@@ -153,6 +167,20 @@ export function registerAgentHandlers(
     }
   }
 
+  // Une saisie de l'utilisateur change la session sans hook (Codex n'en a pas au début d'un tour).
+  terminals.onUserInput((terminalId, data) => {
+    const id = byTerminal.get(terminalId)
+    if (!id) return
+    const session = live.get(id)
+    if (!session) return
+    session.lastEventAt = Date.now()
+    // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
+    // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
+    if (!data.endsWith('\r') || data.endsWith('\x1b\r')) return
+    const saved = row(id)
+    if (saved?.agent === 'codex' && saved.state === 'done') apply(id, { type: 'prompt-submitted' })
+  })
+
   terminals.onExit((terminalId, exitCode) => {
     const sessionId = byTerminal.get(terminalId)
     if (!sessionId) return
@@ -164,6 +192,14 @@ export function registerAgentHandlers(
     if (pendingCodexIds.has(sessionId)) setTimeout(() => pendingCodexIds.delete(sessionId), 2500).unref()
   })
 
+  // Notre barre d'état (qui lit le quota) seulement si l'utilisateur n'en a pas ; sinon la sienne reste intacte.
+  function ownStatusLine(cwd: string): boolean {
+    if (!opts.credits) return false
+    if (!userHasStatusLine({ cwd })) return true
+    opts.credits.claudeStatusLineIsUsers()
+    return false
+  }
+
   async function launch(
     session: Identity,
     resume: boolean,
@@ -172,20 +208,28 @@ export function registerAgentHandlers(
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId } = session
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
+    const memory = !resume && req.prompt && opts.memory
+      ? await opts.memory(cwd, req.prompt).catch(() => {
+        console.warn('Contexte mémoire indisponible pour ce lancement.')
+        return undefined
+      })
+      : undefined
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
+    const prompt = memory?.text ? memory.text + '\n\n' + req.prompt : req.prompt
     const args =
       agent === 'codex'
         ? codexArgs({
             resumeId: resume ? (externalId ?? undefined) : undefined,
-            prompt: req.prompt,
+            prompt,
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
           })
         : claudeArgs({
-            sessionId: id, resume, prompt: req.prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            statusLine: ownStatusLine(cwd),
           })
     const now = Date.now()
     const before = resume ? row(id) : undefined // dernier état durable, restauré si le PTY refuse la reprise
@@ -197,7 +241,7 @@ export function registerAgentHandlers(
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
     if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
-    live.set(id, { terminalId: req.terminalId, owner })
+    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose })
     byTerminal.set(req.terminalId, id)
     try {
       await terminals.spawn({
@@ -208,6 +252,7 @@ export function registerAgentHandlers(
         args,
         env: {
           ...agentEnv(agent, process.env, !app.isPackaged && process.env['WU_E2E'] === '1'),
+          ...(memory && { WU_MEMORY_PROPOSALS: '1' }),
           WU_SESSION_ID: id,
           WU_AGENT_SOCKET: opts.socketPath,
         },
@@ -231,6 +276,7 @@ export function registerAgentHandlers(
       notifyAvailable()
       throw error
     }
+    memory?.started()
     return toSession(row(id)!)
   }
 
@@ -272,32 +318,30 @@ export function registerAgentHandlers(
   )
 
   function promptable(sessionId: string): boolean {
-    const session = live.get(sessionId)
-    const saved = row(sessionId)
-    return Boolean(session && saved?.state === 'done' && !session.promptReservation)
+    return live.has(sessionId) && row(sessionId)?.state === 'done'
   }
 
   async function writePrompt(sessionId: string, message: string): Promise<void> {
     const session = live.get(sessionId)
-    const saved = row(sessionId)
-    if (!session || !saved || !promptable(sessionId)) throw new Error(NOT_AVAILABLE)
-    const { owner } = session
-    // Réservé avant le premier await : Claude ne passe à « travaille » qu'avec son hook, et un autre envoi
-    // (revue ou file) ne doit pas franchir le contrôle pendant la confirmation du PTY.
-    const reservation = Symbol()
-    session.promptReservation = reservation
-    // Codex signale la fin du tour. L'envoi donne aussi son point de départ.
-    const codex = saved.agent === 'codex'
-    if (codex) apply(sessionId, { type: 'prompt-submitted' })
+    if (!session || row(sessionId)?.state !== 'done') throw new Error(NOT_AVAILABLE)
+    await deliver(sessionId, session, message)
+  }
+
+  // Chemin commun de toute écriture dans le PTY d'un agent (revue, prompt programmé, reprise) : le tour est
+  // réservé tout de suite (état « travaille »), pour qu'un second envoi ne voie pas encore « terminé » avant le hook suivant.
+  async function deliver(sessionId: string, session: Live, message: string): Promise<void> {
+    session.lastEventAt = Date.now()
+    // Depuis « erreur » aucune transition n'est possible : la réservation passe alors par `lastEventAt` seulement.
+    const state = row(sessionId)?.state
+    const reserved = state !== 'working' && state !== 'error'
+    if (reserved) apply(sessionId, { type: 'prompt-submitted' })
+    const taken = reserved && row(sessionId)?.state === 'working'
     try {
-      await terminals.writeConfirmed(session.terminalId, owner, message)
+      await terminals.writeConfirmed(session.terminalId, session.owner, message)
     } catch (error) {
-      if (session.promptReservation === reservation) {
-        session.promptReservation = undefined
-        if (codex && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
-          // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
-          apply(sessionId, { type: 'turn-finished' }, { announce: false })
-        }
+      if (taken && live.get(sessionId) === session && row(sessionId)?.state === 'working') {
+        // Le refus libère la place sans annoncer la fin d’un tour qui n’a pas démarré.
+        apply(sessionId, { type: 'turn-finished' }, { announce: false })
       }
       throw error
     }
@@ -317,11 +361,30 @@ export function registerAgentHandlers(
         throw new Error(NOT_AVAILABLE)
       return writePrompt(sessionId, message)
     },
+    async sendPrompt(sessionId, text, allowed, unchangedSince) {
+      const session = live.get(sessionId)
+      const saved = row(sessionId)
+      if (!session || !saved) throw new Error('Session fermée : le prompt n’est pas envoyé.')
+      if (!allowed.includes(saved.state))
+        throw new Error(`L’agent est dans l’état « ${saved.state} » : le prompt n’est pas envoyé.`)
+      if (unchangedSince !== undefined && Math.max(saved.updated_at, session.lastEventAt ?? 0) > unchangedSince)
+        throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
+      await deliver(sessionId, session, pastedPrompt(text))
+    },
     writePrompt,
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
-    onSocketEvent({ agent, sessionId, event, externalId, ts }) {
+    onSocketEvent({ agent, sessionId, event, externalId, ts, proposal }) {
+      const session = live.get(sessionId)
+      if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
+      if (event.type === 'rate-limits') {
+        if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
+        return
+      }
+      if (event.type === 'turn-finished' && proposal) {
+        try { session?.propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
+      }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
         return

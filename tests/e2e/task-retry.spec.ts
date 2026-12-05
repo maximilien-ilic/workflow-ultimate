@@ -16,7 +16,9 @@ test('réessaie un échec Codex dans le même worktree sans remplacer une sessio
   }))
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--allow-empty'])
+  // La sonde de quota ne doit pas consommer le premier échec du faux agent.
   writeFileSync(agent, `#!/bin/sh
+if [ "$1" = app-server ]; then exit 1; fi
 if [ ! -f "$WU_FAKE_AGENT_RETRY_MARKER" ]; then touch "$WU_FAKE_AGENT_RETRY_MARKER"; exit 2; fi
 exec "$WU_FAKE_AGENT_BIN" "$@"
 `, { mode: 0o700 })

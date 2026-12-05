@@ -1,4 +1,7 @@
+import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
+import type { AgentCredits } from './credits'
+import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
 import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
@@ -88,6 +91,10 @@ export type PromptCatalog = {
   days: number
 }
 
+export const memoryConfigSchema = z.strictObject({
+  enabled: z.boolean(), vault: absolutePath, budget: z.int().min(128).max(16_384),
+})
+const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
 export const ipcRequestSchemas = {
   'prompts:diff': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -97,6 +104,11 @@ export const ipcRequestSchemas = {
   'prompts:remember': z.object({ body: z.string().min(1).max(maxAgentPromptLength) }).strict(),
   'prompts:remove': z.object({ id: promptId }).strict(),
   'prompts:configure': z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(365) }).strict(),
+  'memory:config': z.strictObject({}),
+  'memory:configure': memoryConfigSchema,
+  'memory:view': memoryProject,
+  'memory:decide': memoryProject.extend({ id:z.string().regex(/^[a-f0-9]{64}\.md$/), accept:z.boolean() }),
+  'memory:open': memoryProject.extend({ id:z.string().max(128) }),
   'app:info': z.object({}).strict(),
   'projects:list': z.object({}).strict(),
   'projects:add': z.object({ path: absolutePath }).strict(),
@@ -118,6 +130,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'knowledge:build': z.strictObject({ projectId: z.uuid() }),
+  'knowledge:open': z.strictObject({ projectId: z.uuid() }),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:status': z.object({ projectId: z.uuid() }).strict(),
   'worktrees:snapshot': z.object({ projectId: z.uuid() }).strict(),
@@ -165,6 +179,19 @@ export const ipcRequestSchemas = {
   'prompts:routing': z.object({}).strict(),
   'prompts:saveRouting': modelRoutingSchema,
   'agents:resumable': z.object({}).strict(),
+  // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
+  'credits:get': z.strictObject({ refresh: z.boolean() }),
+  // Envois programmés (appli ouverte seulement) et reprise à l'heure de renouvellement annoncée.
+  'schedule:list': z.strictObject({}),
+  'schedule:add': z.strictObject({
+    sessionId: z.uuid(),
+    prompt: z.string().trim().min(1).max(maxAgentPromptLength),
+    runAt: z.number().int().positive(),
+  }),
+  'schedule:armResume': z.strictObject({ sessionId: z.uuid() }),
+  'schedule:cancel': z.strictObject({ id: z.number().int().positive() }),
+  // Événements locaux depuis `since` (ms) : questions, fins, erreurs, PR et CI.
+  'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -380,6 +407,11 @@ interface IpcResponses {
   'prompts:remember': null
   'prompts:remove': null
   'prompts:configure': null
+  'memory:config': MemoryConfig
+  'memory:configure': MemoryConfig
+  'memory:view': MemoryView
+  'memory:decide': null
+  'memory:open': null
   'app:info': AppInfo
   'projects:list': Project[]
   'projects:add': Project
@@ -416,6 +448,12 @@ interface IpcResponses {
   'prompts:routing': ModelRouting
   'prompts:saveRouting': ModelRouting
   'agents:resumable': AgentSession[]
+  'credits:get': AgentCredits[]
+  'schedule:list': ScheduledPrompt[]
+  'schedule:add': ScheduledPrompt[]
+  'schedule:armResume': ScheduledPrompt[]
+  'schedule:cancel': ScheduledPrompt[]
+  'away:summary': AwaySummary
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
@@ -461,6 +499,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'knowledge:build': null
+  'knowledge:open': null
 }
 
 export type IpcChannel = keyof typeof ipcRequestSchemas

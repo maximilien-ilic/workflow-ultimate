@@ -43,7 +43,14 @@ function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done'):
   )
 }
 
-export function createTaskTransitions(db: DatabaseSync, notify: (projectId: string) => void) {
+export type PullRequestChange = (branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null) => void
+
+export function createTaskTransitions(
+  db: DatabaseSync,
+  notify: (projectId: string) => void,
+  onMerged: (projectId: string) => void = () => undefined,
+  onPullRequestChange: PullRequestChange = () => undefined,
+) {
   let closed = false
   let requested = false
   let running: Promise<void> | undefined
@@ -66,7 +73,9 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
       cache.set(task.id, { branch: task.branch, sessionId: task.sessionId, pr })
       if (cache.size > MAX_CACHED_PULL_REQUESTS) cache.delete(cache.keys().next().value!)
     }
-    return previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
+    const changed = previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
+    if (changed) onPullRequestChange(task.branch, pr, previous)
+    return changed
   }
 
   async function verifyProject([projectId, tasks]: [string, Candidate[]]): Promise<void> {
@@ -93,6 +102,7 @@ export function createTaskTransitions(db: DatabaseSync, notify: (projectId: stri
         // La tâche peut avoir été déplacée ou la session reprise pendant la lecture réseau.
         const moved = Boolean(pr && task.status !== next && moveTask(db, task, next))
         if (refreshed || moved) notify(projectId)
+        if (moved && next === 'done') onMerged(projectId)
       } catch (error) {
         if (!closed) console.warn(`État PR de la tâche ${task.id} indisponible : ${String(error)}`)
       }

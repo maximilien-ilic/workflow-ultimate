@@ -26,6 +26,7 @@ const pages = [
   { id: 'diff', label: 'Diff', command: 'review.open' },
   { id: 'tasks', label: 'Tâches', command: 'orchestration.tasks' },
   { id: 'city', label: 'Ville', command: 'city.open' },
+  { id: 'memory', label: 'Mémoire', command: 'memory.open' },
   { id: 'themes', label: 'Thèmes', command: 'shell.themes' },
 ] as const
 export type WorkspacePage = (typeof pages)[number]['id']

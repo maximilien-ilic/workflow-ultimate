@@ -1,0 +1,98 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { WebContents } from 'electron'
+import { exhaustedUntil } from '../../../shared/credits'
+import type { AutomationChanged, ScheduledKind } from '../../../shared/schedule'
+import type { AgentState } from '../../../shared/ipc'
+import { handle } from '../shell/ipc'
+import { createActivityLog } from './activity-log'
+import { CODEX_REFRESH_INTERVAL_MS, createCredits } from './credits'
+import { readCodexQuota } from './codex-quota'
+import { createScheduler } from './scheduler'
+import type { AgentSessions } from './sessions'
+
+// La reprise envoie seulement ce message : jamais d'achat de crédits ni de changement d'offre.
+export const RESUME_PROMPT = 'Continue la tâche en cours.'
+// Marge après l'heure annoncée : le serveur peut rendre le quota quelques secondes plus tard.
+export const RESUME_MARGIN_MS = 60_000
+// Disponibilité vérifiable : un prompt n'est envoyé qu'à une session « terminée » ; une reprise aussi à une session « en erreur »
+// (arrêt sur limite). Sinon l'envoi est noté en échec avec la raison.
+const AVAILABLE_STATES: Record<ScheduledKind, AgentState[]> = { prompt: ['done'], resume: ['done', 'error'] }
+
+// Services indépendants : quota, journal d'activité, envois programmés. D'autres modules s'y branchent
+// par `credits`, `activity` et `scheduler`, sans passer par l'IPC.
+export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: string }) {
+  const observers = new Set<WebContents>()
+  const notify = (kind: AutomationChanged['kind']) => {
+    for (const owner of observers) if (!owner.isDestroyed()) owner.send('automation:changed', { kind } satisfies AutomationChanged)
+  }
+  const watch = (sender: WebContents) => {
+    if (observers.has(sender)) return
+    observers.add(sender)
+    sender.once('destroyed', () => observers.delete(sender))
+  }
+  // Fermeture de l'appli : une lecture Codex en cours est interrompue avec son processus.
+  const lifecycle = new AbortController()
+  const credits = createCredits({ readCodex: () => readCodexQuota({ bin: codexBin, signal: lifecycle.signal }), onChange: () => notify('credits') })
+  const activity = createActivityLog(db)
+
+  // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
+  function start(agents: Pick<AgentSessions, 'sendPrompt'>) {
+    const scheduler = createScheduler(db, {
+      // Une reprise ne part que si la session n'a pas bougé depuis sa programmation (sinon elle a repris ailleurs).
+      send: (sessionId, text, kind, armedAt) =>
+        agents.sendPrompt(sessionId, text, AVAILABLE_STATES[kind], kind === 'resume' ? armedAt : undefined),
+      onChange: () => notify('schedule'),
+    })
+    scheduler.start()
+    void credits.refresh()
+    const timer = setInterval(() => void credits.refresh(), CODEX_REFRESH_INTERVAL_MS).unref()
+
+    handle('credits:get', async ({ refresh }, { sender }) => {
+      watch(sender)
+      return refresh ? credits.refresh() : credits.get()
+    })
+    handle('schedule:list', (_request, { sender }) => {
+      watch(sender)
+      return scheduler.list()
+    })
+    handle('schedule:add', ({ sessionId, prompt, runAt }) => {
+      scheduler.add({ sessionId, kind: 'prompt', prompt, runAt })
+      return scheduler.list()
+    })
+    handle('schedule:armResume', ({ sessionId }) => {
+      const session = db.prepare('SELECT agent, state FROM agent_sessions WHERE id = ?').get(sessionId) as { agent: string; state: AgentState } | undefined
+      if (!session) throw new Error('Session inconnue.')
+      if (!AVAILABLE_STATES.resume.includes(session.state))
+        throw new Error(`La session est dans l’état « ${session.state} » : elle ne s’est pas arrêtée sur la limite.`)
+      const known = credits.get().find(({ agent }) => agent === session.agent)
+      const until = known && exhaustedUntil(known)
+      if (until === null || until === undefined)
+        throw new Error('Aucune heure de renouvellement annoncée : le quota n’est pas épuisé ou reste inconnu.')
+      if (until + RESUME_MARGIN_MS <= Date.now())
+        throw new Error('Le renouvellement annoncé est déjà passé : actualisez le quota.')
+      scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS })
+      return scheduler.list()
+    })
+    handle('schedule:cancel', ({ id }) => {
+      scheduler.cancel(id)
+      return scheduler.list()
+    })
+    handle('away:summary', ({ since }) => activity.summary(since))
+
+    // Rend la main quand toute lecture Codex en cours a vraiment fini (processus terminé).
+    return {
+      suspend: scheduler.suspend,
+      resume: scheduler.resume,
+      async stop() {
+        clearInterval(timer)
+        scheduler.close()
+        lifecycle.abort()
+        await credits.idle()
+      },
+    }
+  }
+
+  return { credits, activity, start }
+}
+
+export type Automation = ReturnType<typeof createAutomation>
