@@ -25,28 +25,31 @@ test('un point de reprise est enregistré à la fin du tour, puis restauré apr�
 
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
-    FAKE_AGENT_SCENARIO: 'success',
   }))
-  const page = await app.firstWindow()
-  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
-  await page.reload()
-  await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
-  await expect(page.getByRole('tab', { name: /Claude Code · proj/ })).toContainText('terminé')
-  await expect.poll(() => git('for-each-ref', 'refs/wu/checkpoints').trim()).toMatch(/refs\/wu\/checkpoints\/.+\/000001/)
-  writeFileSync(join(repo, 'notes.txt'), 'modifié ensuite\n')
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · proj/ })).toContainText('terminé')
+    await expect.poll(() => git('for-each-ref', 'refs/wu/checkpoints').trim()).toMatch(/refs\/wu\/checkpoints\/.+\/000001/)
+    writeFileSync(join(repo, 'notes.txt'), 'modifié ensuite\n')
 
-  await page.locator('.terminal-host').first().click()
-  await page.keyboard.press('Control+Shift+G')
-  const points = page.getByRole('region', { name: 'Points de reprise' })
-  await expect(points.getByRole('listitem')).toHaveCount(1)
-  await points.getByRole('button', { name: 'Voir le diff' }).click()
-  await expect(points.getByLabel('Diff du point de reprise')).toContainText('+travail de l’agent')
+    await page.locator('.terminal-host').first().click()
+    await page.keyboard.press('Control+Shift+G')
+    const points = page.getByRole('region', { name: 'Points de reprise' })
+    await expect(points.getByRole('listitem')).toHaveCount(1)
+    await points.getByRole('button', { name: 'Voir le diff' }).click()
+    await expect(points.getByLabel('Diff du point de reprise')).toContainText('+travail de l’agent')
 
-  await points.getByRole('button', { name: 'Restaurer…' }).click()
-  await expect(points.getByRole('alertdialog').getByRole('alert')).toContainText('changements non sauvés')
-  expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('modifié ensuite\n') // rien avant la confirmation
-  await points.getByRole('button', { name: 'Confirmer la restauration' }).click()
-  await expect(points.getByRole('status')).toContainText('Worktree restauré')
-  expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('travail de l’agent\n')
-  expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main')
+    await points.getByRole('button', { name: 'Restaurer…' }).click()
+    await expect(points.getByRole('alertdialog').getByRole('alert')).toContainText('changements non sauvés')
+    expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('modifié ensuite\n') // rien avant la confirmation
+    await points.getByRole('button', { name: 'Confirmer la restauration' }).click()
+    await expect(points.getByRole('status')).toContainText('Worktree restauré')
+    expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('travail de l’agent\n')
+    expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main')
+  } finally {
+    await app.close()
+  }
 })
