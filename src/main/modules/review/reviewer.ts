@@ -7,6 +7,7 @@ import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { readTaskSpec } from '../projects/task-folder'
 import { listCodexModels } from '../prompts/codex-models'
 import { readModelRouting } from '../shell/settings'
+import { assertSafeReviewPatch } from './guards'
 import { readReviewDiff, unchangedReviewFiles } from './read-diff'
 
 const MAX_FINDINGS = 50
@@ -50,6 +51,7 @@ function parseFindings(output: string): ReviewFinding[] {
 export async function requestReview(repo: string, reviewer: AgentKind, bins: Record<AgentKind, string>) {
   const { diff, size } = await readReviewDiff(repo)
   if (!diff.length) throw new Error('Aucune ligne modifiée à faire relire.')
+  for (const file of diff) assertSafeReviewPatch(file)
   const models = reviewer === 'codex' ? await listCodexModels(bins.codex) : []
   const { model, effort } = routeFor(reviewer, size, readModelRouting().routes, models)
   const args = readOnlyArgs(reviewer, { model: modelName.safeParse(model).data, effort })

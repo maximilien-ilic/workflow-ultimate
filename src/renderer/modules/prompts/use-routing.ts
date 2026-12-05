@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CodexModel } from '../../../shared/model-routing'
-import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
+import { emptyModelRouting, type ModelRouting, type ModelRoutingPatch } from '../../../shared/routing-settings'
 
 export function useRouting() {
   const [models, setModels] = useState<CodexModel[]>([])
@@ -15,12 +15,15 @@ export function useRouting() {
     return () => { active = false }
   }, [])
 
-  const save = useCallback(async (next: ModelRouting) => {
+  // `change` ne contient que le champ modifié : le main le fusionne dans la table enregistrée.
+  const save = useCallback(async (change: ModelRoutingPatch) => {
     setError('')
     try {
-      setRouting(await window.wu.invoke('prompts:saveRouting', next))
+      setRouting(await window.wu.invoke('prompts:patchRouting', change))
+      return true
     } catch (cause) {
       setError(`Enregistrement impossible : ${(cause as Error).message}`)
+      return false
     }
   }, [])
 

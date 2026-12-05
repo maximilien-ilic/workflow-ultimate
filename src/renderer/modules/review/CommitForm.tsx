@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ReviewGuardAlert } from '../../../shared/ipc'
+import type { IpcResponse } from '../../../shared/ipc'
 
 type Props = {
   projectId: string
@@ -10,7 +10,7 @@ type Props = {
 }
 
 type Operation = 'commit' | 'push'
-type Warning = { operation: Operation; selection: string; alerts: ReviewGuardAlert[] }
+type Warning = IpcResponse<'review:guardAnalysis'> & { operation: Operation; selection: string; changed: boolean }
 
 // Commit des fichiers de la sélection affichée, puis push à la demande.
 export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted, onSuggestMessage }: Props) {
@@ -48,11 +48,12 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
     }
   }
 
-  const check = (operation: Operation) => run(async () => {
+  const check = (operation: Operation, previous?: Warning) => run(async () => {
     const paths = operation === 'commit' ? checkedPaths : undefined
-    const alerts = await window.wu.invoke('review:guards', { ...worktree, paths })
-    if (alerts.length) {
-      setWarning({ operation, selection, alerts })
+    const analysis = await window.wu.invoke('review:guardAnalysis', { ...worktree, paths })
+    const changed = previous !== undefined && analysis.fingerprint !== previous.fingerprint
+    if (changed || (!previous && analysis.alerts.length)) {
+      setWarning({ operation, selection, ...analysis, changed })
       return
     }
     await (operation === 'commit' ? commit : push)()
@@ -89,17 +90,21 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
       {confirmation && (
         <div className="commit-guard">
           <div className="commit-guard-alert" role="alert">
-            <strong>Vérifiez ces changements avant de poursuivre.</strong>
-            <ul>
-              {confirmation.alerts.map(({ path, reason }) => (
-                <li key={JSON.stringify([path, reason])}>{path} — {reason}</li>
-              ))}
-            </ul>
+            <strong>{confirmation.changed
+              ? 'L’état a changé. Vérifiez à nouveau les changements avant de poursuivre.'
+              : 'Vérifiez ces changements avant de poursuivre.'}</strong>
+            {confirmation.alerts.length > 0 && (
+              <ul>
+                {confirmation.alerts.map(({ path, reason }) => (
+                  <li key={JSON.stringify([path, reason])}>{path} — {reason}</li>
+                ))}
+              </ul>
+            )}
           </div>
           <button type="button" onClick={() => setWarning(null)}>Annuler</button>
           <button
             type="button"
-            onClick={() => void run(confirmation.operation === 'commit' ? commit : push)}
+            onClick={() => void check(confirmation.operation, confirmation)}
           >
             {confirmation.operation === 'commit' ? 'Commiter quand même' : 'Pousser quand même'}
           </button>

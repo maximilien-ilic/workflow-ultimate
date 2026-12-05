@@ -133,11 +133,56 @@ test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec 
     await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
       routes: { codex: { large: { effort: 'max' } } },
     })
+    // Un autre panneau enregistre un effort pendant que celui-ci reste ouvert avec son ancienne copie.
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { small: { model: null, effort: 'low' } } }, credits: {},
+    }))
+    await card.getByRole('combobox', { name: 'Crédits Codex' }).selectOption('low')
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { codex: { large: { effort: 'max' } }, 'claude-code': { small: { effort: 'low' } } },
+      credits: { codex: 'low' },
+    })
     await card.getByRole('button', { name: 'Envoyer', exact: true }).click()
     await expect(board.getByRole('region', { name: 'En cours' }).getByText(task.title)).toBeVisible()
     using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })
     expect(db.prepare('SELECT model, effort, size, retries FROM agent_sessions').get())
       .toEqual({ model: null, effort: 'max', size: 'large', retries: 0 })
+  } finally {
+    await app.close()
+  }
+})
+
+test('mémoriser l’effort préserve le modèle enregistré pour la même taille ailleurs', async () => {
+  const { app, page, projectId } = await launchTaskProject()
+  try {
+    const [task] = await page.evaluate(id => window.wu.invoke('tasks:create', {
+      projectId: id, title: 'Refonte de l’architecture', body: 'Sans perte de données',
+    }), projectId)
+    const board = await openBoard(page)
+    const card = board.getByRole('listitem').filter({ hasText: task.title })
+    await card.getByRole('button', { name: 'Envoyer à un agent' }).click()
+    await card.getByRole('combobox', { name: 'Agent' }).selectOption('claude-code')
+    await expect(card.getByRole('combobox', { name: 'Modèle', exact: true })).toHaveValue('opus')
+
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'high' } } }, credits: {},
+    }))
+    await card.getByRole('combobox', { name: 'Effort' }).selectOption('max')
+    await card.getByRole('button', { name: 'Mémoriser pour grande' }).click()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'max' } } },
+    })
+    const model = card.getByRole('combobox', { name: 'Modèle', exact: true })
+    await expect(model).toHaveValue('sonnet')
+
+    await page.evaluate(() => window.wu.invoke('prompts:patchRouting', {
+      routes: { 'claude-code': { large: { model: 'sonnet', effort: 'xhigh' } } }, credits: {},
+    }))
+    await model.selectOption('')
+    await card.getByRole('button', { name: 'Mémoriser pour grande' }).click()
+    await expect.poll(() => page.evaluate(() => window.wu.invoke('prompts:routing', {}))).toMatchObject({
+      routes: { 'claude-code': { large: { model: null, effort: 'xhigh' } } },
+    })
   } finally {
     await app.close()
   }

@@ -22,6 +22,15 @@ const SECRET_RULES = [
   [ANTHROPIC_KEY, 'Clé Anthropic potentielle'],
 ] as const
 
+export function assertSafeReviewPatch({ path, oldPath, patch }: { path: string; oldPath?: string; patch: string }): void {
+  const dotenv = [path, oldPath].find((candidate) => candidate !== undefined && DOTENV_FILE.test(basename(candidate)))
+  const reason = dotenv ? 'Fichier .env' : SECRET_RULES.find(([pattern]) => pattern.test(patch))?.[1]
+  if (!reason) return
+  const safePath = SECRET_RULES.reduce((display, [pattern]) =>
+    display.replace(new RegExp(pattern.source, pattern.flags + 'g'), '[masqué]'), dotenv ?? path)
+  throw new Error(`Relecture bloquée pour ${JSON.stringify(safePath)} : ${reason}.`)
+}
+
 const DIFF = [
   ...NO_FSMONITOR, '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv',
   '--no-color', '--no-renames', '--ignore-submodules=all',

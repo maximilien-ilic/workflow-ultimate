@@ -51,7 +51,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - L’application range les réglages sous `$XDG_CONFIG_HOME/workflow-ultimate/` et les données SQLite sous `$XDG_DATA_HOME/workflow-ultimate/`. Par défaut, elle utilise `~/.config` et `~/.local/share` comme racines.
 - Le logo de l’arbre rouge et du lac figure dans la barre du haut, le lanceur et le tray KDE (StatusNotifierItem). Le tray affiche un badge quand un agent attend une réponse.
 - Notifications natives (freedesktop) quand un agent finit ou attend une réponse et que la fenêtre est sans focus. Un clic affiche son onglet. Le menu du tray permet de couper le son des notifications.
-- La commande « Notifications ntfy » règle la publication facultative vers un sujet ntfy auto-hébergé. L’URL doit être en HTTPS, avec HTTP autorisé en loopback. Quand la fenêtre est sans focus, une attente de réponse ou une fin en erreur peut déclencher un POST avec le projet, l’agent et son état, sans le prompt. Un envoi est autorisé toutes les 10 secondes au plus et expire après 5 secondes. Les échecs sont journalisés sans URL ni jeton et sans alerte dans l’interface. Le jeton facultatif est enregistré dans les réglages locaux et n’est jamais renvoyé au renderer.
+- La commande « Notifications ntfy » règle la publication facultative vers un sujet ntfy auto-hébergé. L’URL doit être en HTTPS, avec HTTP autorisé en loopback. Quand la fenêtre est sans focus, une attente de réponse ou une fin en erreur peut déclencher un POST avec le projet, l’agent et son état, sans le prompt. Un envoi est autorisé toutes les 10 secondes au plus et expire après 5 secondes. Une alerte en attente reste liée au réglage sous lequel elle est née : un changement d’URL ou de jeton, ou une désactivation, l’écarte. Les échecs sont journalisés sans URL ni jeton et sans alerte dans l’interface. Le jeton facultatif est enregistré dans les réglages locaux et n’est jamais renvoyé au renderer.
 - **Raccourcis globaux** (même quand la fenêtre n'a pas le focus) via le portail xdg `GlobalShortcuts`, que KDE supporte (feature Electron `GlobalShortcutsPortal`). Ils apparaissent et se modifient dans Configuration système → Raccourcis. Repli : des actions du `.desktop` / la CLI `workflow-ultimate --action <id>` envoyées à l'instance unique, à lier à un raccourci KDE.
 - Si l'appli plante, elle repart sur le même état (les PTY des agents tournent dans un processus séparé et survivent au rechargement de l'interface).
 
@@ -92,10 +92,11 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.
 - Le diff suit le thème clair ou sombre et les couleurs KDE actives. Un changement de thème s’applique au diff ouvert.
 - Commentaires sur les lignes du diff, conservés en SQLite par worktree. Les commentaires en attente sont envoyés en un seul message à un agent disponible du worktree. Leur statut passe à « Envoyé » après confirmation de l’écriture dans le PTY.
-- « Faire relire » lance l’autre agent en lecture seule sur le diff du worktree, sans PR. La taille du diff détermine le modèle et l’effort via le routage existant. La sortie JSON est validée avant enregistrement. Les constats hors des lignes modifiées ou sur des fichiers inconnus sont ignorés et comptés. Les commentaires indiquent le relecteur et les constats bloquants. Les constats restent à envoyer. « Envoyer à l’agent » transmet en un lot les constats et les commentaires de l’utilisateur à la session choisie. Claude Code utilise le mode restreint pour limiter ses outils de lecture au worktree. Si le worktree contient le dossier de tâche de sa branche, `spec.md` (20 000 caractères au plus) est joint au prompt comme donnée de référence pour comparer le diff. Le diff transmis est limité à 1 Mo et la relecture à 5 minutes.
+- « Faire relire » lance l’autre agent en lecture seule sur le diff du worktree, sans PR. La taille du diff détermine le modèle et l’effort via le routage existant. La sortie JSON est validée avant enregistrement. Les constats hors des lignes modifiées ou sur des fichiers inconnus sont ignorés et comptés. Les commentaires indiquent le relecteur et les constats bloquants. Les constats restent à envoyer. « Envoyer à l’agent » transmet en un lot les constats et les commentaires de l’utilisateur à la session choisie. Claude Code utilise le mode restreint pour limiter ses outils de lecture au worktree. Si le worktree contient le dossier de tâche de sa branche, `spec.md` (20 000 caractères au plus) est joint au prompt comme donnée de référence pour comparer le diff. Avant de lancer le relecteur, l’application contrôle les fichiers .env et les motifs de secrets dans le patch préparé, y compris les ajouts et suppressions. Si un secret potentiel est détecté, elle bloque le lancement et indique le chemin et le motif sans afficher la valeur. Le diff transmis est limité à 1 Mo et la relecture à 5 minutes.
 - Commit des fichiers sélectionnés avec un message saisi ou demandé à un agent, push et création de PR (`gh pr create`) depuis l'appli. Le push cible la branche courante et son upstream. Le panneau affiche l'état CI de la PR.
-- Avant un commit dans la revue, l’application inspecte les ajouts des fichiers cochés. Avant un push, elle inspecte les commits à envoyer d’après les références distantes connues localement. Elle signale les motifs courants de secrets (clés privées et jetons GitHub, AWS, OpenAI et Anthropic), les fichiers .env, les nouveaux fichiers de plus de 5 Mo et les marqueurs de test désactivé ou exclusif. Les alertes affichent le chemin et le motif sans reproduire la valeur détectée. Une action explicite permet de poursuivre malgré les alertes.
+- Avant un commit dans la revue, l’application inspecte les ajouts des fichiers cochés. Avant un push, elle inspecte les commits à envoyer d’après les références distantes connues localement. Elle signale les motifs courants de secrets (clés privées et jetons GitHub, AWS, OpenAI et Anthropic), les fichiers .env, les nouveaux fichiers de plus de 5 Mo et les marqueurs de test désactivé ou exclusif. Les alertes affichent le chemin et le motif sans reproduire la valeur détectée. Une action explicite permet de poursuivre malgré les alertes. Le formulaire relance l’analyse avant d’envoyer une opération confirmée. Un changement du contenu sélectionné pour le commit, ou de la tête ou de la destination pour le push, exige une nouvelle confirmation.
 - Avant toute mutation de la revue, l’application vérifie que le chemin désigne la racine du worktree et partage le dossier Git commun du projet enregistré.
+- À l’ouverture de la confirmation de restauration, le canal `checkpoints:prepareRestore` relève l’empreinte de l’arbre avec l’état des changements non sauvés. Le main vérifie cette empreinte sous le verrou de restauration et demande une nouvelle confirmation si elle manque ou si l’arbre a changé.
 - Le panneau de contexte prépare le titre et la description éditables de la PR à partir du dernier commit et ajoute `Closes #n` si le nom de branche désigne un ticket. La branche doit être poussée avant la création de la PR. Le panneau affiche un lien vers GitHub et rafraîchit les vérifications CI toutes les 30 secondes quand il est visible.
 - Le brouillon est restauré après un crash du renderer, par projet, worktree et branche. Une publication réussie efface le brouillon envoyé. Un échec le conserve.
 - Une branche réutilisée après la fermeture ou la fusion d'une PR propose un nouveau brouillon dès qu'elle n'a plus de PR ouverte.
@@ -129,11 +130,11 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 
 ### prompts
 - Évaluation locale, sans appel à un modèle, de la taille d'une tâche : petite, moyenne, grande ou critique. Les signaux sont bornés (longueur, critères, contextes `@`, conception, risque, label `size:` de l'issue importée, conservé avec la tâche, migration 013) et la raison est affichée. La taille reste modifiable.
-- Le composeur propose six modèles à champs obligatoires, une structuration locale et les contextes du worktree, du terminal et des fichiers choisis. Tab sélectionne le prochain champ. Ctrl+Entrée envoie dans la session active ou lance l’agent choisi.
+- Le composeur propose six modèles à champs obligatoires, une structuration locale et les contextes du worktree, du terminal et des fichiers choisis. Tab sélectionne le prochain champ. Ctrl+Entrée envoie dans la session active ou lance l’agent choisi. Le dialogue indique le worktree du destinataire et la source des contextes. Le diff, les tickets et le terminal viennent par défaut du worktree du destinataire ; en choisir un autre est un choix explicite, et un contexte pris par défaut puis devenu étranger au destinataire bloque l’envoi.
 - Les réponses rapides sont modifiables et insérées sans touche Entrée dans le terminal. L’historique SQLite des prompts envoyés est désactivable, consultable, recherchable et supprimable, avec une conservation réglable (30 jours par défaut).
 - Table de correspondance taille → modèle et effort, modifiable par agent et enregistrée dans les réglages (facultatifs). Claude Code : sonnet/low, sonnet/high, opus/high, opus/xhigh. Codex : la dernière version listée par `codex app-server` (`model/list`) de chaque famille légère, courante, complexe, sinon le modèle par défaut listé, sinon aucun `-m` (jamais de nom inventé).
 - Le choix est proposé dans « Envoyer à un agent », le lancement rapide et le menu de lancement du projet (taille seule, le modèle est résolu pour l'agent cliqué). Il est passé au lancement : `--model` et `--effort` (Claude Code), `-m` et `model_reasoning_effort` (Codex). Une session reprise ou déjà ouverte n'est jamais changée.
-- Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence.
+- Les crédits de chaque agent (suffisants, bas, épuisés) sont déclarés dans le panneau. L'appli propose alors l'autre agent ou une taille plus basse, sans jamais l'appliquer en silence. Un panneau n'enregistre que le champ qu'il modifie (canal `prompts:patchRouting`, fusionné par le main dans la table enregistrée) : deux panneaux ouverts ne s'effacent pas mutuellement.
 - Le modèle, l'effort, la taille et le nombre de réessais sont conservés avec la session (SQLite, migration 015), sans rien envoyer ailleurs. Le modèle s'affiche sur la carte de tâche, dans la fiche et sur le badge de la ville quand il est connu.
 
 ### knowledge
@@ -170,6 +171,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 ```
 npm ci               # installe les dépendances du lockfile (node-pty utilise N-API)
 node node_modules/electron/install.js # installe le binaire Electron, comme en CI
+git config --local core.hooksPath .githooks # active le hook dans ce clone et ses worktrees
 npm run dev          # appli en mode dev, rechargement à chaud
 npm run typecheck    # tsc --noEmit sur main, preload et renderer
 npm run lint         # eslint . (npm run lint -- --fix pour corriger)
@@ -194,7 +196,11 @@ src/
   shared/          → types et contrats IPC partagés (aucun import Node ni DOM)
 tests/e2e/         → tests Playwright
 docs/              → SPEC, DESIGN, ROADMAP, ORCHESTRATION, adr/
+.githooks/         → hook de commit Git versionné
+.claude/agents/    → définition de la revue Claude Code en lecture seule
 ```
+
+L’[AGENTS.md racine](../AGENTS.md) donne les consignes communes et pointe vers les fiches courtes des modules qui ont leurs propres invariants. `CLAUDE.md` charge ces mêmes consignes avec `@AGENTS.md`.
 
 Les tests unitaires sont posés à côté du code (`foo.ts` → `foo.test.ts`).
 
@@ -220,6 +226,7 @@ export type AgentKind = 'claude-code' | 'codex';
 - **Intégration** : modules main avec un vrai repo git temporaire et un vrai PTY (pas de mock de git).
 - **E2E (Playwright)** : un parcours par module (ajouter un projet, ouvrir un terminal, lancer un faux agent, voir un diff).
   Les agents sont remplacés par un script `fake-agent` qui imite les hooks, pour que la CI ne consomme pas d'API.
+- Le hook de commit lance typecheck, lint et la suite Vitest, qui exclut `tests/e2e/`. Activez-le avec la [commande du README](../README.md#vérifier-et-empaqueter).
 - La CI (GitHub Actions) lance `typecheck`, `lint`, `test` et `test:e2e` (sous xvfb) sur chaque PR.
 
 ## 9. Limites
@@ -236,11 +243,15 @@ export type AgentKind = 'claude-code' | 'codex';
 4. Du ticket GitHub à la PR ouverte sans toucher la souris.
 5. CI verte, AppImage installable, démarrage à froid < 1,5 s.
 
-## 11. Décisions prises (2026-11-22)
+## 11. Décisions prises
 
-- Nom : **Workflow Ultimate**.
-- Import de la config Orca au premier lancement : oui (module `projects`).
-- Raccourcis globaux hors fenêtre : oui (module `shell`, portail xdg).
+- Socle [Electron + React + TypeScript](adr/0001-electron-react-ts.md), [SQLite intégré à Node](adr/0002-node-sqlite.md) et [node-pty sans recompilation pour Electron](adr/0003-node-pty-napi.md).
+- Nom officiel [Workflow Ultimate](adr/0004-nom-du-projet.md).
+- [Import Orca au premier lancement](adr/0005-import-orca.md), dans `projects`.
+- [Raccourcis globaux par le portail xdg](adr/0006-raccourcis-globaux.md), dans `shell`.
+- [Revue croisée et CI verte avant fusion](adr/0007-revue-et-fusion.md).
+- [Report du design visuel à M5](adr/0008-design-visuel-m5.md).
+- [Structure du dépôt pour le travail délégué aux agents](adr/0009-structure-du-depot.md).
 
 ## 12. Questions ouvertes
 

@@ -8,7 +8,7 @@ import { runGit } from '../projects/git-env'
 import { changedFiles, fileVersions } from './changes'
 
 type Hunk = Record<ReviewCommentSide, { start: number; count: number }>
-type DiffFile = { path: string; patch: string; hunks: Hunk[]; signature: string }
+type DiffFile = { path: string; oldPath?: string; patch: string; hunks: Hunk[]; signature: string }
 const MAX_DIFF_BYTES = 1_000_000
 const SMALL_DIFF = { files: 3, lines: 100 }
 const MEDIUM_DIFF = { files: 10, lines: 500 }
@@ -64,7 +64,7 @@ export async function readReviewDiff(repo: string) {
     bytes += Buffer.byteLength(patch)
     if (bytes > MAX_DIFF_BYTES) throw new Error('Le diff est trop volumineux pour la relecture.')
     lines += hunks.reduce((total, hunk) => total + hunk.before.count + hunk.after.count, 0)
-    diff.push({ path: file.path, patch, hunks, signature: signature(versions) })
+    diff.push({ path: file.path, oldPath: file.oldPath, patch, hunks, signature: signature(versions) })
   }
   return { diff, size: diffSize(diff, lines) }
 }
