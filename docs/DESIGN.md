@@ -109,7 +109,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 ## 7. Intégration KDE Plasma
 
-- Fichier `.desktop` + icône. Les actions rapides « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur sont prévues après la v1.
+- Fichier `.desktop` + icône. Le menu du lanceur propose « Afficher », « Nouvel agent » et « Vue d'ensemble » (`--action <id>`, envoyé à l’instance unique). Le paquet pacman installe ce lanceur. La commande `--install-desktop` de l’AppImage enregistre son chemin réel pour les trois actions dans le menu utilisateur.
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
 - Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). Une erreur d'agent notifie aussi, et un clic affiche son terminal.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.

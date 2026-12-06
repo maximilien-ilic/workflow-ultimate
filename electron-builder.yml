@@ -21,16 +21,35 @@ linux:
   icon: build/icons
   executableName: workflow-ultimate
   syncDesktopName: true
+appImage:
+  artifactName: ${name}-${version}-${arch}.${ext}
   desktop:
     entry:
-      Actions: Show;
+      Actions: Show;NewAgent;Overview;
+    desktopActions:
+      Show:
+        Name: Afficher
+        Exec: AppRun --action window.show
+      NewAgent:
+        Name: Nouvel agent
+        Exec: AppRun --action agents.quick-launch
+      Overview:
+        Name: Vue d'ensemble
+        Exec: AppRun --action agents.overview
+pacman:
+  desktop:
+    entry:
+      Actions: Show;NewAgent;Overview;
     desktopActions:
       Show:
         Name: Afficher
         Exec: workflow-ultimate --action window.show
-appImage:
-  artifactName: ${name}-${version}-${arch}.${ext}
-pacman:
+      NewAgent:
+        Name: Nouvel agent
+        Exec: workflow-ultimate --action agents.quick-launch
+      Overview:
+        Name: Vue d'ensemble
+        Exec: workflow-ultimate --action agents.overview
   synopsis: Workflow Ultimate pour KDE Plasma
   depends:
     - alsa-lib

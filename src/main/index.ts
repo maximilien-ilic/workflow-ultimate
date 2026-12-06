@@ -2,6 +2,7 @@ import { app, dialog, powerMonitor } from 'electron'
 import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
 import { repoRoot } from './modules/projects/registry'
+import { installAppImageDesktop } from './modules/shell/appimage-desktop'
 import { registerAgentDesktop } from './modules/shell/agent-desktop'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
@@ -51,6 +52,14 @@ if (sandboxError) {
     dialog.showErrorBox('Workflow Ultimate : démarrage refusé', sandboxError)
     app.exit(1)
   })
+} else if (app.isPackaged && process.argv[1] === '--install-desktop') {
+  try {
+    console.log(`Lanceur installé : ${installAppImageDesktop(process.env)}`)
+    app.exit(0)
+  } catch (error) {
+    console.error(`Impossible d’installer le lanceur : ${String(error)}`)
+    app.exit(1)
+  }
 } else if (registerSingleInstance()) {
   start()
 } else {
@@ -137,7 +146,7 @@ async function startWhenReady(): Promise<void> {
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
-  registerReviewHandlers(db, agents, tasks.ownsLocalBranch, agentBins)
+  registerReviewHandlers(db, agents, tasks.ownsLocalBranch, agentBins, tasks.refresh)
   registerCheckpointHandlers(db, agents.hasActiveTurn, () => { void agentQueue.flush() })
   registerBubbleHandlers(db)
   const socket = socketPath
