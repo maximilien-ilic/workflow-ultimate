@@ -4,6 +4,7 @@ import type { AutomationChanged } from '../shared/schedule'
 import type {
   AgentDesktopEvent,
   AgentEvent,
+  CommitProgress,
   OrchestrationChanged,
   QuickAgentStarted,
   IpcChannel,
@@ -80,6 +81,11 @@ const api = {
     const wrapped = (_: unknown, event: AgentEvent) => listener(event)
     ipcRenderer.on('agent:event', wrapped)
     return () => ipcRenderer.removeListener('agent:event', wrapped)
+  },
+  onCommitProgress: (listener: (event: CommitProgress) => void): (() => void) => {
+    const wrapped = (_: unknown, event: CommitProgress) => listener(event)
+    ipcRenderer.on('review:commitProgress', wrapped)
+    return () => ipcRenderer.removeListener('review:commitProgress', wrapped)
   },
 }
 export type WuApi = typeof api
