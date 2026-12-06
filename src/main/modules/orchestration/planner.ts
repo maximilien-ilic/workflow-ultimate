@@ -22,14 +22,14 @@ export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: C
 }
 
 // L'agent peut entourer son JSON de texte ou d'un bloc de code : on prend du premier crochet ou accolade au dernier.
-function extractJson(output: string): unknown {
+export function extractJson(output: string, invalid = 'Plan invalide'): unknown {
   const start = output.search(/[[{]/)
   const end = Math.max(output.lastIndexOf(']'), output.lastIndexOf('}'))
-  if (start === -1 || end < start) throw new Error('Plan invalide : aucune liste JSON dans la réponse de l’agent.')
+  if (start === -1 || end < start) throw new Error(`${invalid} : aucune liste JSON dans la réponse de l’agent.`)
   try {
     return JSON.parse(output.slice(start, end + 1))
   } catch {
-    throw new Error('Plan invalide : la réponse de l’agent n’est pas du JSON valide.')
+    throw new Error(`${invalid} : la réponse de l’agent n’est pas du JSON valide.`)
   }
 }
 

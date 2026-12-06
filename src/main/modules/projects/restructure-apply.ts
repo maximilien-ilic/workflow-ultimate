@@ -1,0 +1,85 @@
+import { realpath, writeFile } from 'node:fs/promises'
+import { join, posix } from 'node:path'
+import type { MigrationRow, RestructureResult } from '../../../shared/ipc'
+import { pushBranch } from '../review/commit'
+import { createPullRequest } from '../review/pull-request'
+import { NO_FSMONITOR, runGit } from './git-env'
+import { ensureDirectory, freeBranch } from './project-branch'
+import { readRegular, resolveBaseRevision } from './project-read'
+import { checkRows, rewriteReferences } from './restructure-map'
+import { createWorktree, removeWorktree } from './worktrees'
+
+const BRANCH = 'chore/restructure-icm'
+const TITLE = 'chore: restructurer le projet selon la méthode ICM'
+const COMMIT_TIMEOUT_MS = 60_000
+
+export type Publish = (worktree: string, branch: string, title: string, body: string) => Promise<string>
+
+async function publishPullRequest(worktree: string, branch: string, title: string, body: string): Promise<string> {
+  await pushBranch(worktree, branch)
+  return (await createPullRequest(worktree, branch, title, body)).url
+}
+
+const cell = (text: string) => text.replaceAll('|', '\\|')
+
+function pullRequestBody(rows: MigrationRow[]): string {
+  const lines = rows.map((row) =>
+    `| ${cell(row.oldPath)} | ${cell(row.newPath)} | ${row.role} | ${row.referrers.map(cell).join(', ') || '—'} |`)
+  return [
+    'Restructuration proposée par un agent selon la méthode ICM, puis validée ligne par ligne dans l’application.',
+    '| Ancien chemin | Nouveau chemin | Rôle | Référents mis à jour |\n| --- | --- | --- | --- |\n' + lines.join('\n'),
+    'Rien n’est supprimé : les fichiers « dead » sont rangés dans `_archive/`. Les consommateurs hors du dépôt (autres dépôts, tâches planifiées, configurations d’agent) ne sont pas connus : vérifiez-les avant de fusionner.',
+  ].join('\n\n')
+}
+
+// Écrit d'abord les référents à leur ancien emplacement, puis déplace : un référent déplacé garde ses liens à jour.
+// Le worktree vient d'être extrait de la révision vérifiée : ses référents y sont des fichiers ordinaires.
+async function migrate(root: string, rows: MigrationRow[]): Promise<string[]> {
+  const moved = new Map(rows.map(({ oldPath, newPath }) => [oldPath, newPath]))
+  const changed: string[] = []
+  for (const referrer of new Set(rows.flatMap((row) => row.referrers))) {
+    const file = await readRegular(root, referrer)
+    if (file === 'absent' || file === 'unreadable') throw new Error(`${referrer} n’est pas un fichier ordinaire lisible.`)
+    const { text } = file
+    const final = moved.get(referrer) ?? referrer
+    const next = rewriteReferences(text, referrer, final, rows)
+    if (next === text) continue
+    await writeFile(join(root, referrer), next)
+    changed.push(final)
+  }
+  for (const { oldPath, newPath } of rows) {
+    if (!(await ensureDirectory(root, posix.dirname(newPath)))) throw new Error(`${newPath} passe par un lien symbolique ou un fichier.`)
+    await runGit(root, [...NO_FSMONITOR, 'mv', '--', oldPath, newPath])
+  }
+  if (changed.length) await runGit(root, [...NO_FSMONITOR, 'add', '--', ...changed])
+  return [...new Set([...moved.values(), ...changed])]
+}
+
+// Seule écriture de la restructuration : une branche neuve dans son worktree, issue de la branche par défaut.
+// Les lignes sont revérifiées ici : le renderer ne fait pas autorité sur les chemins.
+export async function applyRestructure(
+  repo: string, workspaces: string, rows: MigrationRow[], publish: Publish = publishPullRequest,
+): Promise<RestructureResult> {
+  if (!rows.length) throw new Error('Aucune ligne à appliquer.')
+  const baseRevision = await resolveBaseRevision(repo)
+  await checkRows(repo, baseRevision, rows)
+  const branch = await freeBranch(repo, BRANCH)
+  const worktreePath = await createWorktree(repo, workspaces, { branch, create: true, base: baseRevision })
+  let files: string[]
+  try {
+    const root = await realpath(worktreePath)
+    files = await migrate(root, rows)
+    await runGit(root, [...NO_FSMONITOR, 'commit', '-q', '-m', TITLE], COMMIT_TIMEOUT_MS)
+  } catch (error) {
+    // Rien n'a été publié : la branche neuve et son worktree ne contiennent que ce qui vient d'échouer.
+    await removeWorktree(repo, worktreePath, { force: true }).catch(() => {})
+    await runGit(repo, [...NO_FSMONITOR, 'branch', '-D', branch]).catch(() => {})
+    throw error
+  }
+  try {
+    const pullRequestUrl = await publish(worktreePath, branch, TITLE, pullRequestBody(rows))
+    return { worktreePath, branch, files, pullRequestUrl, pullRequestError: null }
+  } catch (error) {
+    return { worktreePath, branch, files, pullRequestUrl: null, pullRequestError: (error as Error).message }
+  }
+}

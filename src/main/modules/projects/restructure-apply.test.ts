@@ -1,0 +1,120 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MigrationRow } from '../../../shared/ipc'
+import { applyRestructure } from './restructure-apply'
+
+let dir: string
+let repo: string
+let workspaces: string
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, stdio: 'pipe' }).toString().trim()
+const write = (path: string, content = 'x\n') => {
+  mkdirSync(join(repo, path, '..'), { recursive: true })
+  writeFileSync(join(repo, path), content)
+}
+const commitAll = () => {
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-qm', 'maj')
+}
+const row = (overrides: Partial<MigrationRow> = {}): MigrationRow =>
+  ({ oldPath: 'notes/plan.md', newPath: 'docs/plan.md', role: 'product', referrers: ['README.md'], ...overrides })
+const published = vi.fn(async () => 'https://github.com/o/r/pull/1')
+const apply = (...rows: MigrationRow[]) => applyRestructure(repo, workspaces, rows, published)
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-restructure-')))
+  repo = join(dir, 'app')
+  workspaces = join(dir, 'workspaces')
+  mkdirSync(repo)
+  git(repo, 'init', '-q', '-b', 'main')
+  git(repo, 'config', 'user.name', 't')
+  git(repo, 'config', 'user.email', 't@t')
+  write('README.md', 'Le plan : notes/plan.md\n')
+  write('notes/plan.md', '# Plan\n')
+  write('notes/vieux.md', 'périmé\n')
+  commitAll()
+  published.mockClear()
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('applyRestructure', () => {
+  it('déplace le fichier et met à jour le référent dans un seul commit, sur une branche dédiée', async () => {
+    const result = await apply(row())
+    expect(result.branch).toBe('chore/restructure-icm')
+    expect(readFileSync(join(result.worktreePath, 'docs/plan.md'), 'utf8')).toBe('# Plan\n')
+    expect(existsSync(join(result.worktreePath, 'notes/plan.md'))).toBe(false)
+    expect(readFileSync(join(result.worktreePath, 'README.md'), 'utf8')).toBe('Le plan : docs/plan.md\n')
+    expect(git(result.worktreePath, 'rev-list', '--count', 'main..HEAD')).toBe('1')
+    expect(git(result.worktreePath, 'status', '--porcelain')).toBe('')
+    expect(result.files.sort()).toEqual(['README.md', 'docs/plan.md'])
+  })
+
+  it('ne modifie ni la branche ni les fichiers du dépôt principal', async () => {
+    write('README.md', 'brouillon non commité\n')
+    await apply(row({ referrers: [] }))
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('brouillon non commité\n')
+    expect(existsSync(join(repo, 'notes/plan.md'))).toBe(true)
+    expect(existsSync(join(repo, 'docs'))).toBe(false)
+  })
+
+  it('range un fichier mort dans _archive/ sans rien supprimer', async () => {
+    const result = await apply(row({ oldPath: 'notes/vieux.md', newPath: '_archive/notes/vieux.md', role: 'dead', referrers: [] }))
+    expect(readFileSync(join(result.worktreePath, '_archive/notes/vieux.md'), 'utf8')).toBe('périmé\n')
+    expect(git(result.worktreePath, 'diff', '--name-status', '-M', 'main', 'HEAD')).toBe('R100\tnotes/vieux.md\t_archive/notes/vieux.md')
+  })
+
+  it('ne retient que les lignes reçues : les autres fichiers restent en place', async () => {
+    const result = await apply(row({ referrers: [] }))
+    expect(existsSync(join(result.worktreePath, 'notes/vieux.md'))).toBe(true)
+  })
+
+  it('ouvre la PR et renvoie son adresse', async () => {
+    const result = await apply(row())
+    expect(published).toHaveBeenCalledWith(result.worktreePath, 'chore/restructure-icm', expect.stringContaining('ICM'), expect.stringContaining('notes/plan.md'))
+    expect(result).toMatchObject({ pullRequestUrl: 'https://github.com/o/r/pull/1', pullRequestError: null })
+  })
+
+  it('garde la branche à relire quand la PR ne s’ouvre pas', async () => {
+    published.mockRejectedValueOnce(new Error('Poussez le commit'))
+    const result = await apply(row())
+    expect(result).toMatchObject({ pullRequestUrl: null, pullRequestError: 'Poussez le commit' })
+    expect(git(repo, 'branch', '--list', 'chore/restructure-icm')).toContain('chore/restructure-icm')
+  })
+
+  it('prend un nom libre quand la branche existe déjà', async () => {
+    await apply(row({ referrers: [] }))
+    expect((await apply(row({ oldPath: 'notes/vieux.md', newPath: 'docs/vieux.md', referrers: [] }))).branch)
+      .toBe('chore/restructure-icm-2')
+  })
+
+  it.each([
+    ['un lien symbolique', () => symlinkSync('plan.md', join(repo, 'notes/lien.md')), row({ oldPath: 'notes/lien.md' })],
+    ['un dossier de destination lien symbolique', () => symlinkSync(dir, join(repo, 'docs')), row()],
+    ['un chemin hors du dépôt', () => write('notes/extra.md'), { ...row(), newPath: '../dehors.md' }],
+    ['une destination qui existe déjà', () => write('docs/Plan.md'), row()],
+  ])('refuse %s et ne laisse ni branche ni worktree', async (_, setup, bad) => {
+    setup()
+    commitAll()
+    await expect(apply(bad)).rejects.toThrow()
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+    expect(git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
+    expect(existsSync(workspaces) ? git(repo, 'worktree', 'list') : '').not.toContain('restructure')
+  })
+
+  it('n’écrit rien hors du worktree quand la destination passe par un lien symbolique', async () => {
+    const outside = join(dir, 'dehors')
+    mkdirSync(outside)
+    symlinkSync(outside, join(repo, 'docs'))
+    commitAll()
+    await expect(apply(row())).rejects.toThrow()
+    expect(existsSync(join(outside, 'plan.md'))).toBe(false)
+  })
+
+  it('refuse une carte vide', async () => {
+    await expect(apply()).rejects.toThrow(/aucune ligne/i)
+  })
+})
