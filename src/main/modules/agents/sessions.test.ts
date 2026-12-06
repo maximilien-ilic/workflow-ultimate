@@ -541,3 +541,39 @@ it('refuse de lancer ou de reprendre un agent pendant la restauration de son wor
   })
   expect(spawn).not.toHaveBeenCalled()
 })
+
+describe('proposition mémoire de Codex', () => {
+  const propose = vi.fn<(value: string) => void>()
+  const proposal = 'décision | SQLite\nActiver WAL.'
+
+  async function startCodex() {
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {} },
+      {
+        notify: { node: '/n', script: '/s' },
+        socketPath: '/tmp/x.sock',
+        bins: { 'claude-code': 'claude', codex: 'codex' },
+        memory: async () => ({ text: '', started: () => {}, propose }),
+      },
+    )
+    spawn.mockResolvedValue(1)
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', prompt: 'Configurer SQLite', ...size })) as { id: string }
+    const finish = () => agents.onSocketEvent({
+      agent: 'codex', sessionId: id, ts: Date.now(), externalId: 'thread', proposal, event: { type: 'turn-finished' },
+    })
+    return { finish, exit: () => terminalExited(terminalId, 0) }
+  }
+
+  beforeEach(() => propose.mockReset())
+
+  // Codex lance notify en arrière-plan : la fin de tour peut être traitée avant ou après la sortie du PTY.
+  it.for([false, true])('rejoint la boîte de réception (sortie du PTY d’abord : %s)', async (exitFirst) => {
+    const { finish, exit } = await startCodex()
+    if (exitFirst) exit()
+    finish()
+    if (!exitFirst) exit()
+    expect(propose).toHaveBeenCalledExactlyOnceWith(proposal)
+  })
+})
