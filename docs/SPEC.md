@@ -276,3 +276,4 @@ affichent les liens wiki. La recherche locale utilise FTS5 en mémoire si dispon
 lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UTF-8 comme majorant
 du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
 Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.
+Après la sortie du PTY de Codex, une proposition du dernier tour peut être reçue une fois dans les 2,5 secondes suivantes, même si l’identifiant du thread est déjà connu.
