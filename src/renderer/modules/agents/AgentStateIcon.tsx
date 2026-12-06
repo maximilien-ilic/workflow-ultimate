@@ -1,11 +1,20 @@
+import { Check, Circle, CircleDot, CircleHelp, X, type LucideIcon } from 'lucide-react'
 import type { AgentState } from '../../../shared/ipc'
-import { stateLabel } from './agent-store'
 import './agent-state.css'
 
+const stateIcons: Record<AgentState, LucideIcon> = {
+  starting: Circle,
+  working: CircleDot,
+  waiting: CircleHelp,
+  done: Check,
+  error: X,
+}
+
 export function AgentStateIcon({ state }: { state: AgentState }) {
+  const Icon = stateIcons[state]
   return (
-    <span className="agent-state-icon" data-state={state} aria-hidden="true">
-      {stateLabel[state].icon}
+    <span className="agent-state-icon" data-state={state}>
+      <Icon size="1em" aria-hidden="true" />
     </span>
   )
 }

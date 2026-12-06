@@ -184,12 +184,12 @@ export function attachQuickAgent(session: QuickAgentStarted) {
 }
 
 // DESIGN.md §3 : une icône et un libellé pour chaque état (la couleur seule ne suffit pas).
-export const stateLabel: Record<AgentState, { icon: string; text: string }> = {
-  starting: { icon: '○', text: 'démarrage' },
-  working: { icon: '●', text: 'travaille' },
-  waiting: { icon: '◐', text: 'attend une réponse' },
-  done: { icon: '✓', text: 'terminé' },
-  error: { icon: '✕', text: 'erreur' },
+export const stateLabel: Record<AgentState, { text: string }> = {
+  starting: { text: 'démarrage' },
+  working: { text: 'travaille' },
+  waiting: { text: 'attend une réponse' },
+  done: { text: 'terminé' },
+  error: { text: 'erreur' },
 }
 
 const agentTerminalSize = { cols: 120, rows: 30 }

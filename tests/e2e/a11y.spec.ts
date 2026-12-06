@@ -105,7 +105,7 @@ for (const theme of themes) {
       await expect(agentTab.locator('img')).toHaveAttribute('src', portrait!)
       await expect(page.getByRole('region', { name: 'Agents de l’atelier' }).locator('img')).toHaveAttribute('src', portrait!)
       await expect(agentHeader.getByText('main', { exact: true })).toBeVisible()
-      await expect(page.getByRole('list', { name: 'Compteurs d’agents' }).getByRole('listitem')).toHaveText(['◐ 1 attend'])
+      await expect(page.getByRole('list', { name: 'Compteurs d’agents' }).getByRole('listitem')).toHaveText(['1 attend'])
       await audit(page, 'Onglets, agent et terminal')
 
       async function checkDialog(name: string, open: () => Promise<void>, ready?: () => Promise<unknown>) {

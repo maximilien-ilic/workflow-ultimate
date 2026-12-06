@@ -1,4 +1,4 @@
-import { ArrowUpRight, FolderGit2, Map as MapIcon } from 'lucide-react'
+import { ArrowUpRight, FolderGit2, FolderOpen, FolderPlus, Map as MapIcon, Plus, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession } from '../../../shared/ipc'
@@ -25,6 +25,17 @@ const previewActions = [
   { id: 'terminals.new', title: 'Nouveau terminal', keybinding: newTerminalShortcut },
   { id: 'agents.overview', title: overviewTitle, keybinding: overviewShortcut },
 ]
+const actionIcons: Record<string, LucideIcon> = {
+  'projects.add': FolderPlus,
+  'projects.scan': FolderOpen,
+  'terminals.new': Plus,
+  'agents.overview': Users,
+}
+
+function ActionIcon({ id }: { id: string }) {
+  const Icon = actionIcons[id]
+  return Icon ? <Icon size={14} aria-hidden="true" /> : null
+}
 
 const runCommand = (id: string) => commandRegistry.getCommands().find((command) => command.id === id)?.run()
 
@@ -179,7 +190,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
               <li key={action.id}>
                 <button type="button" className="home-row" disabled={picker.pending}
                   onClick={() => void picker.pick(action.mode, 'atelier')}>
-                  {action.title} <Shortcut binding={keybindings[action.id] ?? action.keybinding} />
+                  <ActionIcon id={action.id} />{action.title} <Shortcut binding={keybindings[action.id] ?? action.keybinding} />
                 </button>
               </li>
             ))}
@@ -188,7 +199,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
                 <button type="button" className="home-row"
                   disabled={action.id === 'terminals.new' && !workspace.selected && tabs.length === 0}
                   onClick={() => runCommand(action.id)}>
-                  {action.title} <Shortcut binding={keybindings[action.id] ?? action.keybinding} />
+                  <ActionIcon id={action.id} />{action.title} <Shortcut binding={keybindings[action.id] ?? action.keybinding} />
                 </button>
               </li>
             ))}

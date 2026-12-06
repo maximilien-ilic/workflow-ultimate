@@ -94,7 +94,7 @@ test('le point « travaille » pulse brièvement et respecte le mouvement rédui
     const status = page.getByRole('region', { name: 'Agent Claude Code' }).getByRole('status')
     await expect(status).toHaveText(/travaille/)
     const point = status.locator('.agent-state-icon')
-    await expect(point).toHaveText('●')
+    await expect(point.locator('svg.lucide-circle-dot')).toBeVisible()
     await expect(point).toHaveCSS('animation-name', 'none')
 
     await page.emulateMedia({ reducedMotion: 'no-preference' })

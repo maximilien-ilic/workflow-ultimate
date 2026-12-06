@@ -2,6 +2,8 @@
   display: inline-block;
 }
 
+.agent-state-icon svg { vertical-align: -0.125em; }
+
 .agent-state-icon[data-state='starting'] { color: var(--fg-muted); }
 .agent-state-icon[data-state='working'] { color: var(--accent); }
 .agent-state-icon[data-state='waiting'] { color: var(--warn); }
