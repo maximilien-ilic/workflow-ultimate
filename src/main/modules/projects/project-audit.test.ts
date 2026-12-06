@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -81,7 +81,7 @@ describe('auditProject', () => {
   it('accepte un hook ou des permissions, et refuse un settings.json sans règle dure', async () => {
     write('.claude/settings.json', JSON.stringify({ permissions: { deny: ['Read(.env)'] } }))
     expect((await audit())['hard-rules']!.ok).toBe(true)
-    write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [] } }))
+    write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [] }] } }))
     expect((await audit())['hard-rules']!.ok).toBe(true)
     write('.claude/settings.json', JSON.stringify({ model: 'opus' }))
     expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
@@ -90,7 +90,8 @@ describe('auditProject', () => {
   })
 
   it('ne propose pas de hook sans commande de test détectée', async () => {
-    rmSync(join(repo, 'package.json'))
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll()
     expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
   })
 
@@ -110,6 +111,85 @@ describe('auditProject', () => {
     expect(items.spec!.files).toEqual(['docs/SPEC.md'])
     expect(items['task-specs']!.files).toEqual(['specs/README.md'])
     expect(items.adr!.files).toEqual(['docs/adr/0001-record-architecture-decisions.md'])
+  })
+})
+
+describe('faux positifs du bilan', () => {
+  it.each([
+    ['hooks vides', { hooks: {} }],
+    ['hooks sans règle', { hooks: { PreToolUse: [] } }],
+    ['permissions vides', { permissions: { allow: [], deny: [] } }],
+  ])('refuse un settings.json avec %s', async (_name, settings) => {
+    write('.claude/settings.json', JSON.stringify(settings))
+    expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
+  })
+
+  it('refuse un fichier ordinaire nommé specs', async () => {
+    write('specs', 'pas un dossier\n')
+    expect((await audit())['task-specs']).toMatchObject({ ok: false, files: [] })
+  })
+
+  it('refuse un dossier docs/adr vide, et propose d’y écrire le premier ADR', async () => {
+    mkdirSync(join(repo, 'docs/adr'), { recursive: true })
+    expect((await audit()).adr).toMatchObject({ ok: false, files: ['docs/adr/0001-record-architecture-decisions.md'] })
+    write('docs/adr/0001-choix.md')
+    expect((await audit()).adr!.ok).toBe(true)
+  })
+
+  it('refuse un AGENTS.md ou un dossier docs/adr qui n’est qu’un lien ou un fichier', async () => {
+    write('docs/adr', 'fichier\n')
+    expect((await audit()).adr).toMatchObject({ ok: false })
+  })
+
+  it('ne propose pas de hook pour une commande de test présente seulement dans le checkout', async () => {
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll()
+    write('package.json', JSON.stringify({ scripts: { test: 'vitest run' } }))
+    expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
+  })
+})
+
+describe('lectures du bilan', () => {
+  const fifo = (path: string) => execFileSync('mkfifo', [join(repo, path)])
+
+  it.each(['AGENTS.md', 'CLAUDE.md', '.claude/settings.json'])('ne lit pas %s quand c’est un tube nommé', async (path) => {
+    mkdirSync(join(repo, '.claude'), { recursive: true })
+    fifo(path)
+    const items = await audit()
+    expect(Object.values(items).filter((item) => !item.ok).length).toBeGreaterThan(0)
+    expect([items.agents, items.claude, items['hard-rules']].filter((item) => item!.files.length === 0 && !item!.ok).length)
+      .toBeGreaterThan(0)
+  })
+
+  it('ne lit pas un AGENTS.md lien symbolique, même vers un fichier ordinaire', async () => {
+    write('../autre.md', '# ailleurs\n')
+    symlinkSync(join(dir, 'autre.md'), join(repo, 'AGENTS.md'))
+    expect((await audit()).agents).toMatchObject({ ok: false, files: [] })
+  })
+
+  it('refuse un AGENTS.md démesuré sans le charger', async () => {
+    write('AGENTS.md', 'x'.repeat(3 * 1024 * 1024))
+    expect((await audit()).agents).toMatchObject({ ok: false, files: [] })
+  })
+
+  it('corrige un point sans lire les fichiers des autres points', async () => {
+    fifo('AGENTS.md')
+    const result = await applyAuditFix(repo, workspaces, 'spec')
+    expect(result.files).toEqual(['docs/SPEC.md'])
+  })
+})
+
+describe('création hors du worktree', () => {
+  it('ne crée aucun dossier hors du worktree quand docs est un lien vers un dossier existant', async () => {
+    const outside = join(dir, 'dehors')
+    mkdirSync(outside)
+    symlinkSync(outside, join(repo, 'docs'))
+    commitAll()
+    await expect(applyAuditFix(repo, workspaces, 'adr')).rejects.toThrow()
+    expect(existsSync(join(outside, 'adr'))).toBe(false)
+    await expect(applyAuditFix(repo, workspaces, 'spec')).rejects.toThrow()
+    expect(existsSync(join(outside, 'SPEC.md'))).toBe(false)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
   })
 })
 

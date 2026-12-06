@@ -1,5 +1,5 @@
 import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { ProjectBranch } from '../../../shared/ipc'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { branchExists, createWorktree, defaultBranchRef, removeWorktree } from './worktrees'
@@ -19,14 +19,25 @@ async function freeBranch(repo: string, name: string): Promise<string> {
   throw new Error(`Aucun nom de branche libre à partir de ${name}`)
 }
 
-// Écrit sans jamais remplacer : un fichier présent, ou un dossier parent qui sort du worktree, est ignoré.
+// Crée les dossiers un par un, en refusant un lien symbolique ou un fichier sur le chemin : rien n'est créé
+// en dehors du worktree, même quand un dossier de la base est un lien vers un dossier existant.
+async function ensureDirectory(root: string, directory: string): Promise<boolean> {
+  let current = root
+  for (const segment of directory.split('/').filter((part) => part && part !== '.')) {
+    if (segment === '..') return false
+    current = join(current, segment)
+    const info = await lstat(current).catch(() => null)
+    if (!info) await mkdir(current)
+    else if (!info.isDirectory()) return false
+  }
+  return true
+}
+
+// Écrit sans jamais remplacer : un fichier présent, ou un dossier parent douteux, est ignoré.
 async function writeNew(root: string, file: TemplateFile): Promise<boolean> {
-  const target = join(root, file.path)
-  await mkdir(dirname(target), { recursive: true })
-  const parent = await realpath(dirname(target))
-  if (parent !== root && !parent.startsWith(root + sep)) return false
+  if (!(await ensureDirectory(root, dirname(file.path)))) return false
   try {
-    await writeFile(target, file.content, { flag: 'wx' })
+    await writeFile(join(root, file.path), file.content, { flag: 'wx' })
     return true
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
