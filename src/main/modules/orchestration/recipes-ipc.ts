@@ -3,7 +3,7 @@ import type { AgentState, RecipeRun } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { createChangeFeed } from './change-feed'
-import { checkWorktree, openPullRequest, runTests } from './recipe-env'
+import { checkWorktree, openPullRequest, revision, runTests } from './recipe-env'
 import { createStepRunners } from './recipe-steps'
 import { createRecipes, type RecipeState } from './recipes'
 import { prepareTaskWorktree } from './task-dispatch'
@@ -27,8 +27,9 @@ export function registerRecipes(db: DatabaseSync, agents: Pick<AgentSessions, 'i
     enqueue: ({ projectId, taskId, agent }, owner) => tasks.enqueueDispatch({ projectId, id: taskId, agent }, owner),
     cancelDispatch: tasks.cancelDispatch,
     checkWorktree: (run) => checkWorktree(db, run),
+    revision,
     runTests,
-    openPullRequest: (run) => openPullRequest(db, run),
+    openPullRequest: (run, testedRevision, signal) => openPullRequest(db, run, testedRevision, signal),
   })
   const recipes = createRecipes(db, runners, () => feed.publish({ topic: 'recipes' }), stopped)
   recipes.recoverInterrupted()
