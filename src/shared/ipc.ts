@@ -381,9 +381,10 @@ export type PullRequestContext =
       checks: PullRequestCheck[]
     }
 
-// Tête affichée de la PR et aptitude à fusionner (CI verte et PR fusionnable).
+// Tête et branche de destination affichées de la PR, et aptitude à fusionner (CI verte et PR fusionnable).
 export type MergeState = {
   sha: string
+  base: string
   fingerprint: string
   ready: boolean
   number: number

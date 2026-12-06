@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Project, ProjectBranch, TemplatePreview } from '../../../shared/ipc'
 import { registerCommand } from '../palette/commands'
 import { ipcMessage } from './ipc-message'
@@ -33,6 +33,8 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
   const [view, setView] = useState<View | null>(null)
   const [created, setCreated] = useState<ProjectBranch | null>(null)
   const [busy, setBusy] = useState(false)
+  // Numéro de la dernière demande d'aperçu ou création : une réponse portant un autre numéro est obsolète.
+  const latest = useRef(0)
   const projectId = project?.id
   const addedAt = project?.addedAt
   const name = project?.name ?? ''
@@ -43,35 +45,45 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
     try {
       const preview = await window.wu.invoke('projects:templatePreview', { projectId: id })
       if (automatic && !(preview.entryMissing && preview.files.length > 0)) return null
-      if (automatic) markProposed(id)
       return { projectId: id, name, preview, error: preview.files.length ? '' : NOTHING_TO_PROPOSE }
     } catch (cause) {
       return automatic ? null : { projectId: id, name, preview: null, error: ipcMessage(cause) }
     }
   }, [])
 
-  const show = useCallback((next: View | null) => {
-    if (!next) return
-    setCreated(null)
-    setView(next)
-  }, [])
+  // Montre la réponse seulement si aucune demande ni création n'a démarré depuis ; sinon elle est écartée sans effet.
+  const request = useCallback((id: string | undefined, name: string, automatic: boolean) => {
+    const ticket = ++latest.current
+    void load(id, name, automatic).then((next) => {
+      if (!next || ticket !== latest.current) return
+      if (automatic && id) markProposed(id)
+      setCreated(null)
+      setView(next)
+    })
+  }, [load])
+
+  // Changer de projet écarte les réponses en attente du précédent, même si le nouveau n'a rien à proposer.
+  useEffect(() => {
+    latest.current++
+  }, [projectId])
 
   useEffect(() => {
     if (projectId && addedAt !== undefined && Date.now() - addedAt < PROPOSAL_WINDOW_MS && !readProposed().includes(projectId))
-      void load(projectId, name, true).then(show)
-  }, [name, projectId, addedAt, load, show])
+      request(projectId, name, true)
+  }, [name, projectId, addedAt, request])
 
   useEffect(
     () => registerCommand({
       id: 'projects.template',
       title: 'Proposer le gabarit du projet',
-      run: () => void load(projectId, name, false).then(show),
+      run: () => request(projectId, name, false),
     }),
-    [name, projectId, load, show],
+    [name, projectId, request],
   )
 
   async function create() {
     if (!view?.projectId) return
+    latest.current++
     setBusy(true)
     try {
       const result = await window.wu.invoke('projects:templateApply', { projectId: view.projectId })
