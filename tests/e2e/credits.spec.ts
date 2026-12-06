@@ -130,6 +130,41 @@ test('l’Accueil permet d’annuler au-delà de huit et cinquante envois et mon
   }
 })
 
+test('l’Accueil montre un envoi manqué avec son motif même avec huit envois en attente ou plus', async () => {
+  const initial = await _electron.launch(electronOptions(dir))
+  await initial.firstWindow()
+  await initial.close()
+
+  const sessionId = 'c0a80101-0000-4000-8000-000000000003'
+  const now = Date.now()
+  const reason = 'La machine était en veille à l’heure prévue : rien n’a été envoyé.'
+  {
+    using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'))
+    db.prepare(`
+      INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at)
+      VALUES (?, 'claude-code', ?, 'done', ?, ?)
+    `).run(sessionId, dir, now, now)
+    const schedule = db.prepare(`
+      INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, detail, created_at)
+      VALUES (?, 'prompt', ?, ?, ?, ?, ?)
+    `)
+    schedule.run(sessionId, 'Prompt manqué', now - 1000, 'missed', reason, now - 2000)
+    const tomorrow = now + 24 * 60 * 60 * 1000
+    for (let index = 1; index <= 9; index++) schedule.run(sessionId, `Prompt ${index}`, tomorrow + index, 'pending', null, now)
+  }
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    const prompts = page.getByRole('region', { name: 'Prompts programmés' })
+    await expect(prompts.getByRole('button', { name: 'Annuler' })).toHaveCount(9)
+    await expect(prompts.getByRole('alert')).toContainText('Prompt manqué')
+    await expect(prompts.getByRole('alert')).toContainText(reason)
+  } finally {
+    await app.close()
+  }
+})
+
 function stopQuotaFixture(pid: number): void {
   try {
     process.kill(pid, 'SIGKILL')
