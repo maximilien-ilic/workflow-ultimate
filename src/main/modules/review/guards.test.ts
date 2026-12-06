@@ -103,6 +103,16 @@ describe('garde-fous de revue', () => {
     ])
   })
 
+  it('signale un patch suivi de plus de 16 Mio avant le commit puis le push', async () => {
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    write('normal.ts', 'x'.repeat(17 * 1024 * 1024) + '\n')
+    const alerts = [{ path: 'normal.ts', reason: expect.stringMatching(/Analyse partielle.*16 Mio/) }]
+
+    expect((await guardAnalysis(repo, ['normal.ts'])).alerts).toEqual(alerts)
+    await commit()
+    expect((await guardAnalysis(repo)).alerts).toEqual(alerts)
+  })
+
   it('identifie le contenu coché même sans alerte et ignore les fichiers décochés', async () => {
     const paths = ['normal.ts', 'nouveau.txt']
     write('normal.ts', 'première version\n')

@@ -15,6 +15,7 @@ const GIT_TIMEOUT_MS = 10_000
 
 // Une lecture de l'index peut lancer le programme fsmonitor configuré dans le dépôt.
 export const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'] as const
+export const GIT_MAX_OUTPUT_MIB = 16
 
 // Lance git sans shell, avec l'environnement nettoyé et un délai. Renvoie stdout sans le \n final
 // (un seul \n retiré : un chemin qui contient un retour à la ligne reste intact).
@@ -22,7 +23,7 @@ export async function runGit(cwd: string, args: string[], timeout = GIT_TIMEOUT_
   const { stdout } = await exec('git', ['-C', cwd, ...args], {
     timeout,
     env: gitEnv(),
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: GIT_MAX_OUTPUT_MIB * 1024 * 1024,
   })
   return stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout
 }
