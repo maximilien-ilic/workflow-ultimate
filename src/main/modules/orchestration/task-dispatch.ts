@@ -14,13 +14,20 @@ import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { branchExists, branchForLocalTask, createWorktree, defaultBranchRef, issueBranch, listWorktrees } from '../projects/worktrees'
 import { parseTaskRow, taskColumns } from './tasks'
 
-type DispatchRequest = IpcRequest<'tasks:dispatch'>
+export type DispatchRequest = IpcRequest<'tasks:dispatch'> & {
+  recovery?: { sessionId: string; branch: string; path: string }
+}
+
+export function isUnresumableCodex(db: DatabaseSync, id: string): boolean {
+  return Boolean(db.prepare(`SELECT 1 FROM agent_sessions
+    WHERE id = ? AND agent = 'codex' AND external_id IS NULL AND state != 'done'`).get(id))
+}
 type DispatchTask = Task & { branch: string | null; sessionId: string | null; sessionState: AgentState | null }
 const terminalSize = { cols: 120, rows: 30 }
 const taskInstructions = 'Lis AGENTS.md avant de commencer.\nSpécification : [docs/SPEC.md](docs/SPEC.md)'
 
 export function readDispatchTask(
-  db: DatabaseSync, { projectId, id }: DispatchRequest, isOpen: AgentSessions['isOpen'],
+  db: DatabaseSync, { projectId, id, agent, recovery }: DispatchRequest, isOpen: AgentSessions['isOpen'],
 ): DispatchTask {
   const row = db
     .prepare(
@@ -33,6 +40,11 @@ export function readDispatchTask(
     .get(projectId, id) as Record<string, unknown> | undefined
   if (!row) throw new Error(`Tâche inconnue (${id})`)
   const task = parseTaskRow(row) as DispatchTask
+  if (recovery) {
+    if (task.status === 'doing' && task.branch === recovery.branch && task.sessionId === recovery.sessionId &&
+      agent === 'codex' && !isOpen(recovery.sessionId) && isUnresumableCodex(db, recovery.sessionId)) return task
+    throw new Error('La session ou la branche à récupérer a changé.')
+  }
   const canReplace = !task.sessionId || (task.sessionState === 'error' && !isOpen(task.sessionId))
   if (task.status !== 'todo' || !canReplace) throw new Error('Cette tâche a déjà été prise en charge.')
   return task
@@ -57,8 +69,9 @@ async function taskBranch(repo: string, task: DispatchTask): Promise<string> {
   return issueBranch(repo, task.issueNumber, issue[1])
 }
 
-async function worktreeForBranch(repo: string, branch: string): Promise<string> {
+async function worktreeForBranch(repo: string, branch: string, expectedPath?: string): Promise<string> {
   const existing = (await listWorktrees(repo)).find((worktree) => worktree.branch === branch)
+  if (expectedPath && existing?.path !== expectedPath) throw new Error('Le worktree à récupérer a changé.')
   if (!existing) {
     const workspaces = projectWorkspaces()
     if (await branchExists(repo, branch)) return createWorktree(repo, workspaces, { branch, create: false })
@@ -124,8 +137,8 @@ export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions,
     const task = readDispatchTask(db, request, agents.isOpen)
     const repo = await checkedProjectPath(db, request.projectId)
     const branch = await taskBranch(repo, task)
-    reserveBranch(db, request, branch)
-    const cwd = await worktreeForBranch(repo, branch)
+    if (!request.recovery) reserveBranch(db, request, branch)
+    const cwd = await worktreeForBranch(repo, branch, request.recovery?.path)
     if (!hasSlot()) return false
     if (owner.isDestroyed()) throw new Error('La fenêtre qui a demandé l’envoi est fermée.')
     // La préparation du worktree a pu laisser le temps de reprendre l’ancienne session.

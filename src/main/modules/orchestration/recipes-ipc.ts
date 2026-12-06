@@ -6,7 +6,7 @@ import { createChangeFeed } from './change-feed'
 import { checkWorktree, openPullRequest, runTests } from './recipe-env'
 import { createStepRunners } from './recipe-steps'
 import { createRecipes, type RecipeState } from './recipes'
-import { prepareTaskWorktree } from './task-dispatch'
+import { isUnresumableCodex, prepareTaskWorktree } from './task-dispatch'
 import type { registerTaskHandlers } from './ipc'
 
 type Tasks = Pick<ReturnType<typeof registerTaskHandlers>, 'enqueueDispatch' | 'isQueued' | 'cancelDispatch' | 'dispatchFailure'>
@@ -23,9 +23,14 @@ export function registerRecipes(db: DatabaseSync, agents: Pick<AgentSessions, 'i
     taskSession,
     agentState: (id) => (db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(id) as { state: AgentState } | undefined)?.state,
     isOpen: agents.isOpen,
+    unresumableCodex: (id) => isUnresumableCodex(db, id),
     isQueued: tasks.isQueued,
     dispatchFailure: ({ projectId, taskId }) => tasks.dispatchFailure(projectId, taskId),
-    enqueue: ({ projectId, taskId, agent }, owner) => tasks.enqueueDispatch({ projectId, id: taskId, agent }, owner),
+    enqueue: ({ projectId, taskId, agent, branch, worktreePath }, owner, sessionId) => {
+      if (sessionId && (!branch || !worktreePath)) throw new Error('Worktree de la recette à récupérer introuvable.')
+      const recovery = sessionId && branch && worktreePath ? { sessionId, branch, path: worktreePath } : undefined
+      tasks.enqueueDispatch({ projectId, id: taskId, agent, recovery }, owner)
+    },
     cancelDispatch: tasks.cancelDispatch,
     checkWorktree: (run) => checkWorktree(db, run),
     runTests,

@@ -18,6 +18,7 @@ const env = {
   taskSession: () => session,
   agentState: () => state,
   isOpen: () => open,
+  unresumableCodex: () => false,
   isQueued: () => queued,
   dispatchFailure: vi.fn(),
   enqueue: vi.fn(),
@@ -75,6 +76,23 @@ it('étape agent : une session non terminée sans agent vivant demande une récu
   state = 'working'
   open = true
   await expect(runners.agent(run, signal, owner)).resolves.toMatchObject({ kind: 'waiting' })
+})
+
+it('récupère un premier tour Codex perdu seulement après confirmation et un seul lancement', async () => {
+  const localEnv = { ...env, unresumableCodex: () => true }
+  const { runners } = createStepRunners(localEnv)
+  session = 'codex-perdu'
+  state = 'working'
+  open = false
+  const outcome = await runners.agent(run, signal, owner)
+  expect(outcome).toMatchObject({ kind: 'failed', detail: expect.stringMatching(/nouvelle session.*worktree/) })
+  expect(env.enqueue).not.toHaveBeenCalled()
+
+  const resumed = { ...run, detail: outcome.detail! }
+  await expect(runners.agent(resumed, signal, owner)).resolves.toMatchObject({ kind: 'waiting' })
+  queued = true
+  await expect(runners.agent({ ...run, detail: '' }, signal, owner)).resolves.toMatchObject({ kind: 'waiting' })
+  expect(env.enqueue).toHaveBeenCalledExactlyOnceWith(resumed, owner, 'codex-perdu')
 })
 
 it('étape agent : un lancement refusé fait échouer la recette puis la reprise remet en file', async () => {

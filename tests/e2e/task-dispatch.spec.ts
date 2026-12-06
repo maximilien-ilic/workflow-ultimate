@@ -380,3 +380,58 @@ test('recette : chaque étape est visible, un échec de tests arrête la recette
     await app.close()
   }
 })
+
+test('recette : récupère un premier tour Codex perdu dans le même worktree après confirmation', async () => {
+  const first = await launchTaskProject(undefined, { WU_FAKE_AGENT_SCENARIO: 'working' })
+  const { projectId } = first
+  const getAgents = (page: Page) => page.evaluate(() => window.wu.invoke('agents:list', {}))
+  let previous: Awaited<ReturnType<typeof getAgents>>[number]
+  try {
+    await first.page.evaluate(async (id) => {
+      const tasks = await window.wu.invoke('tasks:create', { projectId: id, title: 'Récupération Codex', body: '' })
+      await window.wu.invoke('recipes:start', { projectId: id, taskId: tasks[0]!.id, agent: 'codex' })
+    }, projectId)
+    await expect.poll(async () => (await getAgents(first.page))[0]?.state).toBe('working')
+    previous = (await getAgents(first.page))[0]!
+    await expect.poll(async () => {
+      using db = new DatabaseSync(join(dir, 'data/workflow-ultimate/app.db'), { readOnly: true })
+      return db.prepare('SELECT agent_session_id FROM tasks WHERE project_id = ?').get(projectId)?.agent_session_id
+    }).toBe(previous.id)
+    writeFileSync(join(previous.cwd, 'travail-local.txt'), 'à conserver')
+  } finally {
+    await first.app.close()
+  }
+
+  // Reproduit les dernières lignes durables d’un arrêt brutal, sans lancer un deuxième agent.
+  {
+    using db = new DatabaseSync(join(dir, 'data/workflow-ultimate/app.db'))
+    db.prepare("UPDATE agent_sessions SET state = 'working', external_id = NULL WHERE id = ?").run(previous.id)
+    db.prepare("UPDATE recipe_runs SET status = 'running', step = 'agent' WHERE project_id = ?").run(projectId)
+  }
+
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'working',
+  }))
+  try {
+    const page = await app.firstWindow()
+    const board = await openBoard(page)
+    const recipe = board.getByRole('region', { name: 'Recettes' })
+    const resume = recipe.getByRole('button', { name: 'Reprendre la recette' })
+    await resume.click()
+    await expect(recipe).toContainText('nouvelle session dans le même worktree')
+    expect((await getAgents(page)).map(({ id }) => id)).toEqual([previous.id])
+
+    await resume.click()
+    await expect.poll(async () => (await getAgents(page)).length).toBe(2)
+    const replacement = (await getAgents(page)).find(({ id }) => id !== previous.id)!
+    expect(replacement.cwd).toBe(previous.cwd)
+    expect(readFileSync(join(replacement.cwd, 'travail-local.txt'), 'utf8')).toBe('à conserver')
+    await expect.poll(async () => {
+      using db = new DatabaseSync(join(dir, 'data/workflow-ultimate/app.db'), { readOnly: true })
+      return db.prepare('SELECT agent_session_id FROM tasks WHERE project_id = ?').get(projectId)?.agent_session_id
+    }).toBe(replacement.id)
+  } finally {
+    await app.close()
+  }
+})
