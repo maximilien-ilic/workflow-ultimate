@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { electronOptions } from './electron-profile'
 
 let dir: string
@@ -83,31 +83,44 @@ test('« Plus tard » laisse le dépôt intact', async () => {
   }
 })
 
+type Gate = { release: (id: string) => Promise<void>; waiting: (id: string) => Promise<number> }
+
+// Chaque aperçu reste en attente côté main jusqu'à ce que le test libère son projet.
+async function gatePreviews(app: ElectronApplication): Promise<Gate> {
+  await app.evaluate(({ ipcMain }) => {
+    const pending: { projectId: string; release: () => void }[] = []
+    Object.assign(globalThis, {
+      waitingPreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).length,
+      releasePreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).forEach((item) => item.release()),
+    })
+    ipcMain.removeHandler('projects:templatePreview')
+    ipcMain.handle('projects:templatePreview', (_event, { projectId }: { projectId: string }) =>
+      new Promise((resolve) => pending.push({
+        projectId,
+        release: () => resolve({ entryMissing: true, files: ['AGENTS.md'], testCommand: null }),
+      })))
+  })
+  type Globals = { releasePreviews: (id: string) => void; waitingPreviews: (id: string) => number }
+  return {
+    release: (id) => app.evaluate((_electron, projectId) => (globalThis as unknown as Globals).releasePreviews(projectId), id),
+    waiting: (id) => app.evaluate((_electron, projectId) => (globalThis as unknown as Globals).waitingPreviews(projectId), id),
+  }
+}
+
+const addProjects = (page: Page, paths: string[]) => page.evaluate(async (list) => {
+  const added = []
+  for (const path of list) added.push(await window.wu.invoke('projects:add', { path }))
+  return added.map((project) => (project as { id: string }).id)
+}, paths)
+
 test('une réponse tardive ne remplace ni l’aperçu demandé ensuite ni le projet visé par « Créer la branche »', async () => {
   const alpha = makeRepo(undefined, 'alpha')
   const beta = makeRepo(undefined, 'beta')
   const app = await _electron.launch(electronOptions(dir))
   try {
     const page = await app.firstWindow()
-    // Chaque aperçu reste en attente jusqu'à ce que le test libère son projet.
-    await app.evaluate(({ ipcMain }) => {
-      const pending: { projectId: string; release: () => void }[] = []
-      Object.assign(globalThis, {
-        waitingPreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).length,
-        releasePreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).forEach((item) => item.release()),
-      })
-      ipcMain.removeHandler('projects:templatePreview')
-      ipcMain.handle('projects:templatePreview', (_event, { projectId }: { projectId: string }) =>
-        new Promise((resolve) => pending.push({
-          projectId,
-          release: () => resolve({ entryMissing: true, files: ['AGENTS.md'], testCommand: null }),
-        })))
-    })
-    const ids = await page.evaluate(async (paths) => {
-      const added = []
-      for (const path of paths) added.push(await window.wu.invoke('projects:add', { path }))
-      return added.map((project) => (project as { id: string }).id)
-    }, [alpha, beta])
+    const gate = await gatePreviews(app)
+    const ids = await addProjects(page, [alpha, beta])
     await page.reload()
     const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
     // Les aperçus automatiques d'alpha puis de beta restent en attente ; on demande ensuite celui de beta.
@@ -118,15 +131,11 @@ test('une réponse tardive ne remplace ni l’aperçu demandé ensuite ni le pro
     const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
     await palette.getByRole('combobox').fill('Proposer le gabarit du projet')
     await palette.getByRole('combobox').press('Enter')
-    const release = (id: string) => app.evaluate((_electron, projectId) =>
-      (globalThis as unknown as { releasePreviews: (id: string) => void }).releasePreviews(projectId), id)
-    const waiting = (id: string) => app.evaluate((_electron, projectId) =>
-      (globalThis as unknown as { waitingPreviews: (id: string) => number }).waitingPreviews(projectId), id)
-    await expect.poll(() => waiting(ids[1]!)).toBe(2) // aperçu automatique, puis demande manuelle
-    await release(ids[1]!)
+    await expect.poll(() => gate.waiting(ids[1]!)).toBe(2) // aperçu automatique, puis demande manuelle
+    await gate.release(ids[1]!)
     const dialog = page.getByRole('region', { name: 'Gabarit du projet' })
     await expect(dialog.getByRole('heading')).toHaveText('Gabarit du projet beta')
-    await release(ids[0]!)
+    await gate.release(ids[0]!)
     await page.waitForTimeout(300) // laisse à la réponse tardive le temps d'arriver
     await expect(dialog.getByRole('heading')).toHaveText('Gabarit du projet beta')
     expect(await page.evaluate(() => localStorage.getItem('wu.template-proposed'))).toBeNull()
@@ -134,6 +143,28 @@ test('une réponse tardive ne remplace ni l’aperçu demandé ensuite ni le pro
     await expect(dialog.getByRole('status')).toContainText('chore/structure-')
     expect(git(beta, 'branch', '--list', 'chore/*')).not.toBe('')
     expect(git(alpha, 'branch', '--list', 'chore/*')).toBe('')
+  } finally {
+    await app.close()
+  }
+})
+
+test('une réponse automatique tardive est écartée quand le nouveau projet n’a aucun aperçu à proposer', async () => {
+  const alpha = makeRepo(undefined, 'alpha')
+  const beta = makeRepo(undefined, 'beta')
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    const gate = await gatePreviews(app)
+    const ids = await addProjects(page, [alpha, beta])
+    const proposed = JSON.stringify([ids[1]]) // beta a déjà reçu sa proposition : aucun aperçu automatique
+    await page.evaluate((value) => localStorage.setItem('wu.template-proposed', value), proposed)
+    await page.reload()
+    await expect.poll(() => gate.waiting(ids[0]!)).toBe(1) // l'aperçu automatique d'alpha reste en attente
+    await page.getByRole('tree', { name: 'Projets et worktrees' }).getByRole('treeitem', { level: 2 }).nth(1).click()
+    await gate.release(ids[0]!)
+    await page.waitForTimeout(300) // laisse à la réponse tardive le temps d'arriver
+    await expect(page.getByRole('region', { name: 'Gabarit du projet' })).toBeHidden()
+    expect(await page.evaluate(() => localStorage.getItem('wu.template-proposed'))).toBe(proposed)
   } finally {
     await app.close()
   }

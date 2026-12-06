@@ -62,6 +62,11 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
     })
   }, [load])
 
+  // Changer de projet écarte les réponses en attente du précédent, même si le nouveau n'a rien à proposer.
+  useEffect(() => {
+    latest.current++
+  }, [projectId])
+
   useEffect(() => {
     if (projectId && addedAt !== undefined && Date.now() - addedAt < PROPOSAL_WINDOW_MS && !readProposed().includes(projectId))
       request(projectId, name, true)
