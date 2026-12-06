@@ -19,11 +19,11 @@ function assertSessionWorktree(db: DatabaseSync, sessionId: string, worktree: st
 
 // Fin de tour d'un agent (hook Stop / notify) : un point de reprise dans le worktree de sa session.
 // Un échec ne doit jamais gêner la suite des événements de l'agent.
-export async function checkpointAfterTurn(db: DatabaseSync, sessionId: string): Promise<void> {
+export async function checkpointAfterTurn(db: DatabaseSync, sessionId: string): Promise<string | undefined> {
   const worktree = sessionWorktree(db, sessionId)
   if (!worktree) return
   try {
-    await createCheckpoint(worktree, sessionId)
+    if (await createCheckpoint(worktree, sessionId)) return worktree
   } catch (error) {
     console.warn('Impossible d’enregistrer le point de reprise de l’agent :', error)
   }
