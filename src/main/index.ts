@@ -17,7 +17,8 @@ import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
-import { registerProjectHandlers } from './modules/projects/ipc'
+import { projectWorkspaces, registerProjectHandlers } from './modules/projects/ipc'
+import { registerRestructureHandlers } from './modules/projects/restructure-ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
 import { registerReviewHandlers } from './modules/review/ipc'
@@ -134,6 +135,7 @@ async function startWhenReady(): Promise<void> {
     bins: agentBins,
   })
   registerPlannerHandlers(db, agentBins)
+  registerRestructureHandlers(db, agentBins, projectWorkspaces)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')
   const knowledge = registerKnowledgeHandlers(db, process.env['WU_GRAPHIFY_BIN'] || 'graphify')
   const tasks = registerTaskHandlers(db, agents,

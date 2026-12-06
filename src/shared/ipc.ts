@@ -76,6 +76,24 @@ export const plannedTaskSizes = ['small', 'medium', 'large'] as const
 export const plannedTaskSchema = z.object({ ...taskDraft, size: z.enum(plannedTaskSizes) })
 export type PlannedTask = z.infer<typeof plannedTaskSchema>
 
+// Restructuration d'un projet (#472) : chemins relatifs au dépôt, sans « .. », sans chemin absolu ni dossier Git.
+export const migrationRoles = ['catalog', 'contract', 'factory', 'product', 'dead'] as const
+export const MAX_MIGRATION_ROWS = 200
+export const ARCHIVE_FOLDER = '_archive'
+const MAX_REPO_PATH_LENGTH = 512
+const MAX_REFERRERS = 100
+const UNSAFE_PATH = /^\/|\\|\0|(^|\/)(\.|\.\.|)(\/|$)|(^|\/)\.git(\/|$)/
+export const repoPath = z.string().min(1).max(MAX_REPO_PATH_LENGTH).refine((path) => !UNSAFE_PATH.test(path), 'chemin hors du dépôt ou invalide')
+export const migrationRowSchema = z.strictObject({
+  oldPath: repoPath,
+  newPath: repoPath,
+  role: z.enum(migrationRoles),
+  referrers: z.array(repoPath).max(MAX_REFERRERS),
+}).refine((row) => row.oldPath !== row.newPath, 'ancien et nouveau chemin identiques')
+export type MigrationRow = z.infer<typeof migrationRowSchema>
+// Le main garde la carte analysée (et son SHA) sous `planId` ; l'application ne reçoit que cet identifiant et des index de lignes.
+export type RestructurePlan = { planId: string; rows: MigrationRow[] }
+
 export const MAX_MULTI_SEND_AGENTS = 20
 export const recipeSteps = ['worktree', 'agent', 'tests', 'pr'] as const
 const queuedPromptId = z.number().int().positive()
@@ -139,6 +157,10 @@ export const ipcRequestSchemas = {
   'projects:templateApply': z.strictObject({ projectId: z.uuid() }),
   'projects:structureAudit': z.strictObject({ projectId: z.uuid() }),
   'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds) }),
+  'projects:restructurePlan': z.strictObject({ projectId: z.uuid(), agent: agentKind }),
+  'projects:restructureApply': z.strictObject({
+    projectId: z.uuid(), planId: z.uuid(), indexes: z.array(z.number().int().min(0)).min(1).max(MAX_MIGRATION_ROWS),
+  }),
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
@@ -437,6 +459,8 @@ export type PickResult = { added: Project[]; rejected: { path: string; reason: s
 // Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
 export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }
 export type ProjectBranch = { worktreePath: string; branch: string; files: string[] }
+// Restructuration : la branche, puis la PR si le push et `gh` ont réussi (sinon la raison, la branche reste à relire).
+export type RestructureResult = ProjectBranch & { pullRequestUrl: string | null; pullRequestError: string | null }
 // Bilan de structure : un point par bonne pratique ; `files` = fichiers du gabarit qui le corrigeraient (vide : pas de correction automatique).
 export type StructureCheckId = (typeof structureCheckIds)[number]
 export type ProjectAuditItem = { id: StructureCheckId; label: string; ok: boolean; detail: string; files: string[] }
@@ -473,6 +497,8 @@ interface IpcResponses {
   'projects:templateApply': ProjectBranch
   'projects:structureAudit': ProjectAuditItem[]
   'projects:structureFix': ProjectBranch
+  'projects:restructurePlan': RestructurePlan
+  'projects:restructureApply': RestructureResult
   'worktrees:list': Worktree[]
   'worktrees:status': { path: string; status: GitStatus | null }[]
   'worktrees:snapshot': (Worktree & { status: GitStatus | null })[]
