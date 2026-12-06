@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import { z } from 'zod'
 import { ARCHIVE_FOLDER, MAX_MIGRATION_ROWS, migrationRowSchema, type MigrationRow } from '../../../shared/ipc'
-import { extractJson } from '../orchestration/planner'
+import { jsonBlocks } from '../orchestration/planner'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { refReader } from './project-read'
 
@@ -39,12 +39,21 @@ function archiveDead(item: unknown): unknown {
 
 const mapSchema = z.array(migrationRowSchema).min(1, 'aucune ligne').max(MAX_MIGRATION_ROWS, `plus de ${MAX_MIGRATION_ROWS} lignes`)
 
+const mapOf = (block: unknown) => {
+  const list = Array.isArray(block) ? block : (block as { migration?: unknown } | null)?.migration
+  return Array.isArray(list) ? list.map(archiveDead) : list
+}
+
+// Le premier bloc JSON qui respecte le schéma gagne ; sinon on rend l'erreur du premier bloc trouvé.
 export function parseMigrationMap(output: string): MigrationRow[] {
-  const json = extractJson(output, INVALID)
-  const list = Array.isArray(json) ? json : (json as { migration?: unknown } | null)?.migration
-  const parsed = mapSchema.safeParse(Array.isArray(list) ? list.map(archiveDead) : list)
-  if (!parsed.success) throw new Error(`${INVALID} : ${z.prettifyError(parsed.error)}`)
-  return parsed.data
+  let firstError: z.ZodError | undefined
+  for (const block of jsonBlocks(output)) {
+    const parsed = mapSchema.safeParse(mapOf(block))
+    if (parsed.success) return parsed.data
+    firstError ??= parsed.error
+  }
+  if (firstError) throw new Error(`${INVALID} : ${z.prettifyError(firstError)}`)
+  throw new Error(`${INVALID} : aucune liste JSON valide dans la réponse de l’agent.`)
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
