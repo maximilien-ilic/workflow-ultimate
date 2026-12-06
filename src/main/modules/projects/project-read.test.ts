@@ -1,4 +1,4 @@
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -52,8 +52,9 @@ describe('rewriteRegular', () => {
 
   it('ne touche pas un fichier remplacé entre la lecture et l’écriture', async () => {
     const { identity } = await identityOf('docs/a.md')
-    rmSync(file('docs/a.md'))
-    writeFileSync(file('docs/a.md'), 'autre fichier\n')
+    // Le remplaçant existe avant le renommage : son inode ne peut pas être celui, libéré, du fichier lu.
+    writeFileSync(file('docs/autre.md'), 'autre fichier\n')
+    renameSync(file('docs/autre.md'), file('docs/a.md'))
     expect(await rewriteRegular(root, 'docs/a.md', 'après\n', identity)).toBe(false)
     expect(readFileSync(file('docs/a.md'), 'utf8')).toBe('autre fichier\n')
     expect(readdirSync(file('docs'))).toEqual(['a.md'])
