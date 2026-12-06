@@ -83,6 +83,36 @@ function repoWithChange(dir: string, name: string, branch: string, line: string)
   return repo
 }
 
+test('@diff indique un worktree propre et tronque un patch de plus de 16 Mio', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet')
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args])
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init')
+
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate(path => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    await page.keyboard.press('Control+Alt+Shift+k')
+    const dialog = page.getByRole('dialog', { name: 'Composer un prompt' })
+    const diff = dialog.getByRole('button', { name: '@diff' })
+    await diff.click()
+    await expect(dialog.getByRole('alert')).toContainText('Aucun fichier modifié.')
+
+    writeFileSync(join(repo, 'note.txt'), 'ligne témoin\n')
+    const largeLine = 'x'.repeat(1023) + '\n'
+    writeFileSync(join(repo, 'volume.txt'), largeLine.repeat(17 * 1024))
+    git('add', 'note.txt', 'volume.txt')
+    await diff.click()
+    await expect(dialog.getByLabel('Prompt', { exact: true }))
+      .toHaveValue(/\+ligne témoin[\s\S]+\[… diff tronqué\]\s*$/)
+  } finally {
+    await app.close()
+  }
+})
+
 test('le contexte du composeur suit le worktree du destinataire', async ({ profileDir }) => {
   const repoA = repoWithChange(profileDir, 'projet-a', 'branche-a', 'ligne alpha')
   const repoB = repoWithChange(profileDir, 'projet-b', 'branche-b', 'ligne bravo')
