@@ -28,7 +28,8 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
   if (sessionId && !target) setDraft({ ...draft, sessionId: '' })
   const runAt = parseLocalDateTime(when)
   const titles = new Map(sessions.map(([, info]) => [info.sessionId, info.title]))
-  const items = scheduled.filter(({ kind }) => kind === 'prompt').slice(0, SHOWN_ITEMS)
+  const items = scheduled.filter(({ kind }) => kind === 'prompt')
+    .filter(({ state }, index) => state === 'pending' || index < SHOWN_ITEMS)
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -44,6 +44,17 @@ it('envoie le prompt à l’heure prévue, une seule fois', async () => {
   expect(states(scheduler)).toEqual(['sent'])
 })
 
+it('liste tous les envois en attente au-delà du plafond de l’historique', () => {
+  const scheduler = make()
+  const recent = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Annulé', runAt: START + 1 })
+  scheduler.cancel(recent.id)
+  const pending = Array.from({ length: 51 }, (_, index) =>
+    scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Suite', runAt: START + index + 10 }),
+  )
+
+  expect(scheduler.list()).toEqual([...pending, { ...recent, state: 'cancelled' }])
+})
+
 it('note l’échec sans réessayer', async () => {
   send.mockRejectedValue(new Error('agent occupé'))
   const scheduler = make()
