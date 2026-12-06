@@ -40,12 +40,12 @@ async function migrate(root: string, rows: MigrationRow[]): Promise<string[]> {
   const changed: string[] = []
   for (const referrer of new Set(rows.flatMap((row) => row.referrers))) {
     const file = await readRegularBytes(root, referrer)
-    if (typeof file === 'string') throw new Error(`${referrer} n’est pas un fichier ordinaire lisible dans le worktree (lien, taille ou type).`)
+    if (typeof file === 'string') throw new Error(`${referrer} n’est pas un fichier ordinaire lisible dans le worktree (lien, inode partagé, taille ou type).`)
     const text = decodeUtf8(file.bytes)
     const final = moved.get(referrer) ?? referrer
     const next = rewriteReferences(text, referrer, final, rows)
     if (next === text) continue
-    if (!(await rewriteRegular(root, referrer, next))) throw new Error(`${referrer} n’a pas pu être réécrit (lien symbolique ou type inattendu).`)
+    if (!(await rewriteRegular(root, referrer, next, file.identity))) throw new Error(`${referrer} n’a pas pu être réécrit (fichier remplacé ou lien).`)
     changed.push(final)
   }
   for (const { oldPath, newPath } of rows) {

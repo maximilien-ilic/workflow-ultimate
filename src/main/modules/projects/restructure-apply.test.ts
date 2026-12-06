@@ -160,6 +160,15 @@ describe('applyRestructure', () => {
     expect(git(repo, 'branch', '--list')).toBe('* main')
   })
 
+  it('refuse un référent dont l’inode est partagé avec un fichier hors du worktree', async () => {
+    const outside = join(dir, 'dehors.md')
+    writeFileSync(outside, 'ne pas toucher : notes/plan.md\n')
+    afterCheckout(`[ -f README.md ] && rm README.md && ln '${outside}' README.md; exit 0`)
+    await expect(apply(row())).rejects.toThrow(/README\.md/)
+    expect(readFileSync(outside, 'utf8')).toBe('ne pas toucher : notes/plan.md\n')
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+  })
+
   it('refuse un référent devenu trop gros dans le worktree', async () => {
     afterCheckout('[ -f README.md ] && head -c 1100000 /dev/zero | tr "\\0" "a" >> README.md; exit 0')
     await expect(apply(row())).rejects.toThrow(/README\.md/)

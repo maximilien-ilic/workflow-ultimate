@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
-import { lstat, open, realpath, type FileHandle } from 'node:fs/promises'
-import { dirname, join, sep } from 'node:path'
+import { chmod, lstat, open, realpath, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { basename, dirname, join, sep } from 'node:path'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { defaultBranchRef } from './worktrees'
 
@@ -55,39 +56,73 @@ async function openRegular(root: string, path: string, flags: number): Promise<O
   return handle ? { handle } : 'unreadable'
 }
 
-// Octets bruts d'un fichier régulier d'au plus MAX_READ_BYTES, lu par le descripteur déjà contrôlé.
-export async function readRegularBytes(root: string, path: string): Promise<{ bytes: Buffer } | 'absent' | 'unreadable'> {
-  const opened = await openRegular(root, path, constants.O_RDONLY)
-  if (typeof opened === 'string') return opened
+// Lit au plus MAX_READ_BYTES octets : un fichier qui grossit après le contrôle de taille n'est jamais lu en entier.
+async function readBounded(handle: FileHandle): Promise<Buffer | null> {
+  const buffer = Buffer.alloc(MAX_READ_BYTES + 1)
+  let length = 0
+  while (length < buffer.length) {
+    const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length)
+    if (bytesRead === 0) break
+    length += bytesRead
+  }
+  return length > MAX_READ_BYTES ? null : buffer.subarray(0, length)
+}
+
+type Identity = { dev: number; ino: number }
+type Read = { bytes: Buffer; identity: Identity }
+
+async function readOpened(handle: FileHandle, exclusive: boolean): Promise<Read | 'unreadable'> {
   try {
-    const info = await opened.handle.stat()
-    return info.isFile() && info.size <= MAX_READ_BYTES ? { bytes: await opened.handle.readFile() } : 'unreadable'
+    const info = await handle.stat()
+    if (!info.isFile() || info.size > MAX_READ_BYTES || (exclusive && info.nlink > 1)) return 'unreadable'
+    const bytes = await readBounded(handle)
+    return bytes ? { bytes, identity: { dev: info.dev, ino: info.ino } } : 'unreadable'
   } catch {
     return 'unreadable'
   } finally {
-    await opened.handle.close()
+    await handle.close()
   }
+}
+
+// Octets bruts et identité (dev, ino) d'un fichier régulier d'au plus MAX_READ_BYTES, lu par le descripteur contrôlé.
+// Un inode partagé par un lien physique est refusé : le fichier pourrait vivre aussi hors de `root`.
+export async function readRegularBytes(root: string, path: string): Promise<Read | 'absent' | 'unreadable'> {
+  const opened = await openRegular(root, path, constants.O_RDONLY)
+  return typeof opened === 'string' ? opened : readOpened(opened.handle, true)
 }
 
 // Lit un fichier du dossier de travail seulement s'il est régulier, d'au plus MAX_READ_BYTES, et s'il
 // se trouve dans `root` : un lien symbolique ou un tube nommé n'est jamais ouvert en lecture bloquante.
 export async function readRegular(root: string, path: string): Promise<FileContents> {
-  const file = await readRegularBytes(root, path)
-  return typeof file === 'string' ? file : { text: file.bytes.toString('utf8') }
+  const opened = await openRegular(root, path, constants.O_RDONLY)
+  if (typeof opened === 'string') return opened
+  const read = await readOpened(opened.handle, false)
+  return read === 'unreadable' ? read : { text: read.bytes.toString('utf8') }
 }
 
-// Remplace le contenu d'un fichier régulier existant : même ouverture sans lien, type contrôlé avant de tronquer.
-export async function rewriteRegular(root: string, path: string, text: string): Promise<boolean> {
-  const opened = await openRegular(root, path, constants.O_WRONLY)
-  if (typeof opened === 'string') return false
+const sameFile = (info: { dev: number; ino: number; nlink: number; isFile: () => boolean }, identity: Identity) =>
+  info.isFile() && info.nlink === 1 && info.dev === identity.dev && info.ino === identity.ino
+
+// Remplace un fichier lu plus tôt, sans jamais modifier son inode : le nouveau contenu va dans un fichier temporaire
+// du même dossier (même mode), renommé par-dessus. Le chemin doit toujours désigner le fichier lu (dev, ino) et
+// n'avoir qu'un lien, vérifiés juste avant le renommage. Sinon rien n'est écrit et la fonction rend false.
+// shortcut: Node n'a pas de renommage relatif à un descripteur de dossier ; une course entre cette dernière
+// vérification et le renommage reste possible. À revoir si le worktree peut être modifié par un autre processus.
+export async function rewriteRegular(root: string, path: string, text: string, identity: Identity): Promise<boolean> {
+  const full = join(root, path)
+  const temporary = join(dirname(full), `.${basename(path)}.wu-${randomUUID()}`)
   try {
-    if (!(await opened.handle.stat()).isFile()) return false
-    await opened.handle.truncate(0)
-    await opened.handle.writeFile(text)
+    const [realRoot, parent] = await Promise.all([realpath(root), realpath(dirname(full))])
+    if (parent !== realRoot && !parent.startsWith(realRoot + sep)) return false
+    const before = await lstat(full)
+    if (!sameFile(before, identity)) return false
+    await writeFile(temporary, text, { flag: 'wx', mode: before.mode & 0o777 })
+    await chmod(temporary, before.mode & 0o777)
+    if (!sameFile(await lstat(full), identity)) throw new Error('fichier remplacé')
+    await rename(temporary, full)
     return true
   } catch {
+    await unlink(temporary).catch(() => {})
     return false
-  } finally {
-    await opened.handle.close()
   }
 }
