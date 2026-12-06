@@ -21,38 +21,79 @@ export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: C
   return [...readOnlyArgs(agent, choice), '--', plannerPrompt(goal)]
 }
 
-const OPENERS: Record<string, string> = { '[': ']', '{': '}' }
+type Frame = {
+  start: number
+  close: ']' | '}'
+  next: 'first' | 'key' | 'colon' | 'value' | 'separator'
+}
 
-// Indexer les fins en une passe permet de reprendre après une ouverture non fermée.
-function balancedEnds(text: string): Int32Array {
+// Une chaîne peut s'arrêter sans guillemet à la fin de la ligne. JSON.parse valide
+// ensuite sa fermeture et ses échappements, sans rescanner la ligne pour chaque guillemet.
+const scalarToken = /"(?:[^"\\\r\n]|\\[^\r\n])*"?|true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+
+function readScalar(text: string, start: number): { end: number; valid: boolean } {
+  scalarToken.lastIndex = start
+  const token = scalarToken.exec(text)?.[0]
+  if (!token) return { end: start + 1, valid: false }
+  const end = scalarToken.lastIndex
+  if (token[0] !== '"') return { end, valid: true }
+  try {
+    JSON.parse(token)
+    return { end, valid: true }
+  } catch {
+    return { end, valid: false }
+  }
+}
+
+// Indexe seulement les conteneurs JSON valides. Une erreur de syntaxe écarte les
+// conteneurs encore ouverts, sans effacer ceux déjà lus ni relire leur contenu.
+function jsonBlockEnds(text: string): Int32Array {
   const ends = new Int32Array(text.length)
-  const stack: number[] = []
-  let inString = false
+  const stack: Frame[] = []
   for (let index = 0; index < text.length; index++) {
     const char = text.charAt(index)
-    if (inString) {
-      if (char === '\\') index++
-      else if (char === '"') inString = false
-    } else if (char === '"' && stack.length > 0) inString = true
-    else if (OPENERS[char]) stack.push(index)
-    else if (char === ']' || char === '}') {
-      const start = stack.pop()
-      if (start !== undefined && OPENERS[text.charAt(start)] === char) ends[start] = index + 1
-      else stack.length = 0
+    if (' \t\r\n'.includes(char)) continue
+    const frame = stack.at(-1)
+    if (frame) {
+      if (char === frame.close && (frame.next === 'first' || frame.next === 'separator')) {
+        ends[frame.start] = index + 1
+        stack.pop()
+        continue
+      }
+      if (frame.next === 'first') frame.next = frame.close === ']' ? 'value' : 'key'
+      if (frame.next === 'separator' && char === ',') {
+        frame.next = frame.close === ']' ? 'value' : 'key'
+        continue
+      }
+      if (frame.next === 'colon' && char === ':') {
+        frame.next = 'value'
+        continue
+      }
+      if (frame.next === 'value' && (char === '[' || char === '{')) {
+        frame.next = 'separator'
+      } else if (frame.next === 'value' || (frame.next === 'key' && char === '"')) {
+        const { end, valid } = readScalar(text, index)
+        index = end - 1
+        if (valid) frame.next = frame.next === 'key' ? 'colon' : 'separator'
+        else stack.length = 0
+        continue
+      } else {
+        stack.length = 0
+      }
     }
+    if (char === '[' || char === '{')
+      stack.push({ start: index, close: char === '[' ? ']' : '}', next: 'first' })
   }
   return ends
 }
 
-// Les blocs équilibrés sont lus entiers, sans chercher de plan à l'intérieur d'une autre structure.
+// Les blocs JSON sont lus entiers, sans chercher de plan à l'intérieur d'une autre structure.
 function* jsonBlocks(output: string): Generator<unknown> {
-  const ends = balancedEnds(output)
+  const ends = jsonBlockEnds(output)
   for (let start = 0; start < output.length; start++) {
     const end = ends[start]!
     if (!end) continue
-    try {
-      yield JSON.parse(output.slice(start, end))
-    } catch { /* texte entre crochets, pas du JSON : on cherche le bloc suivant */ }
+    yield JSON.parse(output.slice(start, end))
     start = end - 1
   }
 }
