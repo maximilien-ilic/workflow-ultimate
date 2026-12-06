@@ -25,7 +25,7 @@ export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, s
 }
 
 // Pendant un point de reprise, la saisie d'un terminal est retenue puis rejouée dans l'ordre : aucune Entrée
-// ni aucun collage ne peut démarrer un tour avant la fin de la capture. Au-delà des bornes, la saisie est refusée.
+// ni aucun collage ne peut démarrer un tour avant la fin de la capture. Au-delà des bornes, tout ce qui était retenu est abandonné et la saisie refusée.
 export const MAX_HELD_INPUT_CHARS = 512 * 1024
 export const MAX_HOLD_MS = 30_000
 const INPUT_REFUSED = 'Le point de reprise du tour précédent est en cours d’enregistrement : saisie refusée, réessayez dans un instant.'
@@ -57,7 +57,7 @@ export type Terminals = {
 export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
   const inputListeners: UserInputListener[] = []
-  const held = new Map<string, { since: number; chunks: string[]; size: number }>()
+  const held = new Map<string, { since: number; chunks: string[]; size: number; refused: boolean }>()
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -148,8 +148,20 @@ export function registerTerminalHandlers(host: PtyHost) {
     for (const listener of inputListeners) listener(id, data)
   }
 
+  // Au dépassement d'une borne, toute la saisie retenue est abandonnée : jamais de livraison partielle
+  // (un collage tronqué laisserait l'agent attendre sa fin). Le refus vaut jusqu'à la fin de la capture.
+  function retain(hold: NonNullable<ReturnType<typeof held.get>>, data: string) {
+    if (Date.now() - hold.since > MAX_HOLD_MS || hold.size + data.length > MAX_HELD_INPUT_CHARS) {
+      hold.refused = true
+      hold.chunks = []
+    }
+    if (hold.refused) throw new Error(INPUT_REFUSED)
+    hold.chunks.push(data)
+    hold.size += data.length
+  }
+
   function holdInput(id: string): () => void {
-    const hold = { since: Date.now(), chunks: [] as string[], size: 0 }
+    const hold = { since: Date.now(), chunks: [] as string[], size: 0, refused: false }
     held.set(id, hold)
     return () => {
       if (held.get(id) !== hold) return
@@ -193,12 +205,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     assertNotRestoring(owned(id, event.sender).cwd)
     const hold = held.get(id)
     if (!hold) writeUserInput(id, data)
-    else if (Date.now() - hold.since > MAX_HOLD_MS || hold.size + data.length > MAX_HELD_INPUT_CHARS)
-      throw new Error(INPUT_REFUSED)
-    else {
-      hold.chunks.push(data)
-      hold.size += data.length
-    }
+    else retain(hold, data)
     return null
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {

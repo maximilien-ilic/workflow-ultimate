@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import { chunksForWrite } from '../../../renderer/modules/terminals/chunks'
 import { whileRestoring } from '../projects/worktree-busy'
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
@@ -90,8 +91,6 @@ describe('saisie de l’utilisateur', () => {
   })
 })
 
-const MAX_WRITE_CHARS = 65_536 // borne d’une écriture terminal:write
-
 describe('saisie retenue pendant un point de reprise', () => {
   async function setup() {
     const host = Object.assign(new EventEmitter(), { send: vi.fn() })
@@ -134,19 +133,31 @@ describe('saisie retenue pendant un point de reprise', () => {
     expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
   })
 
-  it('refuse visiblement une saisie au-delà de la taille ou de la durée bornées', async () => {
+  async function expectAbandoned(chunks: string[], prepare: () => void = () => {}) {
+    const { host, terminals, typed, id, type } = await setup()
+    const release = terminals.holdInput(id)
+    await type(id, 'avant')
+    prepare()
+    const outcomes: boolean[] = []
+    for (const chunk of chunks) outcomes.push(await type(id, chunk).then(() => true, () => false))
+    expect(outcomes).toContain(false)
+    await expect(type(id, '\r')).rejects.toThrow(/point de reprise/)
+    release()
+    expect(host.send).not.toHaveBeenCalled()
+    expect(typed).not.toHaveBeenCalled()
+    await type(id, 'après')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
+  }
+
+  it('abandonne toute la saisie retenue quand un collage dépasse la taille, sans livraison partielle', async () => {
+    const paste = '\x1b[200~' + 'x'.repeat(MAX_HELD_INPUT_CHARS + 1024) + '\x1b[201~'
+    await expectAbandoned(chunksForWrite(paste))
+  })
+
+  it('abandonne toute la saisie retenue quand la capture dépasse la durée, sans livraison partielle', async () => {
     const clock = vi.spyOn(Date, 'now')
     try {
-      clock.mockReturnValue(1_000)
-      const { host, terminals, id, type } = await setup()
-      const release = terminals.holdInput(id)
-      const block = 'x'.repeat(MAX_WRITE_CHARS)
-      for (let held = 0; held < MAX_HELD_INPUT_CHARS; held += block.length) await type(id, block)
-      await expect(type(id, 'y')).rejects.toThrow(/point de reprise/)
-      clock.mockReturnValue(1_000 + MAX_HOLD_MS + 1)
-      await expect(type(id, '')).rejects.toThrow(/point de reprise/)
-      release()
-      expect(host.send).toHaveBeenCalledTimes(MAX_HELD_INPUT_CHARS / block.length)
+      await expectAbandoned(['\x1b[200~texte\x1b[201~'], () => clock.mockReturnValue(Date.now() + MAX_HOLD_MS + 1))
     } finally {
       clock.mockRestore()
     }
