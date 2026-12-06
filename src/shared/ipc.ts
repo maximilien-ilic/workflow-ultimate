@@ -545,3 +545,4 @@ export type TerminalEvent =
   | { type: 'host-restarted' }
 
 export type ReviewGuardAlert = { path: string; reason: string }
+export type CommitProgress = { projectId: string; worktreePath: string; output: string }
