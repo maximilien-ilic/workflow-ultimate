@@ -244,6 +244,25 @@ describe('envoi d’un prompt en file', () => {
     await vi.waitFor(() => expect(() => userTyped(first.terminalId, 'Suite\r')).not.toThrow())
   })
 
+  it('distingue un collage multiligne, même découpé, d’une Entrée pendant la capture', async () => {
+    let finish!: () => void
+    captureCheckpoint.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+    agents = setupAgents(captureCheckpoint)
+    const { terminalId, hook } = await startClaude()
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+
+    expect(() => userTyped(terminalId, '\x1b[200~première ligne\rdeuxième ligne\x1b[201~')).not.toThrow()
+    for (const chunk of ['\x1b[200~a\r', 'b\rc', 'd\x1b[201~']) expect(() => userTyped(terminalId, chunk)).not.toThrow()
+    expect(() => userTyped(terminalId, '\r')).toThrow(/point de reprise/)
+    // Un refus n'a rien écrit : un collage rejeté ne change pas l'état de collage suivi.
+    expect(() => userTyped(terminalId, '\x1b[200~x\x1b[201~\r')).toThrow(/point de reprise/)
+    expect(() => userTyped(terminalId, '\x1b[200~y\r')).not.toThrow()
+    expect(() => userTyped(terminalId, '\r')).not.toThrow()
+    expect(() => userTyped(terminalId, '\x1b[201~')).not.toThrow()
+    expect(() => userTyped(terminalId, '\r')).toThrow(/point de reprise/)
+    finish()
+  })
+
   it.each([
     ['démarre', []],
     ['travaille', ['prompt-submitted']],

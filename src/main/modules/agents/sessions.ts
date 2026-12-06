@@ -27,6 +27,7 @@ type Live = {
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
   checkpointsPending: number
+  inPaste?: boolean // un collage entre délimiteurs est ouvert : ses retours ne valident rien
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -75,9 +76,24 @@ export type AgentSessions = {
   promptable(sessionId: string): boolean
 }
 
+const PASTE_CLOSE = '\x1b[201~'
+
+// Analyse une saisie : une Entrée hors collage (sauf Alt+Entrée, qui édite le brouillon) peut lancer un tour.
+// xterm normalise les sauts de ligne collés en \r, et un grand collage arrive en plusieurs écritures.
+function scanInput(data: string, inPaste: boolean): { enter: boolean; inPaste: boolean } {
+  let enter = false
+  let rest = data
+  while (rest) {
+    const edge = inPaste ? PASTE_CLOSE : PASTE_START
+    const at = rest.indexOf(edge)
+    if (!inPaste) enter ||= (at < 0 ? rest : rest.slice(0, at)).replaceAll(ALT_ENTER, '').includes('\r')
+    if (at < 0) break
+    rest = rest.slice(at + edge.length)
+    inPaste = !inPaste
+  }
+  return { enter, inPaste }
+}
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
-// Une Entrée (hors Alt+Entrée, qui édite le brouillon) peut lancer un nouveau tour.
-const startsTurn = (data: string) => data.includes('\r') && data !== ALT_ENTER
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~\r'
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
@@ -205,7 +221,9 @@ export function registerAgentHandlers(
     const session = live.get(id)
     if (!session) return
     // Un nouveau tour pourrait modifier le worktree avant la fin de la capture du tour précédent.
-    if (session.checkpointsPending && startsTurn(data)) throw new Error(CHECKPOINT_PENDING)
+    const scan = scanInput(data, session.inPaste ?? false)
+    if (session.checkpointsPending && scan.enter) throw new Error(CHECKPOINT_PENDING)
+    session.inPaste = scan.inPaste
     session.lastEventAt = Date.now()
     // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
     // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
