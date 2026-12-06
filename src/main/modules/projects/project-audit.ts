@@ -93,8 +93,6 @@ async function checkNested({ root }: Context): Promise<Check> {
   const present = await Promise.all(folders.map((folder) => exists(join(root, folder, 'AGENTS.md'))))
   const missing = folders.filter((_, index) => !present[index])
   if (!missing.length) return fine('nested-agents', label, 'Aucun gros dossier sans AGENTS.md.')
-  if (missing.length > MAX_AUDIT_FILES)
-    return check('nested-agents', label, `Sans AGENTS.md : plus de ${MAX_AUDIT_FILES} dossiers, trop pour une correction automatique : à ajouter à la main.`)
   const templates = missing.map((folder) => ({ path: `${folder}/AGENTS.md`, content: render(folderAgents, { dir: folder }) }))
   return check('nested-agents', label, `Sans AGENTS.md : ${missing.join(', ')}.`, templates)
 }
@@ -184,17 +182,23 @@ async function blockingParent(root: string, baseRevision: string, path: string):
   return parents.find((_, index) => modes[index] !== null && modes[index] !== TREE_MODE)
 }
 
-// Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà, ou dont un parent y bloque, ne sont ni proposés ni écrits.
+// Pourquoi un fichier ne peut pas être ajouté sur la base, ou null s'il le peut.
+async function baseObstacle(root: string, baseRevision: string, path: string): Promise<string | null> {
+  const blocking = await blockingParent(root, baseRevision, path)
+  if (blocking) return `${blocking} n’est pas un dossier sur la branche de base : ${path} est à ajouter à la main.`
+  return (await entryMode(root, baseRevision, path)) === null ? null : `${path} est présent sur la branche de base, absent du checkout.`
+}
+
+// Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà, ou dont un parent y bloque, ne sont ni
+// proposés ni écrits. Le plafond du canal s'applique ensuite, sur ce qui reste à ajouter.
 async function limitToBase(root: string, baseRevision: string | null, item: Check): Promise<Check> {
-  if (!baseRevision || !item.templates.length) return item
-  const notes: string[] = []
-  const templates: TemplateFile[] = []
-  for (const file of item.templates) {
-    const blocking = await blockingParent(root, baseRevision, file.path)
-    if (blocking) notes.push(`${blocking} n’est pas un dossier sur la branche de base : ${file.path} est à ajouter à la main.`)
-    else if ((await entryMode(root, baseRevision, file.path)) !== null)
-      notes.push(`${file.path} est présent sur la branche de base, absent du checkout.`)
-    else templates.push(file)
+  if (!item.templates.length) return item
+  const obstacles = await Promise.all(item.templates.map((file) => (baseRevision ? baseObstacle(root, baseRevision, file.path) : null)))
+  const notes = obstacles.filter((note) => note !== null)
+  let templates = item.templates.filter((_, index) => obstacles[index] === null)
+  if (templates.length > MAX_AUDIT_FILES) {
+    notes.push(`Plus de ${MAX_AUDIT_FILES} fichiers à ajouter, trop pour une correction automatique : à ajouter à la main.`)
+    templates = []
   }
   if (!notes.length) return item
   return { ...item, detail: `${item.detail} ${notes.join(' ')}`, templates, files: templates.map((file) => file.path) }

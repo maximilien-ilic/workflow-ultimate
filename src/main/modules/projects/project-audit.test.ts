@@ -336,6 +336,16 @@ describe('branche de base', () => {
     await expect(applyAuditFix(repo, workspaces, 'nested-agents')).rejects.toThrow(/aucune correction/i)
   })
 
+  it('applique le plafond de fichiers après avoir écarté ceux qui existent déjà sur la base', async () => {
+    for (const name of ['a', 'b', 'c']) bigFolder(`src/${name}`)
+    write('src/a/AGENTS.md', 'a\n')
+    write('src/b/AGENTS.md', 'b\n')
+    commitAll()
+    checkoutWithout('src/a/AGENTS.md', 'src/b/AGENTS.md')
+    expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['src/c/AGENTS.md'] })
+    expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/c/AGENTS.md'])
+  })
+
   it('n’annonce pas un fichier dont un parent est un fichier ordinaire sur la base', async () => {
     write('docs', 'un fichier\n')
     commitAll()
