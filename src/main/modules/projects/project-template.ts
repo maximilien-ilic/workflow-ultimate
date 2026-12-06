@@ -35,7 +35,7 @@ export async function detectTestCommand(read: Reader): Promise<string | null> {
   return makefile && MAKE_TEST_TARGET.test(makefile) ? 'make test' : null
 }
 
-function render(content: string, values: Record<string, string>): string {
+export function render(content: string, values: Record<string, string>): string {
   return content.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '')
 }
 

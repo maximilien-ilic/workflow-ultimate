@@ -1,3 +1,6 @@
+import { constants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
+import { dirname, join, sep } from 'node:path'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { defaultBranchRef } from './worktrees'
 
@@ -31,4 +34,30 @@ export function refReader(repo: string, ref: string): Reader {
 
 export async function existsAtRef(repo: string, ref: string, path: string): Promise<boolean> {
   return (await gitAt(repo, ['ls-tree', '--name-only', ref, '--', path]).catch(() => '')) !== ''
+}
+
+export type FileContents = { text: string } | 'absent' | 'unreadable'
+
+// Lit un fichier du dossier de travail seulement s'il est régulier, d'au plus MAX_READ_BYTES, et s'il
+// se trouve dans `root` : un lien symbolique ou un tube nommé n'est jamais ouvert en lecture bloquante.
+export async function readRegular(root: string, path: string): Promise<FileContents> {
+  const full = join(root, path)
+  try {
+    const [realRoot, parent] = await Promise.all([realpath(root), realpath(dirname(full))])
+    if (parent !== realRoot && !parent.startsWith(realRoot + sep)) return 'unreadable'
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR'
+      ? 'absent' : 'unreadable'
+  }
+  if (!(await lstat(full).catch(() => null))) return 'absent'
+  const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null)
+  if (!handle) return 'unreadable'
+  try {
+    const info = await handle.stat()
+    return info.isFile() && info.size <= MAX_READ_BYTES ? { text: await handle.readFile('utf8') } : 'unreadable'
+  } catch {
+    return 'unreadable'
+  } finally {
+    await handle.close()
+  }
 }
