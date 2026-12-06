@@ -81,6 +81,12 @@ esac
     await expect(panel.getByRole('alert')).toContainText('sa CI a changé')
     expect(existsSync(merged)).toBe(false)
     writeFileSync(join(repo, '.git', 'fake-green'), '')
+    // La cause de la lecture courante prime sur le refus de fusion précédent.
+    writeFileSync(join(repo, '.git', 'fake-view-error'), '')
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toContainText('HTTP 502 transitoire')
+    await expect(panel.getByRole('alert')).not.toContainText('sa CI a changé')
+    rmSync(join(repo, '.git', 'fake-view-error'))
     await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
     await merge.click()
     await confirm.click()

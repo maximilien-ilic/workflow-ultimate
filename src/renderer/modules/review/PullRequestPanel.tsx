@@ -210,7 +210,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
           <button type="submit" disabled={publishing}>{publishing ? 'Création…' : 'Créer la PR'}</button>
         </form>
       )}
-      {(mergeError || error) && <p role="alert">{mergeError || error}</p>}
+      {(error || mergeError) && <p role="alert">{error || mergeError}</p>}
       <button type="button" disabled={refreshing || publishing} onClick={() => void refresh()}>
         Rafraîchir la PR
       </button>
