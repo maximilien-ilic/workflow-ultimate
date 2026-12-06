@@ -133,6 +133,14 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
       {shownDiff && (
         <div>
           <p>Ce que la restauration de ce point changerait ({shownDiff.value.files.length} fichier(s)) :</p>
+          {shownDiff.value.truncated && (
+            <>
+              <p>Aperçu écourté. La restauration concerne tous les fichiers ci-dessous.</p>
+              <ul aria-label="Fichiers du diff">
+                {shownDiff.value.files.map(({ path }) => <li key={path}>{path}</li>)}
+              </ul>
+            </>
+          )}
           <pre aria-label="Diff du point de reprise" tabIndex={0}>{shownDiff.value.patch || 'Aucune différence.'}</pre>
         </div>
       )}
