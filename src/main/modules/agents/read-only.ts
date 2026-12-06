@@ -21,6 +21,7 @@ export function readOnlyArgs(agent: AgentKind, choice?: Choice): string[] {
 }
 
 const FAILURE_MESSAGE = 'Le lancement de l’agent en lecture seule a échoué.'
+const TIMEOUT_MESSAGE = 'L’agent en lecture seule a dépassé le délai imparti.'
 
 // Le délai rend la main sans attendre le CLI : un CLI qui ignore SIGTERM, ou dont un enfant garde la sortie ouverte,
 // ne fermerait jamais ses flux. Le groupe de processus (detached) est tué en entier.
@@ -31,13 +32,13 @@ export function runReadOnlyAgent(
     const child = spawn(bin, args, { cwd, env: agentEnv(agent), detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
     const chunks: Buffer[] = []
     let size = 0
-    const fail = (cause: unknown) => {
+    const stop = (error: Error) => {
       clearTimeout(timer)
       killGroup(child.pid)
-      reject(new Error(FAILURE_MESSAGE, { cause }))
+      reject(error)
     }
-    const timer = setTimeout(() => fail(new Error('délai dépassé')), timeoutMs)
-    child.once('error', fail)
+    const timer = setTimeout(() => stop(new Error(TIMEOUT_MESSAGE)), timeoutMs)
+    child.once('error', (cause) => stop(new Error(FAILURE_MESSAGE, { cause })))
     child.once('close', (code) => {
       clearTimeout(timer)
       if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'))
@@ -45,7 +46,7 @@ export function runReadOnlyAgent(
     })
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length
-      if (size > MAX_OUTPUT_BYTES) fail(new Error('sortie trop longue'))
+      if (size > MAX_OUTPUT_BYTES) stop(new Error(FAILURE_MESSAGE, { cause: new Error('sortie trop longue') }))
       else chunks.push(chunk)
     })
     // Un CLI qui s’arrête avant d’avoir lu son entrée fournit son erreur par son code de sortie.
@@ -56,6 +57,7 @@ export function runReadOnlyAgent(
 
 function killGroup(pid: number | undefined): void {
   if (pid === undefined) return
+  // shortcut: un descendant qui ouvre sa propre session sort du groupe ; isoler le CLI dans un cgroup si ces descendants doivent aussi être arrêtés.
   try {
     process.kill(-pid, 'SIGKILL')
   } catch { /* le groupe est déjà terminé */ }
