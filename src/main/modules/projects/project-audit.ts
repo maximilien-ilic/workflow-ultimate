@@ -176,26 +176,32 @@ async function checkAdr({ root }: Context): Promise<Check> {
 const TREE_MODE = '040000'
 
 // Un parent de la destination qui n'est pas un dossier sur la base (fichier, lien) empêche d'y écrire.
-async function blockingParent(root: string, baseRevision: string, path: string): Promise<string | undefined> {
+// Lectures une à une : lancer des centaines de Git d'un coup épuise les descripteurs de fichiers.
+async function blockingParent(root: string, baseRevision: string, path: string, known: Map<string, string | null>): Promise<string | undefined> {
   const parents = path.split('/').slice(0, -1).map((_, index, folders) => folders.slice(0, index + 1).join('/'))
-  const modes = await Promise.all(parents.map((parent) => entryMode(root, baseRevision, parent)))
-  return parents.find((_, index) => modes[index] !== null && modes[index] !== TREE_MODE)
-}
-
-// Pourquoi un fichier ne peut pas être ajouté sur la base, ou null s'il le peut.
-async function baseObstacle(root: string, baseRevision: string, path: string): Promise<string | null> {
-  const blocking = await blockingParent(root, baseRevision, path)
-  if (blocking) return `${blocking} n’est pas un dossier sur la branche de base : ${path} est à ajouter à la main.`
-  return (await entryMode(root, baseRevision, path)) === null ? null : `${path} est présent sur la branche de base, absent du checkout.`
+  for (const parent of parents) {
+    if (!known.has(parent)) known.set(parent, await entryMode(root, baseRevision, parent))
+    const mode = known.get(parent)
+    if (mode !== null && mode !== TREE_MODE) return parent
+  }
+  return undefined
 }
 
 // Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà, ou dont un parent y bloque, ne sont ni
-// proposés ni écrits. Le plafond du canal s'applique ensuite, sur ce qui reste à ajouter.
+// proposés ni écrits. Le plafond du canal s'applique ensuite, sur ce qui reste à ajouter. Une lecture Git en échec
+// lève une erreur : elle n'est jamais prise pour un fichier absent.
 async function limitToBase(root: string, baseRevision: string | null, item: Check): Promise<Check> {
   if (!item.templates.length) return item
-  const obstacles = await Promise.all(item.templates.map((file) => (baseRevision ? baseObstacle(root, baseRevision, file.path) : null)))
-  const notes = obstacles.filter((note) => note !== null)
-  let templates = item.templates.filter((_, index) => obstacles[index] === null)
+  const notes: string[] = []
+  let templates: TemplateFile[] = []
+  const parents = new Map<string, string | null>()
+  for (const file of item.templates) {
+    const blocking = baseRevision ? await blockingParent(root, baseRevision, file.path, parents) : undefined
+    if (blocking) notes.push(`${blocking} n’est pas un dossier sur la branche de base : ${file.path} est à ajouter à la main.`)
+    else if (baseRevision && (await entryMode(root, baseRevision, file.path)) !== null)
+      notes.push(`${file.path} est présent sur la branche de base, absent du checkout.`)
+    else templates.push(file)
+  }
   if (templates.length > MAX_AUDIT_FILES) {
     notes.push(`Plus de ${MAX_AUDIT_FILES} fichiers à ajouter, trop pour une correction automatique : à ajouter à la main.`)
     templates = []
@@ -220,11 +226,17 @@ async function contextOf(root: string, baseRevision: string | null): Promise<Con
   return { root, name: basename(root), test }
 }
 
+// La base n'a pas pu être lue : aucune correction n'est proposée.
+const unverified = (item: Check): Check =>
+  ({ ...item, detail: `${item.detail} La vérification sur la branche de base n’a pas abouti : aucune correction automatique.`, templates: [], files: [] })
+
 // Lecture seule : rien n'est créé ni modifié.
 export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
   const baseRevision = await resolveBaseRevision(root).catch(() => null)
   const context = await contextOf(root, baseRevision)
-  const results = await Promise.all(structureCheckIds.map(async (id) => limitToBase(root, baseRevision, await checks[id](context))))
+  const checked = await Promise.all(structureCheckIds.map((id) => checks[id](context)))
+  const results: Check[] = []
+  for (const item of checked) results.push(await limitToBase(root, baseRevision, item).catch(() => unverified(item)))
   return results.map(({ id, label, ok, detail, files }) => ({ id, label, ok, detail, files }))
 }
 
@@ -232,7 +244,10 @@ export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
 // limité à ce point, et la correction est refusée si cette liste diffère de celle que l'utilisateur a vue.
 export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId, shown?: string[]): Promise<ProjectBranch> {
   const baseRevision = await resolveBaseRevision(root)
-  const item = await limitToBase(root, baseRevision, await checks[id](await contextOf(root, baseRevision)))
+  const found = await checks[id](await contextOf(root, baseRevision))
+  const item = await limitToBase(root, baseRevision, found).catch((cause: unknown) => {
+    throw new Error('La vérification sur la branche de base n’a pas abouti : rien n’a été écrit.', { cause })
+  })
   if (shown && shown.join('\0') !== item.files.join('\0'))
     throw new Error(`Le bilan est périmé : la branche de base a changé depuis son affichage. Relancez le bilan. ${item.detail}`)
   if (!item.templates.length) throw new Error(`Aucune correction automatique pour ce point. ${item.detail}`)

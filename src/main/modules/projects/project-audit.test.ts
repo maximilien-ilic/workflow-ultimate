@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
+import * as gitEnv from './git-env'
 import { AGENTS_MAX_LINES } from './project-template'
 import * as worktrees from './worktrees'
 
@@ -344,6 +345,54 @@ describe('branche de base', () => {
     checkoutWithout('src/a/AGENTS.md', 'src/b/AGENTS.md')
     expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['src/c/AGENTS.md'] })
     expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/c/AGENTS.md'])
+  })
+
+  describe('lectures de la base', () => {
+    const readsBase = (args: string[]) => args.includes('ls-tree') && args.includes(git(repo, 'rev-parse', 'main'))
+
+    it('lit la base une commande Git à la fois, pour ne pas épuiser les descripteurs de fichiers', async () => {
+      for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) bigFolder(`src/${name}`)
+      commitAll()
+      git(repo, 'switch', '-q', '-c', 'locale')
+      const runGit = gitEnv.runGit
+      let running = 0
+      let peak = 0
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (!readsBase(args)) return runGit(cwd, args, ...rest)
+        peak = Math.max(peak, ++running)
+        try {
+          return await runGit(cwd, args, ...rest)
+        } finally {
+          running--
+        }
+      })
+      try {
+        await audit()
+      } finally {
+        spy.mockRestore()
+      }
+      expect(peak).toBe(1)
+    })
+
+    it('traite une lecture Git en échec comme une vérification non aboutie, jamais comme un fichier absent', async () => {
+      write('AGENTS.md', lines(3))
+      commitAll()
+      checkoutWithout('AGENTS.md')
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (readsBase(args) && args.includes('AGENTS.md')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const { agents } = await audit()
+        expect(agents).toMatchObject({ ok: false, files: [] })
+        expect(agents!.detail).toContain('n’a pas abouti')
+        await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/n’a pas abouti/)
+        expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+      } finally {
+        spy.mockRestore()
+      }
+    })
   })
 
   it('n’annonce pas un fichier dont un parent est un fichier ordinaire sur la base', async () => {
