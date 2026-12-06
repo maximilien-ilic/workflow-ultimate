@@ -15,7 +15,7 @@ export function ProjectRestructure({ project, open, onClose, select, refresh }: 
   const title = useId()
   const [agent, setAgent] = useState<Agent>('claude-code')
   const [rows, setRows] = useState<MigrationRow[]>([])
-  const [baseRevision, setBaseRevision] = useState('')
+  const [planId, setPlanId] = useState('')
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [result, setResult] = useState<RestructureResult | null>(null)
   const [error, setError] = useState('')
@@ -39,7 +39,7 @@ export function ProjectRestructure({ project, open, onClose, select, refresh }: 
     try {
       const plan = await window.wu.invoke('projects:restructurePlan', { projectId, agent })
       setRows(plan.rows)
-      setBaseRevision(plan.baseRevision)
+      setPlanId(plan.planId)
       setChecked(new Set())
     } catch (cause) {
       setError(ipcMessage(cause))
@@ -53,7 +53,7 @@ export function ProjectRestructure({ project, open, onClose, select, refresh }: 
     setBusy('Application des lignes cochées sur une branche dédiée…')
     setError('')
     try {
-      const applied = await window.wu.invoke('projects:restructureApply', { projectId, baseRevision, rows: rows.filter((row) => checked.has(row.oldPath)) })
+      const applied = await window.wu.invoke('projects:restructureApply', { projectId, planId, indexes: rows.flatMap((row, index) => (checked.has(row.oldPath) ? [index] : [])) })
       setResult(applied)
       await refresh()
       select(applied.worktreePath)

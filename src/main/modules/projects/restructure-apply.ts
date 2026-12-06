@@ -1,11 +1,11 @@
-import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import type { MigrationRow, RestructureResult } from '../../../shared/ipc'
 import { pushBranch } from '../review/commit'
 import { createPullRequest } from '../review/pull-request'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { ensureDirectory, freeBranch } from './project-branch'
-import { resolveBaseRevision } from './project-read'
+import { readRegularBytes, resolveBaseRevision, rewriteRegular } from './project-read'
 import { checkRows, decodeUtf8, rewriteReferences } from './restructure-map'
 import { createWorktree, removeWorktree } from './worktrees'
 
@@ -33,16 +33,19 @@ function pullRequestBody(rows: MigrationRow[]): string {
 }
 
 // Écrit d'abord les référents à leur ancien emplacement, puis déplace : un référent déplacé garde ses liens à jour.
-// Le worktree vient d'être extrait de la révision vérifiée : ses référents y sont des fichiers ordinaires.
+// Les référents sont relus dans le worktree par une ouverture sans lien symbolique, bornée en taille, puis décodés
+// en UTF-8 strict : ce que Git a vérifié à la base n'est pas une garantie sur le disque au moment de la lecture.
 async function migrate(root: string, rows: MigrationRow[]): Promise<string[]> {
   const moved = new Map(rows.map(({ oldPath, newPath }) => [oldPath, newPath]))
   const changed: string[] = []
   for (const referrer of new Set(rows.flatMap((row) => row.referrers))) {
-    const text = decodeUtf8(await readFile(join(root, referrer)))
+    const file = await readRegularBytes(root, referrer)
+    if (typeof file === 'string') throw new Error(`${referrer} n’est pas un fichier ordinaire lisible dans le worktree (lien, taille ou type).`)
+    const text = decodeUtf8(file.bytes)
     const final = moved.get(referrer) ?? referrer
     const next = rewriteReferences(text, referrer, final, rows)
     if (next === text) continue
-    await writeFile(join(root, referrer), next)
+    if (!(await rewriteRegular(root, referrer, next))) throw new Error(`${referrer} n’a pas pu être réécrit (lien symbolique ou type inattendu).`)
     changed.push(final)
   }
   for (const { oldPath, newPath } of rows) {

@@ -145,6 +145,27 @@ describe('applyRestructure', () => {
     expect(readFileSync(join(result.worktreePath, 'README.md'), 'utf8')).toBe('\uFEFFLe plan : docs/plan.md\r\n')
   })
 
+  // Un hook post-checkout joue le rôle d'un fichier qui change de nature après la vérification de la base.
+  const afterCheckout = (script: string) => {
+    const hook = join(repo, '.git/hooks/post-checkout')
+    writeFileSync(hook, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  }
+
+  it('ne suit pas un référent devenu lien symbolique dans le worktree', async () => {
+    const outside = join(dir, 'dehors.md')
+    writeFileSync(outside, 'ne pas toucher : notes/plan.md\n')
+    afterCheckout(`[ -f README.md ] && rm README.md && ln -s '${outside}' README.md; exit 0`)
+    await expect(apply(row())).rejects.toThrow(/README\.md/)
+    expect(readFileSync(outside, 'utf8')).toBe('ne pas toucher : notes/plan.md\n')
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+  })
+
+  it('refuse un référent devenu trop gros dans le worktree', async () => {
+    afterCheckout('[ -f README.md ] && head -c 1100000 /dev/zero | tr "\\0" "a" >> README.md; exit 0')
+    await expect(apply(row())).rejects.toThrow(/README\.md/)
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+  })
+
   it('refuse une carte vide', async () => {
     await expect(apply()).rejects.toThrow(/aucune ligne/i)
   })

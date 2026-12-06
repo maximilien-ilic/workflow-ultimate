@@ -153,7 +153,7 @@ async function checkReferrers(repo: string, tree: Map<string, TreeEntry>, rows: 
             return 'n’est pas de l’UTF-8 valide'
           }
         }, () => `dépasse ${MAX_READ_BYTES} octets ou est illisible`)
-      if (reason) throw new Error(`${referrer} (référent de ${oldPath}) ${reason} : la ligne ne peut pas être appliquée, retirez-la ou relisez ce référent à la main.`)
+      if (reason) throw new Error(`${referrer} (référent de ${oldPath}) ${reason} : la carte ne peut pas être appliquée : traitez ce référent à la main, puis relancez l’analyse.`)
     }
   }
 }

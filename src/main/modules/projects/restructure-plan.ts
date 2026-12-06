@@ -1,4 +1,4 @@
-import type { IpcRequest, RestructurePlan } from '../../../shared/ipc'
+import type { IpcRequest, MigrationRow } from '../../../shared/ipc'
 import type { Effort } from '../../../shared/model-routing'
 import { defaultRoute } from '../../../shared/model-routing'
 import type { TaskSize } from '../../../shared/task-size'
@@ -51,7 +51,7 @@ export async function planRestructure(
   agent: Agent,
   bins: Record<Agent, string>,
   run = runReadOnlyAgent,
-): Promise<RestructurePlan> {
+): Promise<{ baseRevision: string; rows: MigrationRow[] }> {
   const revision = await resolveBaseRevision(repo)
   const tree = await readTree(repo, revision)
   const files = [...tree].filter(([, entry]) => isRegular(entry)).map(([path]) => path).sort()
