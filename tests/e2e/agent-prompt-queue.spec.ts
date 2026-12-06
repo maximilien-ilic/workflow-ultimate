@@ -88,6 +88,43 @@ test('le résultat différé et un refus préservent le nouveau brouillon', asyn
   }
 })
 
+test('l’envoi groupé en attente reste verrouillé quand le formulaire est remonté', async () => {
+  const { app, page, overview } = await launch('review')
+  try {
+    await expect(overview.getByText('terminé', { exact: true })).toBeVisible()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('agentQueue:sendMany')
+      ipcMain.handle('agentQueue:sendMany', async (_event, { sessionIds }: { sessionIds: string[] }) => {
+        await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-send', () => resolve()))
+        return sessionIds.map((sessionId): PromptSendResult => ({ sessionId, status: 'sent' }))
+      })
+    })
+    const send = overview.getByRole('button', { name: 'Envoyer aux agents cochés (1)' })
+    await overview.getByRole('checkbox', { name: /Choisir Claude Code · proj/ }).check()
+    await overview.getByRole('textbox', { name: 'Prompt', exact: true }).fill('Corrige la CI')
+    await send.click()
+    await overview.getByRole('button', { name: 'Confirmer l’envoi à 1' }).click()
+    await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-send'))).toBe(1)
+
+    // Le formulaire est démonté quand le dernier volet d’agent se ferme, puis recréé par un nouvel agent.
+    await page.keyboard.press('Escape')
+    await page.getByRole('region', { name: 'Agent Claude Code' }).getByRole('button', { name: 'Fermer' }).click()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    await page.keyboard.press('Control+Shift+A')
+    await overview.getByRole('checkbox', { name: /Choisir Claude Code · proj/ }).check()
+    await expect(overview.getByRole('textbox', { name: 'Prompt', exact: true })).toHaveValue('Corrige la CI')
+    await expect(send).toBeDisabled()
+
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-send') })
+    const prompt = overview.getByRole('textbox', { name: 'Prompt', exact: true })
+    await expect(prompt).toHaveValue('')
+    await prompt.fill('Relis la documentation')
+    await expect(send).toBeEnabled()
+  } finally {
+    await app.close()
+  }
+})
+
 test('file : rien n’est envoyé pendant une demande de l’agent, le prompt reste visible et modifiable', async () => {
   const { app, overview } = await launch('question')
   await expect(overview.getByText('attend une réponse', { exact: true })).toBeVisible()
