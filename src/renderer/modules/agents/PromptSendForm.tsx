@@ -11,6 +11,7 @@ const statusLabel: Record<PromptSendResult['status'], string> = {
 export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) {
   const draft = useSyncExternalStore(promptDraft.subscribe, promptDraft.get)
   const [confirming, setConfirming] = useState(false)
+  const [sending, setSending] = useState(false)
   const [results, setResults] = useState<PromptSendResult[]>([])
   const [error, setError] = useState('')
   const titles = new Map(targets.map(([, info]) => [info.sessionId, info.title]))
@@ -18,13 +19,14 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
 
   function send() {
     setConfirming(false)
+    setSending(true)
     setError('')
     void window.wu.invoke('agentQueue:sendMany', {
       sessionIds: targets.map(([, info]) => info.sessionId), expectedCount: count, body: draft.text,
     }).then((sent) => {
       setResults(sent)
       if (promptDraft.get() === draft && sent.every(({ status }) => status !== 'refused')) promptDraft.set('')
-    }, (reason: unknown) => setError(String(reason)))
+    }, (reason: unknown) => setError(String(reason))).finally(() => setSending(false))
   }
 
   return (
@@ -41,7 +43,7 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
           <button type="button" onClick={() => setConfirming(false)}>Annuler</button>
         </p>
       ) : (
-        <button type="button" disabled={count === 0 || !draft.text.trim()} onClick={() => setConfirming(true)}>
+        <button type="button" disabled={sending || count === 0 || !draft.text.trim()} onClick={() => setConfirming(true)}>
           Envoyer aux agents cochés ({count})
         </button>
       )}
