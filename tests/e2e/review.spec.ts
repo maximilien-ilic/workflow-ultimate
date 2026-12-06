@@ -383,3 +383,42 @@ test('demande une nouvelle confirmation si le contenu, la tête ou la destinatio
     await app.close()
   }
 })
+
+test('affiche la sortie d’un hook pendant un commit qui dépasse dix secondes', async () => {
+  const repo = join(dir, 'hook-lent')
+  mkdirSync(repo)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo }).toString().trim()
+  git('init', '-qb', 'main')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  git('config', 'core.hooksPath', '.git/hooks')
+  git('commit', '--allow-empty', '-qm', 'base')
+  writeFileSync(join(repo, 'exemple.txt'), 'nouveau\n')
+  const hook = join(repo, '.git', 'hooks', 'pre-commit')
+  writeFileSync(hook, '#!/bin/sh\necho "Vérifications en échec" >&2\nexit 1\n', { mode: 0o755 })
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+G')
+    const form = page.getByRole('form', { name: 'Commit' })
+    const commit = form.getByRole('button', { name: 'Commiter', exact: true })
+    await form.getByRole('textbox', { name: 'Message de commit' }).fill('chore: hook lent')
+    await commit.click()
+    await expect(form.getByRole('alert')).toContainText('Vérifications en échec')
+    expect(git('log', '-1', '--format=%s')).toBe('base')
+
+    writeFileSync(hook, '#!/bin/sh\necho « Vérifications du hook »\nsleep 11\n')
+    await commit.click()
+    await expect(form.getByRole('status')).toContainText('Hook en cours')
+    await expect(form.getByText('« Vérifications du hook »', { exact: true })).toBeVisible()
+    expect(git('log', '-1', '--format=%s')).toBe('base')
+    await expect(form.getByRole('status')).toContainText('créé', { timeout: 15_000 })
+    expect(git('log', '-1', '--format=%s')).toBe('chore: hook lent')
+  } finally {
+    await app.close()
+  }
+})

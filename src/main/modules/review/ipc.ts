@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { fixCiPrompt } from '../../../shared/fix-error-prompt'
+import type { CommitProgress } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import type { AgentKind } from '../agents/socket'
 import { checkedProjectRepo, getProject, repoInfo } from '../projects/registry'
@@ -98,9 +99,15 @@ export function registerReviewHandlers(
     return guardAnalysis(worktree, paths?.map((path) => insideWorktree(worktree, path)))
   })
   // shortcut: le main ne revérifie pas l’empreinte après l’analyse du formulaire, à revoir si un autre appelant de commit/push apparaît.
-  handle('review:commit', async ({ projectId, worktreePath, message, paths }) => {
+  handle('review:commit', async ({ projectId, worktreePath, message, paths }, event) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
-    return { sha: await commitChanges(worktree, message, paths?.map((path) => insideWorktree(worktree, path))) }
+    const selection = paths?.map((path) => insideWorktree(worktree, path))
+    const sha = await commitChanges(worktree, message, selection, (output) => {
+      const frame = event.senderFrame
+      if (frame && !frame.isDestroyed() && !frame.detached)
+        frame.send('review:commitProgress', { projectId, worktreePath, output } satisfies CommitProgress)
+    })
+    return { sha }
   })
   handle('review:push', async ({ projectId, worktreePath }) => ({
     output: await pushBranch(await checkedMutationWorktree(db, projectId, worktreePath)),
