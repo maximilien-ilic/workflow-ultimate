@@ -37,8 +37,8 @@ it('rattache la session précédente après un lancement refusé et réutilise l
     `)
     const previousId = 'precedente'
     addSession.run(previousId, cwd, 'error')
-    db.prepare('UPDATE tasks SET agent_session_id = ?, agent_branch = ? WHERE id = ?')
-      .run(previousId, branch, task.id)
+    db.prepare('UPDATE tasks SET agent_session_id = ?, agent_branch = ?, pr_number = 4, pr_ci = ? WHERE id = ?')
+      .run(previousId, branch, 'fail', task.id)
     const linkedTask = db.prepare('SELECT agent_session_id AS sessionId, status FROM tasks WHERE id = ?')
 
     const send = vi.fn()
@@ -65,6 +65,8 @@ it('rattache la session précédente après un lancement refusé et réutilise l
     expect(start.mock.calls.map(([request]) => request.cwd)).toEqual([cwd, cwd])
     expect(linkedTask.get(task.id)).toEqual({ sessionId: session.id, status: 'doing' })
     expect(start.mock.calls[1]![0]).toMatchObject(choice)
+    // Un nouvel envoi oublie la PR de l'envoi précédent.
+    expect(db.prepare('SELECT pr_number, pr_ci FROM tasks WHERE id = ?').get(task.id)).toEqual({ pr_number: null, pr_ci: null })
     // Le dossier de la tâche existe dans le worktree et le prompt le désigne, sans être recréé au réessai.
     const folder = 'specs/001-tache'
     expect(readFileSync(join(cwd, folder, 'spec.md'), 'utf8')).toContain('# Vérifier le réessai')

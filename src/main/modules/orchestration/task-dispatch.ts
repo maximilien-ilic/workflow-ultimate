@@ -103,7 +103,7 @@ function reserveBranch(db: DatabaseSync, { projectId, id }: DispatchRequest, bra
   const result = db
     .prepare(
       `
-    UPDATE tasks SET agent_branch = ? WHERE id = ? AND project_id = ? AND status = 'todo'
+    UPDATE tasks SET agent_branch = ?, pr_number = NULL, pr_ci = NULL WHERE id = ? AND project_id = ? AND status = 'todo'
       AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_id = ? AND agent_branch = ? AND id != ?)
   `,
     )
