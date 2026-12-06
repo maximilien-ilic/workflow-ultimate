@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
-import type { AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import type { AgentSession, AgentState } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { getProject } from '../projects/registry'
 import { handle } from '../shell/ipc'
 import { syncIssues } from './github-sync'
 import { registerTaskQueue } from './queue-ipc'
-import { createTaskDispatch, readDispatchTask } from './task-dispatch'
+import { createTaskDispatch, readDispatchTask, type DispatchRequest } from './task-dispatch'
 import { readTaskProgress } from './task-progress'
 import { createTaskTransitions, TASK_PR_POLL_INTERVAL_MS, type PullRequestChange } from './task-transitions'
 import { createTasks } from './tasks'
@@ -69,7 +69,7 @@ export function registerTaskHandlers(
     return listOf(projectId)
   })
   // Même file pour « Envoyer à un agent » et pour l'étape agent d'une recette : la limite d'agents s'applique.
-  function enqueueDispatch(request: IpcRequest<'tasks:dispatch'>, sender: WebContents): void {
+  function enqueueDispatch(request: DispatchRequest, sender: WebContents): void {
     const { id, projectId, agent } = request
     const { title } = readDispatchTask(db, request, agents.isOpen)
     queue.enqueue({ id, projectId, title, agent }, async (hasSlot) => {
