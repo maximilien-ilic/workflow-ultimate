@@ -101,7 +101,7 @@ export function Checkpoints({ projectId, worktreePath, onRestored }: Props) {
 
   if (sessions.length === 0) return null
   return (
-    <section className="review-checkpoints" aria-label="Points de reprise">
+    <section className="review-checkpoints" aria-label="Points de reprise" tabIndex={0}>
       <h3>Points de reprise</h3>
       {sessions.length > 1 && (
         <label>

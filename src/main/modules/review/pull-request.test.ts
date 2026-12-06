@@ -295,42 +295,73 @@ it('avec une branche attendue, ne lit aucun contexte si HEAD est ailleurs', asyn
 })
 
 const mergeSha = 'a'.repeat(40)
+const mergeUrl = 'https://github.com/example/projet/pull/7'
 
-function fakeMergeGh({ bucket = 'pass', mergeable = 'MERGEABLE', head = mergeSha } = {}) {
+function fakeMergeGh({
+  mergeable = 'MERGEABLE', head = mergeSha, headCheck = 'SUCCESS', detailsUrl = 'https://github.com/check/1',
+  mergeStateStatus = 'CLEAN', isDraft = false, listedUrl = mergeUrl,
+} = {}) {
+  const view = JSON.stringify({
+    headRefOid: head, number: 7, url: mergeUrl, state: 'OPEN', isDraft, mergeable, mergeStateStatus,
+    statusCheckRollup: [{
+      __typename: 'CheckRun', name: 'CI', status: headCheck === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED',
+      conclusion: headCheck, detailsUrl,
+    }],
+  })
   fakeGh(`
     case "$1 $2" in
-      'pr list') echo '[{"number":7,"title":"Fusion","url":"https://github.com/example/projet/pull/7","state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
-      'pr checks') echo '[{"name":"CI","bucket":"${bucket}"}]' ;;
-      'pr view') echo '{"headRefOid":"${head}","mergeable":"${mergeable}"}' ;;
+      'pr list') echo '[{"number":7,"title":"Fusion","url":"${listedUrl}","state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
+      'pr checks') echo '[{"name":"CI","bucket":"pass"}]' ;;
+      'pr view') echo '${view}' ;;
       'pr merge')
-        [ "$3 $4 $5 $6" = "https://github.com/example/projet/pull/7 --merge --match-head-commit ${mergeSha}" ] || exit 4
+        [ "$3 $4 $5 $6" = "${mergeUrl} --merge --match-head-commit ${mergeSha}" ] || exit 4
         echo merged ;;
+      *) exit 5 ;;
     esac
   `)
 }
 
 it.each([
   [{}, true],
-  [{ bucket: 'pending' }, false],
-  [{ bucket: 'fail' }, false],
+  [{ headCheck: 'PENDING' }, false],
+  [{ headCheck: 'FAILURE' }, false],
+  [{ headCheck: 'SKIPPED' }, false],
   [{ mergeable: 'CONFLICTING' }, false],
   [{ mergeable: 'UNKNOWN' }, false],
+  [{ mergeStateStatus: 'BLOCKED' }, false],
+  [{ isDraft: true }, false],
 ])('indique la tête et si la PR est prête à fusionner (%j)', async (options, ready) => {
   fakeMergeGh(options)
-  await expect(readMergeState(repo)).resolves.toEqual({ sha: mergeSha, ready })
+  await expect(readMergeState(repo)).resolves.toMatchObject({ sha: mergeSha, ready })
 })
 
 it('fusionne avec --merge et la tête affichée', async () => {
   fakeMergeGh()
-  await expect(mergePullRequest(repo, mergeSha)).resolves.toBeUndefined()
+  await expect(mergePullRequest(repo, await readMergeState(repo))).resolves.toBeUndefined()
 })
 
 it('refuse de fusionner quand la CI n’est pas verte', async () => {
-  fakeMergeGh({ bucket: 'pending' })
-  await expect(mergePullRequest(repo, mergeSha)).rejects.toThrow(/pas prête/)
+  fakeMergeGh({ headCheck: 'PENDING' })
+  await expect(mergePullRequest(repo, await readMergeState(repo))).rejects.toThrow(/pas prête/)
 })
 
-it('refuse la fusion si la tête a changé depuis l’affichage', async () => {
-  fakeMergeGh({ head: 'b'.repeat(40) })
-  await expect(mergePullRequest(repo, 'b'.repeat(40))).rejects.toThrow()
+it.each([
+  ['tête', { head: 'b'.repeat(40) }],
+  ['CI devenue rouge', { headCheck: 'FAILURE' }],
+  ['CI verte réexécutée', { detailsUrl: 'https://github.com/check/2' }],
+])('refuse la fusion si l’état confirmé a changé (%s)', async (_, changed) => {
+  fakeMergeGh()
+  const confirmation = await readMergeState(repo)
+  fakeMergeGh(changed)
+  await expect(mergePullRequest(repo, confirmation)).rejects.toThrow(/a changé/)
+})
+
+it('décide avec les checks de la tête fournie par GitHub', async () => {
+  fakeMergeGh({ head: 'b'.repeat(40), headCheck: 'PENDING' })
+  await expect(readMergeState(repo)).resolves.toMatchObject({ sha: 'b'.repeat(40), ready: false })
+})
+
+it('écarte une URL de PR qui ne vise pas le dépôt du worktree', async () => {
+  fakeMergeGh({ listedUrl: 'https://github.com/example/autre/pull/7' })
+  await expect(readMergeState(repo)).rejects.toThrow(/Aucune pull request ouverte/)
 })

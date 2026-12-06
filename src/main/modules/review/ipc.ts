@@ -123,8 +123,9 @@ export function registerReviewHandlers(
   handle('review:mergeState', async ({ projectId, worktreePath }) =>
     readMergeState(await checkedWorktree(db, projectId, worktreePath)),
   )
-  handle('review:mergePr', async ({ projectId, worktreePath, sha }) => {
-    await mergePullRequest(await checkedWorktree(db, projectId, worktreePath), sha)
+  handle('review:mergePr', async ({ projectId, worktreePath, sha, fingerprint }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    await mergePullRequest(worktree, { sha, fingerprint })
     onPullRequestMerged()
     return null
   })

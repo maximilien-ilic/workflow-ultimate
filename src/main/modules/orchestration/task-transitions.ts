@@ -29,19 +29,23 @@ function candidates(db: DatabaseSync): Candidate[] {
     .all() as Candidate[]
 }
 
-function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done'): boolean {
+// La PR fusionnée et son dernier état CI suivent la tâche en base : le cache mémoire ne survit pas à un redémarrage.
+function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done', pr: TaskPullRequest): boolean {
   return Boolean(
     db
       .prepare(
         `
-    UPDATE tasks SET status = ?
+    UPDATE tasks SET status = ?, pr_number = ?, pr_ci = ?
     WHERE id = ? AND project_id = ? AND status = ? AND agent_session_id = ? AND agent_branch = ?
       AND EXISTS (SELECT 1 FROM agent_sessions WHERE id = tasks.agent_session_id AND state = 'done')
   `,
       )
-      .run(status, task.id, task.projectId, task.status, task.sessionId, task.branch).changes,
+      .run(status, ...storedPullRequest(status, pr), task.id, task.projectId, task.status, task.sessionId, task.branch).changes,
   )
 }
+
+const storedPullRequest = (status: 'review' | 'done', { number, ci }: TaskPullRequest) =>
+  status === 'done' ? [number, ci] : [null, null]
 
 export type PullRequestChange = (branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null) => void
 
@@ -100,7 +104,7 @@ export function createTaskTransitions(
         const refreshed = updatePullRequest(task, pr)
         const next = pr?.state === 'MERGED' ? 'done' : 'review'
         // La tâche peut avoir été déplacée ou la session reprise pendant la lecture réseau.
-        const moved = Boolean(pr && task.status !== next && moveTask(db, task, next))
+        const moved = Boolean(pr && task.status !== next && moveTask(db, task, next, pr!))
         if (refreshed || moved) notify(projectId)
         if (moved && next === 'done') onMerged(projectId)
       } catch (error) {

@@ -13,6 +13,8 @@ import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 const absolutePath = z.string().startsWith('/', 'chemin absolu attendu').max(4096)
 export const maxAgentPromptLength = 20_000
 export const maxWorktreeBranchLength = 200
+// Points du bilan de structure d'un projet (#470).
+export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
 const dimension = z.number().int().min(1).max(1000)
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
@@ -133,6 +135,10 @@ export const ipcRequestSchemas = {
     })
     .strict(),
   'projects:orcaDismiss': z.object({}).strict(),
+  'projects:templatePreview': z.strictObject({ projectId: z.uuid() }),
+  'projects:templateApply': z.strictObject({ projectId: z.uuid() }),
+  'projects:structureAudit': z.strictObject({ projectId: z.uuid() }),
+  'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds) }),
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
@@ -234,6 +240,7 @@ export const ipcRequestSchemas = {
   'review:mergeState': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:mergePr': z.object({
     projectId: z.uuid(), worktreePath: absolutePath, sha: z.string().regex(/^[0-9a-f]{40}$/),
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   }).strict(),
   'review:createPr': z.object({
     projectId: z.uuid(),
@@ -350,7 +357,14 @@ export type PullRequestContext =
     }
 
 // Tête affichée de la PR et aptitude à fusionner (CI verte et PR fusionnable).
-export type MergeState = { sha: string; ready: boolean }
+export type MergeState = {
+  sha: string
+  fingerprint: string
+  ready: boolean
+  number: number
+  url: string
+  checks: PullRequestCheck[]
+}
 
 export type AppInfo = { name: string; version: string; electron: string; node: string }
 export type Project = { id: string; path: string; name: string; addedAt: number }
@@ -420,6 +434,12 @@ export type ChangedFile = {
   oldPath?: string
 }
 export type PickResult = { added: Project[]; rejected: { path: string; reason: string }[] }
+// Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
+export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }
+export type ProjectBranch = { worktreePath: string; branch: string; files: string[] }
+// Bilan de structure : un point par bonne pratique ; `files` = fichiers du gabarit qui le corrigeraient (vide : pas de correction automatique).
+export type StructureCheckId = (typeof structureCheckIds)[number]
+export type ProjectAuditItem = { id: StructureCheckId; label: string; ok: boolean; detail: string; files: string[] }
 export type OrcaImport = {
   repos: { path: string; name: string; color: string | null }[]
   worktrees: { repoPath: string; path: string; name: string }[]
@@ -449,6 +469,10 @@ interface IpcResponses {
   'projects:orcaPreview': OrcaImport | null
   'projects:orcaImport': PickResult & { activeWorktree: string | null }
   'projects:orcaDismiss': null
+  'projects:templatePreview': TemplatePreview
+  'projects:templateApply': ProjectBranch
+  'projects:structureAudit': ProjectAuditItem[]
+  'projects:structureFix': ProjectBranch
   'worktrees:list': Worktree[]
   'worktrees:status': { path: string; status: GitStatus | null }[]
   'worktrees:snapshot': (Worktree & { status: GitStatus | null })[]

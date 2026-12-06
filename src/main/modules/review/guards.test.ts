@@ -62,6 +62,22 @@ describe('garde-fous de revue', () => {
     },
   )
 
+  it('ne bloque pas les fichiers d’exemple .env mais bloque un .env réel', async () => {
+    const names = ['.env.example', '.env.sample', '.env.template']
+    for (const name of names) write(name, 'VARIABLE=exemple\n')
+    write('.env', 'VARIABLE=exemple\n')
+    expect(await reviewGuards(repo, [...names, '.env'])).toEqual([
+      { path: '.env', reason: expect.stringContaining('.env') },
+    ])
+  })
+
+  it('analyse toujours le contenu d’un .env.example', async () => {
+    write('.env.example', 'TOKEN=ghp' + '_' + 'a'.repeat(36) + '\n')
+    expect(await reviewGuards(repo, ['.env.example'])).toEqual([
+      { path: '.env.example', reason: expect.stringContaining('GitHub') },
+    ])
+  })
+
   it('limite le commit aux fichiers cochés et aux lignes ajoutées', async () => {
     write('.env.local', 'VARIABLE=exemple\n')
     write('normal.ts', 'test.skip("ancien", () => {})\nconst ok = true\n')

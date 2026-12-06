@@ -4,7 +4,7 @@ import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { insideWorktree, parseNameStatus, readAfter, type ChangedFile } from './changes'
 
 const LARGE_FILE_BYTES = 5_000_000
-const DOTENV_FILE = /^\.env(?:\.|$)/
+const DOTENV_FILE = /^\.env(?:\.|$)(?!(?:example|sample|template)$)/
 const PRIVATE_KEY = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/
 const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/
 const AWS_KEY = /\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}\b|aws_secret_access_key\s*['"]?\s*[:=]\s*['"]?[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/]))/i

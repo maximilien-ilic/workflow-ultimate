@@ -99,11 +99,9 @@ runner KRunner · support d'autres CLI (aider, gemini, opencode) · usage et co�
 
 Le [ticket #288](https://github.com/maximilien-ilic/workflow-ultimate/issues/288) suit les cibles prévues après la v1 :
 
-- Adoption de Zustand pour l'état de l'interface.
 - Mode focus.
 - Densité d'interface réglable (compacte ou confortable).
 - Réglage des ligatures du terminal.
 - Prise en charge des images Sixel et iTerm sous la CSP du renderer.
 - Adoption des icônes Lucide.
 - Actions « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur `.desktop`.
-- Notification native d'erreur qui ouvre le terminal.

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { MergeState, PullRequestContext, TaskPullRequest, WorktreePrState } from '../../../shared/ipc'
+import type { MergeState, PullRequestCheck, PullRequestContext, TaskPullRequest, WorktreePrState } from '../../../shared/ipc'
 import { githubCliEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
@@ -10,7 +11,6 @@ const GH_TIMEOUT_MS = 15_000
 export const GH_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 const MAX_BUFFER_EXCEEDED = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
 const NOT_MERGEABLE = 'La PR n’est pas prête à fusionner : CI verte et PR fusionnable requises.'
-const GREEN_BUCKETS = ['pass', 'skipping']
 const BRANCH_CHANGED = 'La branche a changé. Rafraîchissez le panneau de contexte.'
 const PUSH_REQUIRED = 'Poussez le commit courant vers GitHub avant de créer sa pull request.'
 const PR_HISTORY_LIMIT = 100
@@ -197,11 +197,15 @@ export async function readPullRequest(
   if (!remotes) return { kind: 'unavailable', message: 'Aucun dépôt distant configuré.' }
   const target = await pullRequestTarget(repo, branch)
   if (testedRevision) await assertPublished(repo, target.repository, target.head, testedRevision)
-  const result = await listBranchPullRequests(repo, target, ['--state=open', '--json', 'number,title,url,state,headRepository'])
-  const pr = pullRequest.array().parse(result).find((pr) => pr.state === 'OPEN' && sameRepository(pr, target.repository))
+  const pr = await readOpenBranchPullRequest(repo, target)
   if (!pr) return draftFor(repo, branch, inferIssue(branch), testedRevision)
   const { number, title, url, state } = pr
   return { kind: 'existing', number, title, url, state, checks: await readChecks(repo, url) }
+}
+
+async function readOpenBranchPullRequest(repo: string, target: PullRequestTarget) {
+  const result = await listBranchPullRequests(repo, target, ['--state=open', '--json', 'number,title,url,state,headRepository'])
+  return pullRequest.array().parse(result).find((pr) => pr.state === 'OPEN' && sameRepository(pr, target.repository))
 }
 
 export async function createPullRequest(
@@ -233,28 +237,85 @@ async function assertPublished(repo: string, repository: string, head: string, t
   if (remote.object.sha !== local) throw new Error(PUSH_REQUIRED)
 }
 
-const mergeView = z.object({ headRefOid: z.string(), mergeable: z.string() })
+const mergeChecks = z.array(z.discriminatedUnion('__typename', [
+  z.object({
+    __typename: z.literal('CheckRun'),
+    name: z.string(),
+    workflowName: z.string().optional(),
+    detailsUrl: z.string().optional(),
+    startedAt: z.string().optional(),
+    completedAt: z.string().optional(),
+    status: z.string(),
+    conclusion: z.string(),
+  }),
+  z.object({
+    __typename: z.literal('StatusContext'),
+    context: z.string(),
+    targetUrl: z.string().optional(),
+    startedAt: z.string().optional(),
+    state: z.string(),
+  }),
+]))
 
-// Tête affichée à l'utilisateur et aptitude à fusionner : CI verte et PR fusionnable.
-async function inspectMerge(repo: string): Promise<MergeState & { url: string }> {
-  const context = await readPullRequest(repo)
-  if (context.kind !== 'existing' || context.state !== 'OPEN') throw new Error('Aucune pull request ouverte pour ce worktree.')
-  const result = await gh(repo, ['pr', 'view', context.url, '--json', 'headRefOid,mergeable'])
-  if (result.code !== 0) throw new Error(result.error)
-  const { headRefOid, mergeable } = mergeView.parse(JSON.parse(result.stdout))
-  const green = context.checks.length > 0 && context.checks.every(({ bucket }) => GREEN_BUCKETS.includes(bucket))
-  return { url: context.url, sha: headRefOid, ready: green && mergeable === 'MERGEABLE' }
+const mergeView = z.object({
+  headRefOid: z.string().regex(/^[0-9a-f]{40}$/),
+  number: z.number().int().positive(),
+  url: pullRequestUrl,
+  state: z.string(),
+  isDraft: z.boolean(),
+  mergeable: z.string(),
+  mergeStateStatus: z.string(),
+  statusCheckRollup: mergeChecks.nullable(),
+})
+
+function mergeCheck(check: z.infer<typeof mergeChecks>[number]): PullRequestCheck {
+  if (check.__typename === 'StatusContext')
+    return { name: check.context, bucket: ciStates[check.state] ?? 'pending' }
+  const bucket = ['NEUTRAL', 'SKIPPED'].includes(check.conclusion)
+    ? 'skipping'
+    : ciStates[check.conclusion] ?? 'pending'
+  return { name: check.name, bucket: check.status === 'COMPLETED' ? bucket : 'pending' }
 }
 
 export async function readMergeState(repo: string): Promise<MergeState> {
-  const { sha, ready } = await inspectMerge(repo)
-  return { sha, ready }
+  const branch = await currentBranch(repo)
+  if (!branch) throw new Error('Sélectionnez un worktree rattaché à une branche.')
+  const target = await pullRequestTarget(repo, branch)
+  const pr = await readOpenBranchPullRequest(repo, target)
+  if (!pr || pr.url.toLowerCase() !== `https://github.com/${target.repository.toLowerCase()}/pull/${pr.number}`)
+    throw new Error('Aucune pull request ouverte pour ce worktree.')
+
+  // GitHub fournit la tête et ses checks dans la même réponse.
+  const result = await gh(repo, [
+    'pr', 'view', pr.url, '--json', 'headRefOid,number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup',
+  ])
+  if (result.code !== 0) throw new Error(result.error)
+  const view = mergeView.parse(JSON.parse(result.stdout))
+  if (view.url !== pr.url || view.number !== pr.number || await currentBranch(repo) !== branch)
+    throw new Error(BRANCH_CHANGED)
+
+  const snapshot = view.statusCheckRollup ?? []
+  const checks = snapshot.map(mergeCheck)
+  const green = checks.some(({ bucket }) => bucket === 'pass') &&
+    checks.every(({ bucket }) => bucket === 'pass' || bucket === 'skipping')
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([pr.url, view.headRefOid, snapshot.map((check) => JSON.stringify(check)).sort()]))
+    .digest('hex')
+
+  return {
+    sha: view.headRefOid, number: pr.number, url: pr.url, fingerprint, checks,
+    ready: green && view.state === 'OPEN' && !view.isDraft &&
+      view.mergeable === 'MERGEABLE' && view.mergeStateStatus === 'CLEAN',
+  }
 }
 
-// `--match-head-commit` : GitHub refuse si la tête n'est plus celle que l'utilisateur a vue.
-export async function mergePullRequest(repo: string, sha: string): Promise<void> {
-  const { url, ready } = await inspectMerge(repo)
-  if (!ready) throw new Error(NOT_MERGEABLE)
-  const result = await gh(repo, ['pr', 'merge', url, '--merge', '--match-head-commit', sha])
+export async function mergePullRequest(repo: string, { sha, fingerprint }: Pick<MergeState, 'sha' | 'fingerprint'>): Promise<void> {
+  const current = await readMergeState(repo)
+  if (current.sha !== sha || current.fingerprint !== fingerprint)
+    throw new Error('La tête de la PR ou sa CI a changé. Vérifiez le nouvel état avant de confirmer.')
+  if (!current.ready) throw new Error(NOT_MERGEABLE)
+  // shortcut: gh verrouille la tête, mais le dernier contrôle de CI est un instantané.
+  // Les vérifications GitHub obligatoires couvrent une évolution de la CI après cette lecture.
+  const result = await gh(repo, ['pr', 'merge', current.url, '--merge', '--match-head-commit', sha])
   if (result.code !== 0) throw new Error(result.error)
 }
