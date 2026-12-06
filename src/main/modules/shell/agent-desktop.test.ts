@@ -118,6 +118,22 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })
 
+it('notifie une erreur en arrière-plan, joue le son et sélectionne le terminal au clic', () => {
+  const mainWindow = window(false)
+  const change = registerAgentDesktop(mainWindow, publishNtfy)
+  change({ ...session, state: 'error' })
+  expect(mocks.notifications).toHaveBeenCalledTimes(1)
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✕ Claude Code est en erreur' })
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'play-sound' })
+  ;(mocks.notifications.mock.calls[0]?.[1] as EventEmitter).emit('click')
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
+})
+
+it('ne notifie pas une erreur quand la fenêtre a le focus', () => {
+  registerAgentDesktop(window(true), publishNtfy)({ ...session, state: 'error' })
+  expect(mocks.notifications).not.toHaveBeenCalled()
+})
+
 it('publie les attentes et erreurs en arrière-plan via ntfy', () => {
   const change = registerAgentDesktop(window(false), publishNtfy)
   const failed = { ...session, state: 'error' } as const
