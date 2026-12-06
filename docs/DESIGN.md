@@ -58,7 +58,7 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 
 - **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
 - **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
-- **Icônes** : Lucide, trait de 1,5 px (règle `.lucide` de `design.css`). Elles héritent la couleur du texte ou du token d’état, ont `aria-hidden` et se placent à côté d’un libellé visible ; une icône seule garde un `aria-label`. Taille : 14 px dans un bouton avec texte, 16 px pour une icône seule, `1em` pour les états d’agent.
+- **Icônes** : Lucide, trait de 1,5 px (règle `.lucide` de `design.css`). Elles héritent la couleur du texte ou du token d’état, ont `aria-hidden` et se placent à côté d’un libellé visible ; une icône seule garde un `aria-label`. Les tailles partagées sont définies dans `icon-size.ts` : 14 px pour les petites icônes, notamment dans les boutons avec texte, 16 px pour les commandes compactes, 18 px pour le dock et la recherche principale, et `1em` pour les états d’agent.
 - **Fond** : les fonds utilisent les tokens du paysage. Ils évoluent à 10 images/s au plus et les effets à 30 images/s au plus. L’effet se place derrière les tuiles et devant la scène 3D. Les animations s’arrêtent quand la fenêtre est masquée ou quand le mouvement est réduit.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 

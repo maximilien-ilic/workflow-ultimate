@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { iconSize } from '../shell/icon-size'
 import { normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
 import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, type Command } from './commands'
 import { Shortcut } from './Shortcut'
@@ -147,7 +148,7 @@ export function CommandPalette({
     <>
       <button ref={opener} type="button" disabled={!enabled} onClick={show}
         aria-label={`Commandes (${paletteKeybinding})`} title={`Commandes (${paletteKeybinding})`}>
-        <Search aria-hidden="true" size={18} />
+        <Search aria-hidden="true" size={iconSize.large} />
       </button>
       <dialog
         ref={dialog}
@@ -159,7 +160,7 @@ export function CommandPalette({
       >
         <h2 id={titleId}>Palette de commandes</h2>
         <div className="palette-search">
-          <Search aria-hidden="true" size={16} />
+          <Search aria-hidden="true" size={iconSize.medium} />
           <input
             ref={search}
             type="text"

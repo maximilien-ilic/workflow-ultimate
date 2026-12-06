@@ -1,5 +1,6 @@
 import { Boxes, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
@@ -235,16 +236,16 @@ export function ProjectSidebar({ workspace, picker }: {
         <h2>Projets</h2>
         <button ref={addButton} type="button" className="project-icon" disabled={addDisabled} aria-label="Ajouter un dépôt…"
           title="Ajouter un dépôt…" onClick={() => void picker.pick('repo', 'sidebar')}>
-          <FolderPlus size={16} aria-hidden="true" />
+          <FolderPlus size={iconSize.medium} aria-hidden="true" />
         </button>
         <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Scanner un dossier…"
           title="Scanner un dossier…" onClick={() => void picker.pick('scan', 'sidebar')}>
-          <FolderOpen size={16} aria-hidden="true" />
+          <FolderOpen size={iconSize.medium} aria-hidden="true" />
         </button>
         {selected && <button type="button" className="project-icon" disabled={busy}
           aria-expanded={creating} aria-label="Créer un worktree…" title="Créer un worktree…"
           onClick={() => setCreating(!creating)}>
-          <GitBranchPlus size={16} aria-hidden="true" />
+          <GitBranchPlus size={iconSize.medium} aria-hidden="true" />
         </button>}
       </header>
       {(error || messages.length > 0 || pickerMessages.length > 0) && (
@@ -312,17 +313,17 @@ export function ProjectSidebar({ workspace, picker }: {
               terminalStore.openTab(selected.worktree.path, label)
               void refresh()
             }}>
-            <Terminal size={16} aria-hidden="true" />
+            <Terminal size={iconSize.medium} aria-hidden="true" />
           </button>
           <button type="button" className="project-icon" disabled={busy}
             aria-label={`${agentLabel['claude-code']} dans ${label}`} title={agentLabel['claude-code']}
             onClick={() => launch('claude-code')}>
-            <Sparkles size={16} aria-hidden="true" />
+            <Sparkles size={iconSize.medium} aria-hidden="true" />
           </button>
           <button type="button" className="project-icon" disabled={busy}
             aria-label={`${agentLabel.codex} dans ${label}`} title={agentLabel.codex}
             onClick={() => launch('codex')}>
-            <Boxes size={16} aria-hidden="true" />
+            <Boxes size={iconSize.medium} aria-hidden="true" />
           </button>
           <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
           {projectMenu(selected.project, selected)}

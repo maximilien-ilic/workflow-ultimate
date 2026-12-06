@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { AgentState } from '../../../shared/ipc'
+import { iconSize } from '../shell/icon-size'
 import { AgentStateIcon } from './AgentStateIcon'
 
 const states: AgentState[] = ['starting', 'working', 'waiting', 'done', 'error']
@@ -9,6 +10,7 @@ it.each(states)('affiche une icône Lucide décorative pour l’état %s', (stat
   const html = renderToStaticMarkup(<AgentStateIcon state={state} />)
   expect(html).toContain(`data-state="${state}"`)
   expect(html).toMatch(/<svg[^>]*class="[^"]*lucide[^"]*"[^>]*aria-hidden="true"/)
+  expect(html).toContain(`width="${iconSize.state}" height="${iconSize.state}"`)
   expect(html.replace(/<[^>]*>/g, '')).toBe('')
 })
 

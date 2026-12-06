@@ -50,6 +50,9 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   await page.keyboard.press('Control+Shift+A')
   const overview = page.getByRole('dialog', { name: 'Vue d’ensemble des agents' })
   await expect(overview).toBeVisible()
+  for (const name of ['Répondre à Claude Code · alpha', 'Ouvrir le terminal de Claude Code · beta', 'Fermer']) {
+    await expect(overview.getByRole('button', { name, exact: true }).locator('svg')).toHaveCSS('width', '14px')
+  }
   const items = overview.getByRole('listitem')
   await expect(items.first().getByRole('heading', { name: 'Claude Code · alpha' })).toBeVisible()
   await expect(items.first().locator('img')).toBeVisible()
@@ -79,6 +82,10 @@ test("vue d'ensemble : l'agent en attente en tête, et Ctrl+Shift+J y ramène", 
   await search.fill('Ouvrir l’accueil')
   await search.press('Enter')
   const home = page.getByRole('region', { name: 'Accueil', exact: true })
+  const start = home.getByRole('region', { name: 'Démarrer', exact: true })
+  const icons = start.locator('button svg')
+  await expect(icons).toHaveCount(4)
+  for (const icon of await icons.all()) await expect(icon).toHaveCSS('width', '14px')
   await home.getByRole('button', { name: 'Répondre à Claude Code · alpha' }).press('Enter')
   await expect(focused).toBeFocused()
   await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toContainText('attend une réponse')

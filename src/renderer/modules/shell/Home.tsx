@@ -1,5 +1,6 @@
 import { ArrowUpRight, FolderGit2, FolderOpen, FolderPlus, Map as MapIcon, Plus, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { iconSize } from './icon-size'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession } from '../../../shared/ipc'
 import type { Keybindings } from '../../../shared/keybindings'
@@ -34,7 +35,7 @@ const actionIcons: Record<string, LucideIcon> = {
 
 function ActionIcon({ id }: { id: string }) {
   const Icon = actionIcons[id]
-  return Icon ? <Icon size={14} aria-hidden="true" /> : null
+  return Icon ? <Icon size={iconSize.small} aria-hidden="true" /> : null
 }
 
 const runCommand = (id: string) => commandRegistry.getCommands().find((command) => command.id === id)?.run()
@@ -116,7 +117,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
             : 'Aucun terminal ouvert.'}</p>
           <div className="home-hero-actions">
             {tabs.length > 0 && <button type="button" className="primary-action" onClick={onAtelier}>Ouvrir l’Atelier</button>}
-            <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={14} /> Voir la ville</button>
+            <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={iconSize.small} /> Voir la ville</button>
           </div>
         </div>
       </header>
@@ -151,7 +152,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
                       aria-label={`Reprendre ${label}`} onClick={() => void resume(session, label)}>
                       <AgentPortrait sessionId={session.id} agent={session.agent} size={32} />
                       <strong>{label}</strong>
-                      <ArrowUpRight aria-hidden="true" size={14} />
+                      <ArrowUpRight aria-hidden="true" size={iconSize.small} />
                     </button>
                   </li>
                 )
@@ -174,9 +175,9 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
                     workspace.select(path, key)
                     onAtelier()
                   }}>
-                    <FolderGit2 aria-hidden="true" size={16} />
+                    <FolderGit2 aria-hidden="true" size={iconSize.medium} />
                     <strong>{title}</strong>
-                    <ArrowUpRight aria-hidden="true" size={14} />
+                    <ArrowUpRight aria-hidden="true" size={iconSize.small} />
                   </button>
                 </li>
               ))}
