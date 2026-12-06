@@ -41,6 +41,13 @@ test('un point de reprise est enregistré à la fin du tour, puis restauré apr�
     await expect(points.getByRole('listitem')).toHaveCount(1)
     await points.getByRole('button', { name: 'Voir le diff' }).click()
     await expect(points.getByLabel('Diff du point de reprise')).toContainText('+travail de l’agent')
+    await expect(points.getByText('Aperçu écourté.', { exact: false })).toHaveCount(0)
+
+    writeFileSync(join(repo, 'volumineux.txt'), 'x'.repeat(250_000) + '\n')
+    await points.getByRole('button', { name: 'Voir le diff' }).click()
+    await expect(points.getByText('Aperçu écourté.', { exact: false })).toBeVisible()
+    await expect(points.getByRole('list', { name: 'Fichiers du diff' }).getByRole('listitem'))
+      .toHaveText(['notes.txt', 'volumineux.txt'])
 
     await points.getByRole('button', { name: 'Restaurer…' }).click()
     await expect(points.getByRole('alertdialog').getByRole('alert')).toContainText('changements non sauvés')

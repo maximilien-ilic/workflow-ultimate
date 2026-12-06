@@ -3,7 +3,7 @@ import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { gitEnv, NO_FSMONITOR, runGit } from '../projects/git-env'
+import { gitEnv, NO_FSMONITOR, readGitPrefix, runGit } from '../projects/git-env'
 import { whileRestoring } from '../projects/worktree-busy'
 import { insideWorktree, parseNameStatus, type ChangedFile } from './changes'
 
@@ -13,6 +13,7 @@ const exec = promisify(execFile)
 export const MAX_CHECKPOINTS = 20
 // Taille maximale du patch renvoyé au renderer.
 const MAX_PATCH_CHARS = 200_000
+const MAX_PATCH_BYTES = 4 * (MAX_PATCH_CHARS + 1)
 // Un `git add -A` sur un gros worktree peut dépasser le délai par défaut de runGit.
 const SNAPSHOT_TIMEOUT_MS = 60_000
 const REF_PREFIX = 'refs/wu/checkpoints'
@@ -151,14 +152,22 @@ export function createCheckpoint(worktree: string, sessionId: string): Promise<C
 // Ce que la restauration changerait : le dossier de travail actuel comparé au point.
 export async function checkpointDiff(
   worktree: string, sessionId: string, id: string,
-): Promise<{ files: ChangedFile[]; patch: string }> {
+): Promise<{ files: ChangedFile[]; patch: string; truncated: boolean }> {
   const root = await gitRoot(worktree)
   const point = await pointNamed(root, sessionId, id)
   const current = await snapshotTree(root)
-  const diff = (...flags: string[]) =>
-    git(root, ['diff', '--no-ext-diff', '--no-textconv', '-M', ...flags, current, point.sha, '--'])
-  const [names, patch] = await Promise.all([diff('--name-status', '-z'), diff('--no-color')])
-  return { files: parseNameStatus(names), patch: patch.slice(0, MAX_PATCH_CHARS) }
+  const diffArgs = (...flags: string[]) =>
+    ['diff', '--no-ext-diff', '--no-textconv', '-M', ...flags, current, point.sha, '--']
+  const [names, prefix] = await Promise.all([
+    git(root, diffArgs('--name-status', '-z')),
+    readGitPrefix(root, [...NO_FSMONITOR, ...diffArgs('--no-color')], MAX_PATCH_BYTES),
+  ])
+  const patch = prefix.truncated ? prefix.patch : prefix.patch.replace(/\n$/, '')
+  return {
+    files: parseNameStatus(names),
+    patch: patch.slice(0, MAX_PATCH_CHARS),
+    truncated: prefix.truncated || patch.length > MAX_PATCH_CHARS,
+  }
 }
 
 // Supprime un fichier ajouté depuis le point, sans suivre un lien symbolique qui sortirait du worktree.
