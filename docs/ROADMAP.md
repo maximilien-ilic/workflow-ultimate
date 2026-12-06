@@ -106,5 +106,4 @@ Le [ticket #288](https://github.com/maximilien-ilic/workflow-ultimate/issues/288
 - Réglage des ligatures du terminal.
 - Prise en charge des images Sixel et iTerm sous la CSP du renderer.
 - Adoption des icônes Lucide.
-- Actions « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur `.desktop`.
 - Notification native d'erreur qui ouvre le terminal.

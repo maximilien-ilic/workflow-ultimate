@@ -23,11 +23,17 @@ linux:
   syncDesktopName: true
   desktop:
     entry:
-      Actions: Show;
+      Actions: Show;NewAgent;Overview;
     desktopActions:
       Show:
         Name: Afficher
         Exec: workflow-ultimate --action window.show
+      NewAgent:
+        Name: Nouvel agent
+        Exec: workflow-ultimate --action agents.quick-launch
+      Overview:
+        Name: Vue d'ensemble
+        Exec: workflow-ultimate --action agents.overview
 appImage:
   artifactName: ${name}-${version}-${arch}.${ext}
 pacman:
