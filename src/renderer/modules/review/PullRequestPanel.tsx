@@ -180,7 +180,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
       {pr && mergeState && (
         confirmation ? (
           <p>
-            Fusionner la PR #{confirmation.number} (tête {confirmation.sha.slice(0, SHORT_SHA_LENGTH)}) ?{' '}
+            Fusionner la PR #{confirmation.number} vers {confirmation.base} (tête {confirmation.sha.slice(0, SHORT_SHA_LENGTH)}) ?{' '}
             <button type="button" disabled={merging || refreshing || !mergeState.ready} onClick={() => void merge()}>
               {merging ? 'Fusion…' : 'Confirmer la fusion'}
             </button>{' '}
