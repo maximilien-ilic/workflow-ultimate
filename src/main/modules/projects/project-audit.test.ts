@@ -259,3 +259,44 @@ describe('applyAuditFix', () => {
     expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
   })
 })
+
+describe('branche de base', () => {
+  // Le checkout est sur une branche locale qui a perdu les fichiers que la branche par défaut contient encore.
+  const checkoutWithout = (...paths: string[]) => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    git(repo, 'rm', '-q', ...paths)
+    commitAll()
+  }
+
+  it('n’annonce pas un fichier absent du checkout mais déjà présent sur la base, et refuse de le corriger', async () => {
+    write('AGENTS.md', lines(3))
+    commitAll()
+    checkoutWithout('AGENTS.md')
+    const { agents } = await audit()
+    expect(agents).toMatchObject({ ok: false, files: [] })
+    expect(agents!.detail).toContain('branche de base')
+    await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/aucune correction/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('ne montre que les AGENTS.md ajoutables sur la base quand plusieurs dossiers manquent', async () => {
+    bigFolder('src/api')
+    bigFolder('web')
+    write('web/AGENTS.md', 'web\n')
+    commitAll()
+    checkoutWithout('web/AGENTS.md')
+    expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['src/api/AGENTS.md'] })
+    expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/api/AGENTS.md'])
+  })
+
+  it('revalide au clic : un fichier ajouté sur la base depuis le bilan n’est pas recréé', async () => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    expect((await audit()).spec!.files).toEqual(['docs/SPEC.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('docs/SPEC.md', '# la base\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'spec')).rejects.toThrow(/aucune correction.*branche de base/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+})
