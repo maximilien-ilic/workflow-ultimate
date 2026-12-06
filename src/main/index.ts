@@ -135,7 +135,7 @@ async function startWhenReady(): Promise<void> {
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
-  registerReviewHandlers(db, agents, tasks.ownsLocalBranch, agentBins)
+  registerReviewHandlers(db, agents, tasks.ownsLocalBranch, agentBins, tasks.refresh)
   registerCheckpointHandlers(db, agents.hasActiveTurn, () => { void agentQueue.flush() })
   registerBubbleHandlers(db)
   const socket = socketPath

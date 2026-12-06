@@ -299,3 +299,12 @@ it.each(['.env.local', 'secret supprimé', 'secret dans le chemin'])(
     )
   },
 )
+
+it('limite la fusion à un SHA complet', async () => {
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  registerReviewHandlers(db, agents, () => false, bins)
+  const target = { projectId: crypto.randomUUID(), worktreePath: '/tmp/x' }
+  await expect(invoke('review:mergePr', { ...target, sha: 'abc' })).rejects.toThrow(/Requête IPC invalide/)
+  await expect(invoke('review:mergePr', { ...target, sha: 'a'.repeat(40), extra: true })).rejects.toThrow(/Requête IPC invalide/)
+})
