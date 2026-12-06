@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 import type { ReviewGuardAlert } from '../../../shared/ipc'
-import { NO_FSMONITOR, runGit } from '../projects/git-env'
+import { GIT_MAX_OUTPUT_MIB, NO_FSMONITOR, runGit } from '../projects/git-env'
 import { insideWorktree, parseNameStatus, readAfter, type ChangedFile } from './changes'
 
 const LARGE_FILE_BYTES = 5_000_000
@@ -58,6 +58,18 @@ async function newFileText(repo: string, path: string, ref?: string): Promise<st
   return bytes.includes(0) ? '' : bytes.toString('utf8')
 }
 
+async function modifiedFileText(repo: string, path: string, refs: string[]): Promise<string | undefined> {
+  try {
+    return addedLines(await runGit(repo, [
+      ...DIFF, '--unified=0', '--output-indicator-new=+', ...refs, '--', path,
+    ]))
+  } catch (cause) {
+    const error = cause as NodeJS.ErrnoException
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && error.message.startsWith('stdout ')) return undefined
+    throw cause
+  }
+}
+
 async function inspectFile(repo: string, file: ChangedFile, refs: string[]): Promise<ReviewGuardAlert[]> {
   const { path, status } = file
   if (status === 'deleted') return []
@@ -66,11 +78,11 @@ async function inspectFile(repo: string, file: ChangedFile, refs: string[]): Pro
   if (DOTENV_FILE.test(basename(path))) add('Fichier .env')
   const text = status === 'added'
     ? await newFileText(repo, path, refs[1])
-    : addedLines(await runGit(repo, [
-      ...DIFF, '--unified=0', '--output-indicator-new=+', ...refs, '--', path,
-    ]))
+    : await modifiedFileText(repo, path, refs)
   if (text === undefined) {
-    add('Nouveau fichier de plus de 5 Mo')
+    add(status === 'added'
+      ? 'Nouveau fichier de plus de 5 Mo'
+      : `Analyse partielle : le patch dépasse la limite de ${GIT_MAX_OUTPUT_MIB} Mio.`)
     return alerts
   }
   for (const [pattern, reason] of SECRET_RULES) {
