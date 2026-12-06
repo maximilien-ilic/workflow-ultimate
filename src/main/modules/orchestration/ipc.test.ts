@@ -110,3 +110,16 @@ it('expose le modèle de l’agent dans les détails de carte quand il est connu
   const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { agent: unknown }>
   expect(details[task!.id]!.agent).toEqual({ id: 's1', kind: 'claude-code', state: 'working', model: 'opus' })
 })
+
+it('relit la PR fusionnée d’une tâche terminée en base, sans cache, et la masque hors de « Fini »', async () => {
+  const [task] = (await invoke('tasks:create', { projectId, title: 'Tâche', body: '' })) as { id: number }[]
+  db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at)
+    VALUES ('s1', 'codex', '/repo', 'done', 0, 0)`).run()
+  db.prepare(`UPDATE tasks SET agent_session_id = 's1', agent_branch = 'feat/x', status = 'done', pr_number = 9, pr_ci = 'pass'
+    WHERE id = ?`).run(task!.id)
+  const details = async () =>
+    ((await invoke('tasks:cardDetails', { projectId })) as Record<number, { pullRequest: unknown }>)[task!.id]!.pullRequest
+  expect(await details()).toEqual({ number: 9, state: 'MERGED', ci: 'pass' })
+  db.prepare("UPDATE tasks SET status = 'doing' WHERE id = ?").run(task!.id)
+  expect(await details()).toBeNull()
+})
