@@ -79,6 +79,15 @@ describe('auditProject', () => {
     expect((await audit())['nested-agents']!.ok).toBe(true)
   })
 
+  it('distingue un inventaire Git en échec d’un inventaire vide obtenu avec succès', async () => {
+    expect((await audit())['nested-agents']).toMatchObject({ ok: true, files: [] })
+    writeFileSync(join(repo, '.git/index'), 'pas un index')
+    const items = await audit()
+    expect(items['nested-agents']).toMatchObject({ ok: false, files: [] })
+    expect(items['nested-agents']!.detail).toContain('n’a pas abouti')
+    expect(Object.keys(items)).toHaveLength(7)
+  })
+
   it('accepte un hook ou des permissions, et refuse un settings.json sans règle dure', async () => {
     write('.claude/settings.json', JSON.stringify({ permissions: { deny: ['Read(.env)'] } }))
     expect((await audit())['hard-rules']!.ok).toBe(true)
