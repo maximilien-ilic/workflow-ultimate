@@ -298,6 +298,32 @@ describe('branche de base', () => {
     expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/api/AGENTS.md'])
   })
 
+  it('refuse une correction dont la liste recalculée diffère de celle du bilan, sans rien écrire', async () => {
+    bigFolder('src/api')
+    bigFolder('web')
+    commitAll()
+    git(repo, 'switch', '-q', '-c', 'locale')
+    const shown = (await audit())['nested-agents']!.files
+    expect(shown).toEqual(['src/api/AGENTS.md', 'web/AGENTS.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('web/AGENTS.md', 'web\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'nested-agents', shown)).rejects.toThrow(/bilan.*périmé|a changé/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('n’annonce pas un fichier dont un parent est un fichier ordinaire sur la base', async () => {
+    write('docs', 'un fichier\n')
+    commitAll()
+    checkoutWithout('docs')
+    const { spec } = await audit()
+    expect(spec).toMatchObject({ ok: false, files: [] })
+    expect(spec!.detail).toContain('docs')
+    await expect(applyAuditFix(repo, workspaces, 'spec')).rejects.toThrow(/aucune correction/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
   it('revalide au clic : un fichier ajouté sur la base depuis le bilan n’est pas recréé', async () => {
     git(repo, 'switch', '-q', '-c', 'locale')
     expect((await audit()).spec!.files).toEqual(['docs/SPEC.md'])

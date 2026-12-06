@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { structureCheckIds, type ProjectAuditItem, type ProjectBranch, type StructureCheckId } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
 import { NO_FSMONITOR, runGit } from './git-env'
-import { existsAtRef, MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
+import { entryMode, MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
 import { AGENTS_MAX_LINES, detectTestCommand, render, templateFiles } from './project-template'
 import adr from './templates/ADR.md?raw'
 import folderAgents from './templates/FOLDER_AGENTS.md?raw'
@@ -173,15 +173,29 @@ async function checkAdr({ root }: Context): Promise<Check> {
   return check('adr', label, 'Aucun ADR (docs/adr).', [{ path: ADR_FILE, content: adr }])
 }
 
-// Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà ne sont ni proposés ni écrits.
+const TREE_MODE = '040000'
+
+// Un parent de la destination qui n'est pas un dossier sur la base (fichier, lien) empêche d'y écrire.
+async function blockingParent(root: string, baseRevision: string, path: string): Promise<string | undefined> {
+  const parents = path.split('/').slice(0, -1).map((_, index, folders) => folders.slice(0, index + 1).join('/'))
+  const modes = await Promise.all(parents.map((parent) => entryMode(root, baseRevision, parent)))
+  return parents.find((_, index) => modes[index] !== null && modes[index] !== TREE_MODE)
+}
+
+// Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà, ou dont un parent y bloque, ne sont ni proposés ni écrits.
 async function limitToBase(root: string, baseRevision: string | null, item: Check): Promise<Check> {
   if (!baseRevision || !item.templates.length) return item
-  const present = await Promise.all(item.templates.map((file) => existsAtRef(root, baseRevision, file.path)))
-  const onBase = item.templates.filter((_, index) => present[index]).map((file) => file.path)
-  if (!onBase.length) return item
-  const templates = item.templates.filter((_, index) => !present[index])
-  const detail = `${item.detail} Présent sur la branche de base, absent du checkout : ${onBase.join(', ')}.`
-  return { ...item, detail, templates, files: templates.map((file) => file.path) }
+  const notes: string[] = []
+  const templates: TemplateFile[] = []
+  for (const file of item.templates) {
+    const blocking = await blockingParent(root, baseRevision, file.path)
+    if (blocking) notes.push(`${blocking} n’est pas un dossier sur la branche de base : ${file.path} est à ajouter à la main.`)
+    else if ((await entryMode(root, baseRevision, file.path)) !== null)
+      notes.push(`${file.path} est présent sur la branche de base, absent du checkout.`)
+    else templates.push(file)
+  }
+  if (!notes.length) return item
+  return { ...item, detail: `${item.detail} ${notes.join(' ')}`, templates, files: templates.map((file) => file.path) }
 }
 
 const checks: Record<StructureCheckId, (context: Context) => Promise<Check>> = {
@@ -208,11 +222,14 @@ export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
   return results.map(({ id, label, ok, detail, files }) => ({ id, label, ok, detail, files }))
 }
 
-// Le renderer ne donne qu'un identifiant : les fichiers viennent d'un nouvel examen, limité à ce point.
-export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId): Promise<ProjectBranch> {
+// Le renderer donne un identifiant et, s'il les a, les fichiers présentés : les fichiers viennent d'un nouvel examen,
+// limité à ce point, et la correction est refusée si cette liste diffère de celle que l'utilisateur a vue.
+export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId, shown?: string[]): Promise<ProjectBranch> {
   const baseRevision = await resolveBaseRevision(root)
   const item = await limitToBase(root, baseRevision, await checks[id](await contextOf(root, baseRevision)))
   if (!item.templates.length) throw new Error(`Aucune correction automatique pour ce point. ${item.detail}`)
+  if (shown && shown.join('\0') !== item.files.join('\0'))
+    throw new Error(`Le bilan est périmé : la branche de base a changé depuis son affichage. Relancez le bilan. ${item.detail}`)
   return writeOnBranch(root, workspaces, {
     baseRevision,
     branch: `chore/structure-${id}`,
