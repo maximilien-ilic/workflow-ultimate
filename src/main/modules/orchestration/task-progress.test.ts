@@ -15,7 +15,7 @@ it('lit la ligne d’avancement de chaque branche qui a un worktree et un dossie
       'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'Initial')
     const worktree = join(root, 'feat')
     git('worktree', 'add', '-qb', 'feat/12-x', worktree)
-    const folder = await ensureTaskFolder(worktree, 'feat/12-x', { title: 'X', body: '' })
+    const folder = await ensureTaskFolder(worktree, 'feat/12-x', { title: 'X', body: '' }, join(root, '.git'))
     writeFileSync(join(worktree, folder, 'progress.md'), 'En cours : tests écrits\n')
 
     const progress = await readTaskProgress(root, ['feat/12-x', 'feat/sans-worktree', 'main'])

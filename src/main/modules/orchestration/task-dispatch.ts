@@ -10,7 +10,7 @@ import {
 } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { projectWorkspaces } from '../projects/ipc'
-import { checkedProjectPath, repoInfo } from '../projects/registry'
+import { checkedProjectPath, checkedProjectRepo, repoInfo } from '../projects/registry'
 import { ensureTaskFolder } from '../projects/task-folder'
 import { branchExists, branchForLocalTask, createWorktree, defaultBranchRef, issueBranch, listWorktrees } from '../projects/worktrees'
 import { parseTaskRow, taskColumns } from './tasks'
@@ -127,12 +127,12 @@ function countRetry(db: DatabaseSync, previousId: string, sessionId: string): vo
 export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions, 'start' | 'isOpen'>) {
   return async (request: DispatchRequest, owner: WebContents, hasSlot: () => boolean): Promise<boolean> => {
     const task = readDispatchTask(db, request, agents.isOpen)
-    const repo = await checkedProjectPath(db, request.projectId)
+    const { path: repo, gitDir } = await checkedProjectRepo(db, request.projectId)
     const branch = await taskBranch(repo, task)
     reserveBranch(db, request, branch)
     const cwd = await worktreeForBranch(repo, branch)
     const roots = (await listWorktrees(repo)).map(({ path }) => path)
-    const folder = await ensureTaskFolder(cwd, branch, task, roots)
+    const folder = await ensureTaskFolder(cwd, branch, task, gitDir, roots)
     if (!hasSlot()) return false
     if (owner.isDestroyed()) throw new Error('La fenêtre qui a demandé l’envoi est fermée.')
     // La préparation du worktree a pu laisser le temps de reprendre l’ancienne session.

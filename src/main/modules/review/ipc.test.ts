@@ -231,6 +231,36 @@ it('transmet spec.md au relecteur pour comparer le diff, sans la traiter comme u
   expect(prompt.indexOf('Critère unique')).toBeLessThan(prompt.indexOf('+nouveau'))
 })
 
+it('bloque un jeton dans la spec déjà commitée avant de lancer le relecteur', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-spec-'))
+  const repo = realpathSync(directory.path)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  git('init', '-qb', 'main')
+  writeFileSync(join(repo, 'a.txt'), 'ancien\n')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Initial')
+  git('checkout', '-qb', 'feat/12-dossier')
+  mkdirSync(join(repo, 'specs/003-12-dossier'), { recursive: true })
+
+  const token = 'ghp_' + 'x'.repeat(36)
+  writeFileSync(join(repo, 'specs/003-12-dossier/spec.md'), token)
+  // Place la spec dans le commit de référence pour qu’elle soit absente du patch.
+  git('add', 'specs')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--amend', '-qm', 'Initial')
+  git('branch', '-f', 'main')
+  writeFileSync(join(repo, 'a.txt'), 'nouveau\n')
+
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const { id: projectId } = await addProject(db, repo)
+  agents.reviewAuthor.mockReturnValue('claude-code')
+  vi.mocked(runReadOnlyAgent).mockResolvedValue('[]')
+  registerReviewHandlers(db, agents, () => false, bins)
+  await expect(invoke('review:requestReview', { projectId, worktreePath: repo, sessionId: randomUUID() }))
+    .rejects.toThrow(/^Relecture bloquée.*Jeton GitHub potentiel/)
+  expect(runReadOnlyAgent).not.toHaveBeenCalled()
+})
+
 it.each(['.env.local', 'secret supprimé', 'secret dans le chemin'])(
   'arrête la relecture avant le lancement pour %s et masque la valeur',
   async (kind) => {
