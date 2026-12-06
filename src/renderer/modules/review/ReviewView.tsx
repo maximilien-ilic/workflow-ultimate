@@ -361,6 +361,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
             />
             <Checkpoints
               {...worktree}
+              visible={visible}
               onRestored={async () => {
                 if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
               }}

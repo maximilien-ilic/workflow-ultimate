@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
@@ -23,22 +23,47 @@ test('un point de reprise est enregistré à la fin du tour, puis restauré apr�
   git('commit', '-qm', 'base')
   writeFileSync(join(repo, 'notes.txt'), 'travail de l’agent\n')
 
+  const bin = join(dir, 'bin')
+  const capturing = join(dir, 'capture-en-cours')
+  const release = join(dir, 'continuer')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$7" = commit-tree ]; then
+  touch "$WU_CAPTURE_STARTED"
+  while [ ! -f "$WU_CAPTURE_RELEASE" ]; do sleep 0.02; done
+fi
+exec "$WU_REAL_GIT" "$@"
+`, { mode: 0o700 })
   const app = await _electron.launch(electronOptions(dir, {
+    PATH: bin + ':' + process.env.PATH,
+    WU_REAL_GIT: execFileSync('which', ['git'], { encoding: 'utf8' }).trim(),
+    WU_CAPTURE_STARTED: capturing,
+    WU_CAPTURE_RELEASE: release,
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'working',
   }))
   try {
     const page = await app.firstWindow()
     await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
     await page.reload()
     await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
-    await expect(page.getByRole('tab', { name: /Claude Code · proj/ })).toContainText('terminé')
-    await expect.poll(() => git('for-each-ref', 'refs/wu/checkpoints').trim()).toMatch(/refs\/wu\/checkpoints\/.+\/000001/)
-    writeFileSync(join(repo, 'notes.txt'), 'modifié ensuite\n')
+    const tab = page.getByRole('tab', { name: /Claude Code · proj/ })
+    await expect(tab).toContainText('travaille')
+    const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
 
     await page.locator('.terminal-host').first().click()
     await page.keyboard.press('Control+Shift+G')
     const points = page.getByRole('region', { name: 'Points de reprise' })
+    await expect(points.getByText(/^Aucun point/)).toBeVisible()
+    await page.evaluate((id) => window.wu.invoke('terminal:write', { id, data: 'oui\r' }), session!.terminalId!)
+    await expect.poll(() => page.evaluate(async () => (await window.wu.invoke('agents:list', {}))[0]?.state))
+      .toBe('done')
+    await expect.poll(() => existsSync(capturing)).toBe(true)
+    expect(git('for-each-ref', 'refs/wu/checkpoints').trim()).toBe('')
+    writeFileSync(release, '')
     await expect(points.getByRole('listitem')).toHaveCount(1)
+
+    writeFileSync(join(repo, 'notes.txt'), 'modifié ensuite\n')
     await points.getByRole('button', { name: 'Voir le diff' }).click()
     await expect(points.getByLabel('Diff du point de reprise')).toContainText('+travail de l’agent')
 
@@ -55,7 +80,19 @@ test('un point de reprise est enregistré à la fin du tour, puis restauré apr�
     await expect(points.getByRole('status')).toContainText('Worktree restauré')
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('travail de l’agent\n')
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main')
+
+    await page.getByRole('region', { name: 'Diff du worktree' }).getByRole('button', { name: 'Fermer' }).click()
+    const next = await page.evaluate((cwd) => window.wu.invoke('agents:start', {
+      cwd, agent: 'claude-code', terminalId: crypto.randomUUID(), cols: 80, rows: 24,
+    }), repo)
+    await page.keyboard.press('Control+Shift+G')
+    const picker = points.getByRole('combobox', { name: 'Session' })
+    await expect(picker.locator('option')).toHaveCount(2)
+    await expect(picker).toHaveValue(session!.id)
+    await picker.selectOption(next.id)
+    await expect(points.getByText(/^Aucun point/)).toBeVisible()
   } finally {
+    writeFileSync(release, '')
     await app.close()
   }
 })
