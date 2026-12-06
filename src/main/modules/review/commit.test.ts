@@ -200,6 +200,20 @@ exec "$WU_REAL_GIT" "$@"
     expect(git(repo, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/feat/1-x')
   })
 
+  it('publie le SHA validé avec le même suivi qu’un push manuel si le fetch est limité à main', async () => {
+    const remote = join(dir, 'remote.git')
+    git(repo, 'remote', 'set-branches', 'origin', 'main')
+    const validated = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'commit', '-qm', 'non testé', '--allow-empty')
+
+    await pushBranch(repo, 'feat/1-x', validated)
+    expect(git(remote, 'rev-parse', 'refs/heads/feat/1-x')).toBe(validated)
+    expect(git(repo, 'config', '--get', 'branch.feat/1-x.remote')).toBe('origin')
+    expect(git(repo, 'config', '--get', 'branch.feat/1-x.merge')).toBe('refs/heads/feat/1-x')
+    expect(git(repo, 'config', '--get-all', 'remote.origin.fetch')).toBe('+refs/heads/main:refs/remotes/origin/main')
+    expect(git(repo, 'branch', '-r', '--list', 'origin/feat/1-x')).toBe('')
+  })
+
   it("crée l'upstream au premier push, puis pousse normalement", async () => {
     writeFileSync(join(repo, 'a.txt'), 'v2\n')
     await commitChanges(repo, 'feat: v2')
