@@ -11,7 +11,7 @@ const MAX_BRANCH_SUFFIX = 50
 
 export const exists = (path: string) => lstat(path).then(() => true, () => false)
 
-async function freeBranch(repo: string, name: string): Promise<string> {
+export async function freeBranch(repo: string, name: string): Promise<string> {
   for (let n = 1; n <= MAX_BRANCH_SUFFIX; n++) {
     const candidate = n === 1 ? name : `${name}-${n}`
     if (!(await branchExists(repo, candidate))) return candidate
@@ -21,7 +21,7 @@ async function freeBranch(repo: string, name: string): Promise<string> {
 
 // Crée les dossiers un par un, en refusant un lien symbolique ou un fichier sur le chemin : rien n'est créé
 // en dehors du worktree, même quand un dossier de la base est un lien vers un dossier existant.
-async function ensureDirectory(root: string, directory: string): Promise<boolean> {
+export async function ensureDirectory(root: string, directory: string): Promise<boolean> {
   let current = root
   for (const segment of directory.split('/').filter((part) => part && part !== '.')) {
     if (segment === '..') return false

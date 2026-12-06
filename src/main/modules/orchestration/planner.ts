@@ -88,7 +88,7 @@ function jsonBlockEnds(text: string): Int32Array {
 }
 
 // Les blocs JSON sont lus entiers, sans chercher de plan à l'intérieur d'une autre structure.
-function* jsonBlocks(output: string): Generator<unknown> {
+export function* jsonBlocks(output: string): Generator<unknown> {
   const ends = jsonBlockEnds(output)
   for (let start = 0; start < output.length; start++) {
     const end = ends[start]!
