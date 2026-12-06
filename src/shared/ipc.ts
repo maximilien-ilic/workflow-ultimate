@@ -91,6 +91,9 @@ export const migrationRowSchema = z.strictObject({
   referrers: z.array(repoPath).max(MAX_REFERRERS),
 }).refine((row) => row.oldPath !== row.newPath, 'ancien et nouveau chemin identiques')
 export type MigrationRow = z.infer<typeof migrationRowSchema>
+export const gitRevision = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, 'SHA Git attendu')
+// La carte porte le SHA de la branche de base analysée : l'application refuse une base qui a bougé.
+export type RestructurePlan = { baseRevision: string; rows: MigrationRow[] }
 
 export const MAX_MULTI_SEND_AGENTS = 20
 export const recipeSteps = ['worktree', 'agent', 'tests', 'pr'] as const
@@ -157,7 +160,7 @@ export const ipcRequestSchemas = {
   'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds) }),
   'projects:restructurePlan': z.strictObject({ projectId: z.uuid(), agent: agentKind }),
   'projects:restructureApply': z.strictObject({
-    projectId: z.uuid(), rows: z.array(migrationRowSchema).min(1).max(MAX_MIGRATION_ROWS),
+    projectId: z.uuid(), baseRevision: gitRevision, rows: z.array(migrationRowSchema).min(1).max(MAX_MIGRATION_ROWS),
   }),
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
@@ -495,7 +498,7 @@ interface IpcResponses {
   'projects:templateApply': ProjectBranch
   'projects:structureAudit': ProjectAuditItem[]
   'projects:structureFix': ProjectBranch
-  'projects:restructurePlan': MigrationRow[]
+  'projects:restructurePlan': RestructurePlan
   'projects:restructureApply': RestructureResult
   'worktrees:list': Worktree[]
   'worktrees:status': { path: string; status: GitStatus | null }[]

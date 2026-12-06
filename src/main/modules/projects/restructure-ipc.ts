@@ -9,6 +9,6 @@ import { checkedProjectPath } from './registry'
 export function registerRestructureHandlers(db: DatabaseSync, bins: Record<AgentKind, string>, workspaces: () => string): void {
   handle('projects:restructurePlan', async ({ projectId, agent }) =>
     planRestructure(await checkedProjectPath(db, projectId), agent, bins))
-  handle('projects:restructureApply', async ({ projectId, rows }) =>
-    applyRestructure(await checkedProjectPath(db, projectId), workspaces(), rows))
+  handle('projects:restructureApply', async ({ projectId, baseRevision, rows }) =>
+    applyRestructure(await checkedProjectPath(db, projectId), workspaces(), baseRevision, rows))
 }

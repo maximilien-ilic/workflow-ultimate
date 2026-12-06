@@ -151,6 +151,21 @@ describe('checkRows', () => {
     await expect(check(row({ newPath: 'notes/b.md' }), row({ oldPath: 'notes/b.md', newPath: 'docs/b.md' }))).rejects.toThrow(/chaîne/)
   })
 
+  it.each([
+    ['le fichier d’abord', 'cible/plan.md', 'cible'],
+    ['le dossier d’abord', 'cible', 'cible/plan.md'],
+    ['sans tenir compte de la casse', 'Cible/plan.md', 'cible'],
+  ])('refuse deux destinations qui se recouvrent (parent et enfant) : %s', async (_, first, second) => {
+    write('notes/b.md')
+    await expect(check(row({ newPath: first }), row({ oldPath: 'notes/b.md', newPath: second }))).rejects.toThrow(/recouvre/)
+  })
+
+  it('refuse un référent qui n’est pas de l’UTF-8 valide', async () => {
+    mkdirSync(join(dir, 'doc'), { recursive: true })
+    writeFileSync(join(dir, 'doc/latin1.md'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x6e, 0x6f, 0x74, 0x65, 0x73, 0x2f, 0x61, 0x2e, 0x6d, 0x64]))
+    await expect(check(row({ referrers: ['doc/latin1.md'] }))).rejects.toThrow(/latin1\.md.*UTF-8/)
+  })
+
   it('refuse une ligne « dead » qui n’est pas rangée dans _archive/', async () => {
     await expect(check(row({ role: 'dead' }))).rejects.toThrow(/_archive/)
   })

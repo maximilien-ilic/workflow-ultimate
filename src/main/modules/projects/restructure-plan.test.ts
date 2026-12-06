@@ -53,11 +53,26 @@ describe('restructurePrompt', () => {
 describe('planRestructure', () => {
   it('lance l’agent en lecture seule dans le dépôt et renvoie la carte validée', async () => {
     const run = vi.fn(async () => `Voici :\n${JSON.stringify(MAP)}`)
-    await expect(planRestructure(repo, 'claude-code', bins, run)).resolves.toEqual(MAP)
+    await expect(planRestructure(repo, 'claude-code', bins, run)).resolves.toEqual({ baseRevision: git('rev-parse', 'HEAD'), rows: MAP })
     const [agent, bin, args, cwd] = run.mock.calls[0]! as unknown as [string, string, string[], string]
     expect([agent, bin, cwd]).toEqual(['claude-code', 'claude-simule', repo])
     expect(args.slice(0, 3)).toEqual(['--print', '--permission-mode', 'plan'])
+    expect(args).toEqual(expect.arrayContaining(['--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}']))
     expect(args.at(-1)).toContain('notes/plan.md')
+  })
+
+  it('lance Codex dans le bac à sable en lecture seule, sans approbation ni session', async () => {
+    const run = vi.fn(async () => JSON.stringify(MAP))
+    await planRestructure(repo, 'codex', bins, run)
+    const args = (run.mock.calls[0] as unknown as [string, string, string[]])[2]
+    expect(args.slice(0, 3)).toEqual(['exec', '--sandbox', 'read-only'])
+    expect(args).toEqual(expect.arrayContaining(['approval_policy="never"', '--ephemeral']))
+  })
+
+  it('ne laisse aucune trace dans le dépôt', async () => {
+    await planRestructure(repo, 'claude-code', bins, async () => JSON.stringify(MAP))
+    expect(git('status', '--porcelain')).toBe('')
+    expect(git('branch', '--list')).toBe('* main')
   })
 
   it('refuse une carte dont un chemin n’existe pas dans le dépôt', async () => {

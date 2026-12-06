@@ -20,6 +20,14 @@ export function readOnlyArgs(agent: AgentKind, choice?: Choice): string[] {
   ]
 }
 
+// Restriction réelle ajoutée au mode lecture seule (relecteur #424, restructuration #472) : Claude Code ne garde que
+// Read, Grep et Glob, sans serveur MCP ni hook ; Codex ne demande jamais d'approbation et n'écrit pas de session.
+export function restrictedArgs(agent: AgentKind): string[] {
+  return agent === 'claude-code'
+    ? ['--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}']
+    : ['-c', 'approval_policy="never"', '--ephemeral']
+}
+
 const FAILURE_MESSAGE = 'Le lancement de l’agent en lecture seule a échoué.'
 const TIMEOUT_MESSAGE = 'L’agent en lecture seule a dépassé le délai imparti.'
 

@@ -1,12 +1,12 @@
-import { realpath, writeFile } from 'node:fs/promises'
+import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import type { MigrationRow, RestructureResult } from '../../../shared/ipc'
 import { pushBranch } from '../review/commit'
 import { createPullRequest } from '../review/pull-request'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { ensureDirectory, freeBranch } from './project-branch'
-import { readRegular, resolveBaseRevision } from './project-read'
-import { checkRows, rewriteReferences } from './restructure-map'
+import { resolveBaseRevision } from './project-read'
+import { checkRows, decodeUtf8, rewriteReferences } from './restructure-map'
 import { createWorktree, removeWorktree } from './worktrees'
 
 const BRANCH = 'chore/restructure-icm'
@@ -38,9 +38,7 @@ async function migrate(root: string, rows: MigrationRow[]): Promise<string[]> {
   const moved = new Map(rows.map(({ oldPath, newPath }) => [oldPath, newPath]))
   const changed: string[] = []
   for (const referrer of new Set(rows.flatMap((row) => row.referrers))) {
-    const file = await readRegular(root, referrer)
-    if (file === 'absent' || file === 'unreadable') throw new Error(`${referrer} n’est pas un fichier ordinaire lisible.`)
-    const { text } = file
+    const text = decodeUtf8(await readFile(join(root, referrer)))
     const final = moved.get(referrer) ?? referrer
     const next = rewriteReferences(text, referrer, final, rows)
     if (next === text) continue
@@ -49,19 +47,23 @@ async function migrate(root: string, rows: MigrationRow[]): Promise<string[]> {
   }
   for (const { oldPath, newPath } of rows) {
     if (!(await ensureDirectory(root, posix.dirname(newPath)))) throw new Error(`${newPath} passe par un lien symbolique ou un fichier.`)
+    // `git mv` déplacerait le fichier dans une destination déjà dossier : la destination exacte doit être libre.
+    if (await lstat(join(root, newPath)).then(() => true, () => false)) throw new Error(`${newPath} existe déjà dans le worktree.`)
     await runGit(root, [...NO_FSMONITOR, 'mv', '--', oldPath, newPath])
+    if (!(await lstat(join(root, newPath))).isFile()) throw new Error(`${oldPath} n’a pas été déplacé vers ${newPath}.`)
   }
   if (changed.length) await runGit(root, [...NO_FSMONITOR, 'add', '--', ...changed])
   return [...new Set([...moved.values(), ...changed])]
 }
 
 // Seule écriture de la restructuration : une branche neuve dans son worktree, issue de la branche par défaut.
-// Les lignes sont revérifiées ici : le renderer ne fait pas autorité sur les chemins.
+// `baseRevision` est le SHA analysé : on refuse si la base a bougé. Les lignes sont revérifiées ici, le renderer ne fait pas autorité.
 export async function applyRestructure(
-  repo: string, workspaces: string, rows: MigrationRow[], publish: Publish = publishPullRequest,
+  repo: string, workspaces: string, baseRevision: string, rows: MigrationRow[], publish: Publish = publishPullRequest,
 ): Promise<RestructureResult> {
   if (!rows.length) throw new Error('Aucune ligne à appliquer.')
-  const baseRevision = await resolveBaseRevision(repo)
+  if ((await resolveBaseRevision(repo)) !== baseRevision)
+    throw new Error('La branche de base a changé depuis l’analyse : relancez l’analyse avant d’appliquer.')
   await checkRows(repo, baseRevision, rows)
   const branch = await freeBranch(repo, BRANCH)
   const worktreePath = await createWorktree(repo, workspaces, { branch, create: true, base: baseRevision })

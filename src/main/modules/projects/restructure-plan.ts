@@ -1,8 +1,8 @@
-import type { IpcRequest, MigrationRow } from '../../../shared/ipc'
+import type { IpcRequest, RestructurePlan } from '../../../shared/ipc'
 import type { Effort } from '../../../shared/model-routing'
 import { defaultRoute } from '../../../shared/model-routing'
 import type { TaskSize } from '../../../shared/task-size'
-import { readOnlyArgs, runReadOnlyAgent } from '../agents/read-only'
+import { readOnlyArgs, restrictedArgs, runReadOnlyAgent } from '../agents/read-only'
 import { checkRows, isRegular, parseMigrationMap, readTree } from './restructure-map'
 import { resolveBaseRevision } from './project-read'
 
@@ -45,18 +45,18 @@ export function restructurePrompt(files: string[]): string {
   ].join('\n\n')
 }
 
-// Lecture seule : l'agent propose une carte, rien n'est déplacé. Chaque ligne est revérifiée contre la branche de base.
+// Lecture seule (outils restreints, sans hook) : l'agent propose une carte, rien n'est déplacé. Chaque ligne est revérifiée contre la branche de base.
 export async function planRestructure(
   repo: string,
   agent: Agent,
   bins: Record<Agent, string>,
   run = runReadOnlyAgent,
-): Promise<MigrationRow[]> {
+): Promise<RestructurePlan> {
   const revision = await resolveBaseRevision(repo)
   const tree = await readTree(repo, revision)
   const files = [...tree].filter(([, entry]) => isRegular(entry)).map(([path]) => path).sort()
-  const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), '--', restructurePrompt(files)]
+  const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), ...restrictedArgs(agent), '--', restructurePrompt(files)]
   const rows = parseMigrationMap(await run(agent, bins[agent], args, repo))
   await checkRows(repo, revision, rows)
-  return rows
+  return { baseRevision: revision, rows }
 }

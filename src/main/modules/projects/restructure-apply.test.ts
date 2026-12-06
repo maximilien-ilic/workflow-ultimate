@@ -22,7 +22,8 @@ const commitAll = () => {
 const row = (overrides: Partial<MigrationRow> = {}): MigrationRow =>
   ({ oldPath: 'notes/plan.md', newPath: 'docs/plan.md', role: 'product', referrers: ['README.md'], ...overrides })
 const published = vi.fn(async () => 'https://github.com/o/r/pull/1')
-const apply = (...rows: MigrationRow[]) => applyRestructure(repo, workspaces, rows, published)
+const head = () => git(repo, 'rev-parse', 'HEAD')
+const apply = (...rows: MigrationRow[]) => applyRestructure(repo, workspaces, head(), rows, published)
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-restructure-')))
@@ -112,6 +113,36 @@ describe('applyRestructure', () => {
     commitAll()
     await expect(apply(row())).rejects.toThrow()
     expect(existsSync(join(outside, 'plan.md'))).toBe(false)
+  })
+
+  it('refuse une carte analysée sur une autre révision et ne laisse rien', async () => {
+    const analysed = head()
+    write('notes/plan.md', '# Plan modifié après l’analyse\n')
+    commitAll()
+    await expect(applyRestructure(repo, workspaces, analysed, [row()], published)).rejects.toThrow(/base a changé/)
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+    expect(published).not.toHaveBeenCalled()
+  })
+
+  it('refuse deux destinations qui se recouvrent et ne déplace rien', async () => {
+    await expect(apply(row({ newPath: 'cible/plan.md' }), row({ oldPath: 'notes/vieux.md', newPath: 'cible', referrers: [] })))
+      .rejects.toThrow(/recouvre/)
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+  })
+
+  it('refuse un référent non UTF-8 sans le réécrire ni laisser de branche', async () => {
+    const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, ...Buffer.from('notes/plan.md\n')])
+    writeFileSync(join(repo, 'README.md'), bytes)
+    commitAll()
+    await expect(apply(row())).rejects.toThrow(/UTF-8/)
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+  })
+
+  it('garde l’octet d’ordre (BOM) et les fins de ligne d’un référent réécrit', async () => {
+    writeFileSync(join(repo, 'README.md'), '\uFEFFLe plan : notes/plan.md\r\n')
+    commitAll()
+    const result = await apply(row())
+    expect(readFileSync(join(result.worktreePath, 'README.md'), 'utf8')).toBe('\uFEFFLe plan : docs/plan.md\r\n')
   })
 
   it('refuse une carte vide', async () => {

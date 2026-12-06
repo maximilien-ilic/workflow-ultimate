@@ -1,12 +1,16 @@
+import { execFile } from 'node:child_process'
 import { posix } from 'node:path'
+import { promisify } from 'node:util'
 import { z } from 'zod'
 import { ARCHIVE_FOLDER, MAX_MIGRATION_ROWS, migrationRowSchema, type MigrationRow } from '../../../shared/ipc'
 import { jsonBlocks } from '../orchestration/planner'
-import { NO_FSMONITOR, runGit } from './git-env'
-import { refReader } from './project-read'
+import { gitEnv, NO_FSMONITOR, runGit } from './git-env'
+import { MAX_READ_BYTES } from './project-read'
 
 const INVALID = 'Carte de migration invalide'
 const LIST_TREE_TIMEOUT_MS = 30_000
+const READ_BLOB_TIMEOUT_MS = 10_000
+const exec = promisify(execFile)
 const REGULAR_FILE_MODES = new Set(['100644', '100755'])
 // Un chemin n'est remplacé que s'il n'est ni la fin d'un autre chemin ni le début d'un autre nom.
 const NOT_AFTER_PATH = '(?<![\\w./-])'
@@ -83,6 +87,15 @@ function parentsOf(path: string): string[] {
   return parts.map((_, index) => parts.slice(0, index + 1).join('/'))
 }
 
+// Un chemin ne peut pas être à la fois un fichier et le dossier d'une autre destination (casse ignorée).
+function checkOverlaps(rows: MigrationRow[]) {
+  const targets = rows.map(({ newPath }) => ({ path: newPath, folded: lower(newPath) }))
+  for (const parent of targets) {
+    const child = targets.find(({ folded }) => folded.startsWith(`${parent.folded}/`))
+    if (child) throw new Error(`${parent.path} et ${child.path} se recouvrent : une destination est le dossier de l’autre.`)
+  }
+}
+
 function checkShape(rows: MigrationRow[]) {
   const olds = new Set(rows.map(({ oldPath }) => oldPath))
   const news = new Set<string>()
@@ -96,6 +109,7 @@ function checkShape(rows: MigrationRow[]) {
     if (role === 'dead' && !newPath.startsWith(`${ARCHIVE_FOLDER}/`))
       throw new Error(`${oldPath} est « dead » : il se range dans ${ARCHIVE_FOLDER}/, jamais ailleurs.`)
   }
+  checkOverlaps(rows)
 }
 
 function checkPaths(tree: Map<string, TreeEntry>, rows: MigrationRow[]) {
@@ -112,13 +126,34 @@ function checkPaths(tree: Map<string, TreeEntry>, rows: MigrationRow[]) {
   }
 }
 
-async function checkReferrers(repo: string, revision: string, rows: MigrationRow[]) {
-  const read = refReader(repo, revision)
+// Décodage strict : une réécriture ne doit jamais remplacer silencieusement un octet invalide. Le BOM est conservé.
+export function decodeUtf8(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+}
+
+async function readBlob(repo: string, sha: string): Promise<Buffer> {
+  const { stdout } = await exec('git', ['-C', repo, ...NO_FSMONITOR, 'cat-file', 'blob', sha], {
+    env: gitEnv(), encoding: 'buffer', maxBuffer: MAX_READ_BYTES, timeout: READ_BLOB_TIMEOUT_MS,
+  })
+  return stdout
+}
+
+// Un référent n'est réécrit que s'il est du texte UTF-8 valide ; sinon la ligne n'est pas applicable.
+async function checkReferrers(repo: string, tree: Map<string, TreeEntry>, rows: MigrationRow[]) {
   for (const { oldPath, referrers } of rows) {
     for (const referrer of referrers) {
-      const text = await read(referrer)
-      if (text === null || text.includes('\0'))
-        throw new Error(`${referrer} (référent de ${oldPath}) n’est pas un fichier texte ordinaire de la base.`)
+      const entry = tree.get(referrer)
+      const reason = !isRegular(entry) ? 'n’est pas un fichier ordinaire de la base'
+        : await readBlob(repo, entry!.sha).then((bytes) => {
+          if (bytes.includes(0)) return 'est binaire'
+          try {
+            decodeUtf8(bytes)
+            return ''
+          } catch {
+            return 'n’est pas de l’UTF-8 valide'
+          }
+        }, () => `dépasse ${MAX_READ_BYTES} octets ou est illisible`)
+      if (reason) throw new Error(`${referrer} (référent de ${oldPath}) ${reason} : la ligne ne peut pas être appliquée, retirez-la ou relisez ce référent à la main.`)
     }
   }
 }
@@ -128,6 +163,7 @@ export async function checkRows(repo: string, revision: string, rows: MigrationR
   const parsed = mapSchema.safeParse(rows)
   if (!parsed.success) throw new Error(`${INVALID} : ${z.prettifyError(parsed.error)}`)
   checkShape(rows)
-  checkPaths(await readTree(repo, revision), rows)
-  await checkReferrers(repo, revision, rows)
+  const tree = await readTree(repo, revision)
+  checkPaths(tree, rows)
+  await checkReferrers(repo, tree, rows)
 }
