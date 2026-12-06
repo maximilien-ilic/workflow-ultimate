@@ -118,7 +118,10 @@ async function startWhenReady(): Promise<void> {
   const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
-    captureCheckpoint: (sessionId) => checkpointAfterTurn(db, sessionId),
+    captureCheckpoint: async (sessionId) => {
+      const worktreePath = await checkpointAfterTurn(db, sessionId)
+      if (worktreePath && !window.isDestroyed()) window.webContents.send('checkpoints:changed', worktreePath)
+    },
     notify: {
       node: process.execPath,
       script: app.isPackaged
