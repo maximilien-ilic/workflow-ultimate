@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -67,6 +67,12 @@ it('rattache la session précédente après un lancement refusé et réutilise l
     expect(start.mock.calls[1]![0]).toMatchObject(choice)
     // Un nouvel envoi oublie la PR de l'envoi précédent.
     expect(db.prepare('SELECT pr_number, pr_ci FROM tasks WHERE id = ?').get(task.id)).toEqual({ pr_number: null, pr_ci: null })
+    // Le dossier de la tâche existe dans le worktree et le prompt le désigne, sans être recréé au réessai.
+    const folder = 'specs/001-tache'
+    expect(readFileSync(join(cwd, folder, 'spec.md'), 'utf8')).toContain('# Vérifier le réessai')
+    expect(start.mock.calls[1]![0].prompt).toMatch(
+      new RegExp(`${folder}/spec\\.md[\\s\\S]*${folder}/plan\\.md[\\s\\S]*${folder}/progress\\.md`),
+    )
     // Le réessai d'une tâche dont la session précédente a échoué est compté.
     expect(db.prepare('SELECT retries FROM agent_sessions WHERE id = ?').get(session.id)).toEqual({ retries: 1 })
     expect(send).toHaveBeenCalledExactlyOnceWith('tasks:agentStarted', expect.objectContaining({

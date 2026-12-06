@@ -146,7 +146,7 @@ it('signale une seule fois le passage d’une PR liée à MERGED', async () => {
   expect(onChange.mock.calls).toEqual([[branch, opened, null], [branch, merged, opened]])
 })
 
-it('garde la PR fusionnée et sa CI après un redémarrage, liées à la même tâche', async () => {
+it('enregistre la PR fusionnée et sa CI sur la tâche clôturée', async () => {
   db.exec("UPDATE agent_sessions SET state = 'done'")
   vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'MERGED', ci: 'fail' })
   await createTaskTransitions(db, notify).refresh()

@@ -18,7 +18,10 @@ vi.mock('../shell/ipc', async (importOriginal) => {
   }
 })
 vi.mock('./github-sync', () => ({ syncIssues: vi.fn() }))
+vi.mock('./task-progress', () => ({ readTaskProgress: vi.fn(async () => new Map([['feat/x', 'En cours : tests écrits']])) }))
 const { syncIssues } = await import('./github-sync')
+const registry = await import('../projects/registry')
+const pullRequests = await import('../review/pull-request')
 const { migrate } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
 const { registerTaskHandlers } = await import('./ipc')
@@ -28,6 +31,9 @@ let db: DatabaseSync
 let tasks: ReturnType<typeof registerTaskHandlers>
 const invoke = (channel: IpcChannel, raw: unknown) => handlers.get(channel)!({} as IpcMainInvokeEvent, raw)
 
+const register = (onMerged?: (projectId: string) => void) =>
+  registerTaskHandlers(db, { start: vi.fn(), isOpen: () => false, activeCount: () => 0, onSlotAvailable: vi.fn() }, onMerged)
+
 beforeEach(() => {
   vi.mocked(syncIssues).mockReset()
   db = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true })
@@ -35,9 +41,13 @@ beforeEach(() => {
   db.prepare('INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, ?, ?, ?, ?)').run(
     projectId, '/repo', '/repo/.git', 'repo', 0,
   )
-  tasks = registerTaskHandlers(db, { start: vi.fn(), isOpen: () => false, activeCount: () => 0, onSlotAvailable: vi.fn() })
+  tasks = register()
 })
-afterEach(() => { tasks.close(); db.close() })
+afterEach(() => {
+  tasks.close()
+  db.close()
+  vi.restoreAllMocks()
+})
 
 it('crée, édite puis déplace une tâche du projet', async () => {
   const [created] = (await invoke('tasks:create', { projectId, title: ' Tâche ', body: '' })) as { id: number }[]
@@ -111,15 +121,39 @@ it('expose le modèle de l’agent dans les détails de carte quand il est connu
   expect(details[task!.id]!.agent).toEqual({ id: 's1', kind: 'claude-code', state: 'working', model: 'opus' })
 })
 
-it('relit la PR fusionnée d’une tâche terminée en base, sans cache, et la masque hors de « Fini »', async () => {
+it('relit la PR après une fusion et la recréation du suivi sur la même base', async () => {
   const [task] = (await invoke('tasks:create', { projectId, title: 'Tâche', body: '' })) as { id: number }[]
+  tasks.close()
   db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at)
     VALUES ('s1', 'codex', '/repo', 'done', 0, 0)`).run()
-  db.prepare(`UPDATE tasks SET agent_session_id = 's1', agent_branch = 'feat/x', status = 'done', pr_number = 9, pr_ci = 'pass'
-    WHERE id = ?`).run(task!.id)
+  db.prepare("UPDATE tasks SET agent_session_id = 's1', agent_branch = 'feat/x', status = 'doing' WHERE id = ?").run(task!.id)
+
+  vi.spyOn(registry, 'checkedProjectPath').mockResolvedValue('/repo')
+  vi.spyOn(pullRequests, 'resolveBranchPullRequestRepository').mockResolvedValue('test/repo')
+  const mergedPr = { number: 9, state: 'MERGED', ci: 'pass' } as const
+  const fetchPr = vi.spyOn(pullRequests, 'readBranchPullRequest').mockResolvedValue(mergedPr)
+  const onMerged = vi.fn()
+  tasks = register(onMerged)
+  await vi.waitFor(() => expect(onMerged).toHaveBeenCalledExactlyOnceWith(projectId))
+  expect(db.prepare('SELECT status FROM tasks WHERE id = ?').get(task!.id)).toEqual({ status: 'done' })
+  tasks.close()
+
+  tasks = register()
   const details = async () =>
     ((await invoke('tasks:cardDetails', { projectId })) as Record<number, { pullRequest: unknown }>)[task!.id]!.pullRequest
-  expect(await details()).toEqual({ number: 9, state: 'MERGED', ci: 'pass' })
-  db.prepare("UPDATE tasks SET status = 'doing' WHERE id = ?").run(task!.id)
+  expect(await details()).toEqual(mergedPr)
+  expect(fetchPr).toHaveBeenCalledExactlyOnceWith('/repo', 'feat/x', 0, 'test/repo')
+
+  await invoke('tasks:move', { projectId, id: task!.id, status: 'doing' })
   expect(await details()).toBeNull()
+})
+
+it('ajoute la ligne d’avancement du dossier de tâche aux détails de carte quand elle existe', async () => {
+  await invoke('tasks:create', { projectId, title: 'A', body: '' })
+  const [first, second] = (await invoke('tasks:create', { projectId, title: 'B', body: '' })) as { id: number }[]
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/x' WHERE id = ?").run(first!.id)
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/y' WHERE id = ?").run(second!.id)
+  const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { progress?: string }>
+  expect(details[first!.id]!.progress).toBe('En cours : tests écrits')
+  expect(details[second!.id]).not.toHaveProperty('progress')
 })
