@@ -14,8 +14,8 @@ test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd }).toString().trim()
 
-function makeRepo(entry?: string) {
-  const repo = join(dir, 'projet')
+function makeRepo(entry?: string, name = 'projet') {
+  const repo = join(dir, name)
   mkdirSync(repo)
   git(repo, 'init', '-qb', 'main')
   git(repo, 'config', 'user.name', 'Test')
@@ -78,6 +78,62 @@ test('« Plus tard » laisse le dépôt intact', async () => {
     await expect(dialog).toBeHidden()
     expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
     expect(git(repo, 'status', '--porcelain')).toBe('')
+  } finally {
+    await app.close()
+  }
+})
+
+test('une réponse tardive ne remplace ni l’aperçu demandé ensuite ni le projet visé par « Créer la branche »', async () => {
+  const alpha = makeRepo(undefined, 'alpha')
+  const beta = makeRepo(undefined, 'beta')
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    // Chaque aperçu reste en attente jusqu'à ce que le test libère son projet.
+    await app.evaluate(({ ipcMain }) => {
+      const pending: { projectId: string; release: () => void }[] = []
+      Object.assign(globalThis, {
+        waitingPreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).length,
+        releasePreviews: (projectId: string) => pending.filter((item) => item.projectId === projectId).forEach((item) => item.release()),
+      })
+      ipcMain.removeHandler('projects:templatePreview')
+      ipcMain.handle('projects:templatePreview', (_event, { projectId }: { projectId: string }) =>
+        new Promise((resolve) => pending.push({
+          projectId,
+          release: () => resolve({ entryMissing: true, files: ['AGENTS.md'], testCommand: null }),
+        })))
+    })
+    const ids = await page.evaluate(async (paths) => {
+      const added = []
+      for (const path of paths) added.push(await window.wu.invoke('projects:add', { path }))
+      return added.map((project) => (project as { id: string }).id)
+    }, [alpha, beta])
+    await page.reload()
+    const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
+    // Les aperçus automatiques d'alpha puis de beta restent en attente ; on demande ensuite celui de beta.
+    const worktrees = tree.getByRole('treeitem', { level: 2 })
+    await worktrees.nth(0).click()
+    await worktrees.nth(1).click()
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await palette.getByRole('combobox').fill('Proposer le gabarit du projet')
+    await palette.getByRole('combobox').press('Enter')
+    const release = (id: string) => app.evaluate((_electron, projectId) =>
+      (globalThis as unknown as { releasePreviews: (id: string) => void }).releasePreviews(projectId), id)
+    const waiting = (id: string) => app.evaluate((_electron, projectId) =>
+      (globalThis as unknown as { waitingPreviews: (id: string) => number }).waitingPreviews(projectId), id)
+    await expect.poll(() => waiting(ids[1]!)).toBe(2) // aperçu automatique, puis demande manuelle
+    await release(ids[1]!)
+    const dialog = page.getByRole('region', { name: 'Gabarit du projet' })
+    await expect(dialog.getByRole('heading')).toHaveText('Gabarit du projet beta')
+    await release(ids[0]!)
+    await page.waitForTimeout(300) // laisse à la réponse tardive le temps d'arriver
+    await expect(dialog.getByRole('heading')).toHaveText('Gabarit du projet beta')
+    expect(await page.evaluate(() => localStorage.getItem('wu.template-proposed'))).toBeNull()
+    await dialog.getByRole('button', { name: 'Créer la branche' }).click()
+    await expect(dialog.getByRole('status')).toContainText('chore/structure-')
+    expect(git(beta, 'branch', '--list', 'chore/*')).not.toBe('')
+    expect(git(alpha, 'branch', '--list', 'chore/*')).toBe('')
   } finally {
     await app.close()
   }
