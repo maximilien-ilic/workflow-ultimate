@@ -33,7 +33,7 @@ case "$1 $2" in
     [ -f .git/fake-new-head ] && head=${newSha}
     status=SUCCESS
     [ -f .git/fake-green ] || status=PENDING
-    printf '{"headRefOid":"%s","number":9,"url":"${url}","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"StatusContext","context":"CI","state":"%s"}]}\n' "$head" "$status" ;;
+    printf '{"headRefOid":"%s","baseRefName":"main","number":9,"url":"${url}","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"StatusContext","context":"CI","state":"%s"}]}\n' "$head" "$status" ;;
   'pr merge') echo "$*" > .git/fake-merged ;;
 esac
 `, { mode: 0o700 })
@@ -52,7 +52,7 @@ esac
     await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
     await expect(merge).toBeEnabled()
     await merge.click()
-    await expect(panel.getByText(`tête ${sha.slice(0, 7)}`)).toBeVisible()
+    await expect(panel.getByText(`vers main (tête ${sha.slice(0, 7)})`)).toBeVisible()
     expect(existsSync(merged)).toBe(false)
     await panel.getByRole('button', { name: 'Annuler' }).click()
     await expect(merge).toBeVisible()

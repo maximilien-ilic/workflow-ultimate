@@ -88,7 +88,8 @@ async function bigFolders(root: string): Promise<string[]> {
 
 async function checkNested({ root }: Context): Promise<Check> {
   const label = `AGENTS.md dans chaque dossier de ${BIG_FOLDER_FILES} fichiers ou plus`
-  const folders = await bigFolders(root).catch(() => [])
+  const folders = await bigFolders(root).catch(() => null)
+  if (!folders) return check('nested-agents', label, 'La vérification n’a pas abouti : Git n’a pas pu lister les fichiers suivis.')
   const present = await Promise.all(folders.map((folder) => exists(join(root, folder, 'AGENTS.md'))))
   const missing = folders.filter((_, index) => !present[index])
   if (!missing.length) return fine('nested-agents', label, 'Aucun gros dossier sans AGENTS.md.')
