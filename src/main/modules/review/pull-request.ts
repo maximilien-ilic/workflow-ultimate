@@ -259,6 +259,7 @@ const mergeChecks = z.array(z.discriminatedUnion('__typename', [
 
 const mergeView = z.object({
   headRefOid: z.string().regex(/^[0-9a-f]{40}$/),
+  baseRefName: z.string().min(1),
   number: z.number().int().positive(),
   url: pullRequestUrl,
   state: z.string(),
@@ -287,7 +288,7 @@ export async function readMergeState(repo: string): Promise<MergeState> {
 
   // GitHub fournit la tête et ses checks dans la même réponse.
   const result = await gh(repo, [
-    'pr', 'view', pr.url, '--json', 'headRefOid,number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup',
+    'pr', 'view', pr.url, '--json', 'headRefOid,baseRefName,number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup',
   ])
   if (result.code !== 0) throw new Error(result.error)
   const view = mergeView.parse(JSON.parse(result.stdout))
@@ -299,11 +300,11 @@ export async function readMergeState(repo: string): Promise<MergeState> {
   const green = checks.some(({ bucket }) => bucket === 'pass') &&
     checks.every(({ bucket }) => bucket === 'pass' || bucket === 'skipping')
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify([pr.url, view.headRefOid, snapshot.map((check) => JSON.stringify(check)).sort()]))
+    .update(JSON.stringify([pr.url, view.baseRefName, view.headRefOid, snapshot.map((check) => JSON.stringify(check)).sort()]))
     .digest('hex')
 
   return {
-    sha: view.headRefOid, number: pr.number, url: pr.url, fingerprint, checks,
+    sha: view.headRefOid, base: view.baseRefName, number: pr.number, url: pr.url, fingerprint, checks,
     ready: green && view.state === 'OPEN' && !view.isDraft &&
       view.mergeable === 'MERGEABLE' && view.mergeStateStatus === 'CLEAN',
   }
@@ -312,7 +313,7 @@ export async function readMergeState(repo: string): Promise<MergeState> {
 export async function mergePullRequest(repo: string, { sha, fingerprint }: Pick<MergeState, 'sha' | 'fingerprint'>): Promise<void> {
   const current = await readMergeState(repo)
   if (current.sha !== sha || current.fingerprint !== fingerprint)
-    throw new Error('La tête de la PR ou sa CI a changé. Vérifiez le nouvel état avant de confirmer.')
+    throw new Error('La tête de la PR, sa destination ou sa CI a changé. Vérifiez le nouvel état avant de confirmer.')
   if (!current.ready) throw new Error(NOT_MERGEABLE)
   // shortcut: gh verrouille la tête, mais le dernier contrôle de CI est un instantané.
   // Les vérifications GitHub obligatoires couvrent une évolution de la CI après cette lecture.

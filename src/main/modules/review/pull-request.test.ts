@@ -299,10 +299,10 @@ const mergeUrl = 'https://github.com/example/projet/pull/7'
 
 function fakeMergeGh({
   mergeable = 'MERGEABLE', head = mergeSha, headCheck = 'SUCCESS', detailsUrl = 'https://github.com/check/1',
-  mergeStateStatus = 'CLEAN', isDraft = false, listedUrl = mergeUrl,
+  mergeStateStatus = 'CLEAN', isDraft = false, listedUrl = mergeUrl, base = 'main',
 } = {}) {
   const view = JSON.stringify({
-    headRefOid: head, number: 7, url: mergeUrl, state: 'OPEN', isDraft, mergeable, mergeStateStatus,
+    headRefOid: head, baseRefName: base, number: 7, url: mergeUrl, state: 'OPEN', isDraft, mergeable, mergeStateStatus,
     statusCheckRollup: [{
       __typename: 'CheckRun', name: 'CI', status: headCheck === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED',
       conclusion: headCheck, detailsUrl,
@@ -349,11 +349,17 @@ it.each([
   ['tête', { head: 'b'.repeat(40) }],
   ['CI devenue rouge', { headCheck: 'FAILURE' }],
   ['CI verte réexécutée', { detailsUrl: 'https://github.com/check/2' }],
+  ['branche de destination', { base: 'release' }],
 ])('refuse la fusion si l’état confirmé a changé (%s)', async (_, changed) => {
   fakeMergeGh()
   const confirmation = await readMergeState(repo)
   fakeMergeGh(changed)
   await expect(mergePullRequest(repo, confirmation)).rejects.toThrow(/a changé/)
+})
+
+it('indique la branche de destination lue avec la tête', async () => {
+  fakeMergeGh({ base: 'release' })
+  await expect(readMergeState(repo)).resolves.toMatchObject({ base: 'release' })
 })
 
 it('décide avec les checks de la tête fournie par GitHub', async () => {
