@@ -35,7 +35,7 @@ Le logo de Lac Rouge dans la barre du haut ouvre l’Accueil. La barre affiche l
 | travaille | ● (deux pulsations lentes à l’entrée dans cet état) | `--accent` | — |
 | attend une réponse | ◐ | `--warn` | badge dans le tray + notification + tête de liste |
 | terminé | ✓ | `--ok` | notification si la fenêtre n'a pas le focus |
-| erreur | ✕ | `--danger` | notification native avec lien vers la sortie (après la v1) |
+| erreur | ✕ | `--danger` | notification native si la fenêtre n'a pas le focus ; un clic affiche le terminal |
 
 La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libellé (accessibilité). Les portraits fixes reprennent l’espèce et la tenue de la ville dans la barre latérale, les onglets, les en-têtes et les notifications.
 
@@ -109,7 +109,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 - Fichier `.desktop` + icône. Les actions rapides « Nouvel agent » et « Vue d'ensemble » dans le menu du lanceur sont prévues après la v1.
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
-- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). La notification d'erreur qui ouvre le terminal est prévue après la v1.
+- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). Une erreur d'agent notifie aussi, et un clic affiche son terminal.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.
 
 ## 8. Ville des agents
