@@ -7,6 +7,9 @@ import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
 import { AGENTS_MAX_LINES } from './project-template'
 import * as worktrees from './worktrees'
 
+// Une limite de deux fichiers par correction évite de créer des centaines de dossiers pour tester le dépassement.
+vi.mock('../../../shared/ipc', async (original) => ({ ...(await original<object>()), MAX_AUDIT_FILES: 2 }))
+
 let dir: string
 let repo: string
 let workspaces: string
@@ -311,6 +314,26 @@ describe('branche de base', () => {
     git(repo, 'switch', '-q', 'locale')
     await expect(applyAuditFix(repo, workspaces, 'nested-agents', shown)).rejects.toThrow(/bilan.*périmé|a changé/i)
     expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('demande de relancer le bilan quand la base reçoit le seul fichier affiché', async () => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    const shown = (await audit()).spec!.files
+    expect(shown).toEqual(['docs/SPEC.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('docs/SPEC.md', '# la base\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'spec', shown)).rejects.toThrow(/bilan.*périmé/i)
+  })
+
+  it('ne propose pas de correction qui dépasse le nombre de fichiers que le canal accepte', async () => {
+    for (const name of ['a', 'b', 'c']) bigFolder(`src/${name}`)
+    commitAll()
+    const { 'nested-agents': nested } = await audit()
+    expect(nested).toMatchObject({ ok: false, files: [] })
+    expect(nested!.detail).toMatch(/plus de 2 dossiers|à la main/i)
+    await expect(applyAuditFix(repo, workspaces, 'nested-agents')).rejects.toThrow(/aucune correction/i)
   })
 
   it('n’annonce pas un fichier dont un parent est un fichier ordinaire sur la base', async () => {

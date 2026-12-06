@@ -1,7 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
-import { structureCheckIds, type ProjectAuditItem, type ProjectBranch, type StructureCheckId } from '../../../shared/ipc'
+import { MAX_AUDIT_FILES, structureCheckIds, type ProjectAuditItem, type ProjectBranch, type StructureCheckId } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { entryMode, MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
@@ -93,6 +93,8 @@ async function checkNested({ root }: Context): Promise<Check> {
   const present = await Promise.all(folders.map((folder) => exists(join(root, folder, 'AGENTS.md'))))
   const missing = folders.filter((_, index) => !present[index])
   if (!missing.length) return fine('nested-agents', label, 'Aucun gros dossier sans AGENTS.md.')
+  if (missing.length > MAX_AUDIT_FILES)
+    return check('nested-agents', label, `Sans AGENTS.md : plus de ${MAX_AUDIT_FILES} dossiers, trop pour une correction automatique : à ajouter à la main.`)
   const templates = missing.map((folder) => ({ path: `${folder}/AGENTS.md`, content: render(folderAgents, { dir: folder }) }))
   return check('nested-agents', label, `Sans AGENTS.md : ${missing.join(', ')}.`, templates)
 }
@@ -227,9 +229,9 @@ export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
 export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId, shown?: string[]): Promise<ProjectBranch> {
   const baseRevision = await resolveBaseRevision(root)
   const item = await limitToBase(root, baseRevision, await checks[id](await contextOf(root, baseRevision)))
-  if (!item.templates.length) throw new Error(`Aucune correction automatique pour ce point. ${item.detail}`)
   if (shown && shown.join('\0') !== item.files.join('\0'))
     throw new Error(`Le bilan est périmé : la branche de base a changé depuis son affichage. Relancez le bilan. ${item.detail}`)
+  if (!item.templates.length) throw new Error(`Aucune correction automatique pour ce point. ${item.detail}`)
   return writeOnBranch(root, workspaces, {
     baseRevision,
     branch: `chore/structure-${id}`,
