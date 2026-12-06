@@ -30,4 +30,31 @@ if ! bsdtar -xOf "${packages[0]}" .PKGINFO | grep -Fx 'depend = git' >/dev/null;
   status=1
 fi
 
+desktop_name=io.github.maximilien-ilic.workflow-ultimate.desktop
+(cd "$scratch" && "$appimage" --appimage-extract "$desktop_name" >/dev/null)
+image_desktop="$scratch/squashfs-root/$desktop_name"
+pacman_desktop="$scratch/pacman.desktop"
+bsdtar -xOf "${packages[0]}" "usr/share/applications/$desktop_name" > "$pacman_desktop"
+
+for desktop in "$image_desktop" "$pacman_desktop"; do
+  grep -Fxq 'Actions=Show;NewAgent;Overview;' "$desktop" || status=1
+  for section in Show NewAgent Overview; do
+    grep -Fxq "[Desktop Action $section]" "$desktop" || status=1
+  done
+done
+
+for action in window.show agents.quick-launch agents.overview; do
+  grep -Fx "Exec=AppRun --action $action" "$image_desktop" || status=1
+  grep -Fx "Exec=workflow-ultimate --action $action" "$pacman_desktop" || status=1
+done
+
+# Installer depuis l’AppImage seule, avec un nom contenant des espaces et un profil isolé.
+standalone="$scratch/Workflow Ultimate.AppImage"
+cp "$appimage" "$standalone"
+APPIMAGE_EXTRACT_AND_RUN=1 XDG_DATA_HOME="$scratch/data" "$standalone" --install-desktop
+installed="$scratch/data/applications/$desktop_name"
+for action in window.show agents.quick-launch agents.overview; do
+  grep -Fx "Exec=\"$standalone\" --action $action" "$installed" || status=1
+done
+
 exit "$status"

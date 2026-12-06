@@ -105,7 +105,8 @@ export function createRecipes<Context>(
     if (run.status !== 'stopped' && run.status !== 'failed') throw new Error('Seule une recette arrêtée ou en échec peut reprendre.')
     const previous = running.get(id)?.settled
     contexts.set(id, context)
-    save(id, { status: 'running', detail: '' })
+    // Le détail de l’échec indique à l’étape agent ce que l’utilisateur a choisi de reprendre.
+    save(id, { status: 'running' })
     launch(id, previous)
   }
 

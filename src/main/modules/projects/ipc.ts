@@ -5,7 +5,9 @@ import { handle } from '../shell/ipc'
 import { readAppSettings } from '../shell/settings'
 import { gitStatus } from './git-status'
 import { registerOrcaImport } from './orca-import-ipc'
-import { addProject, getProject, listProjects, removeProject, scanForRepos } from './registry'
+import { applyAuditFix, auditProject } from './project-audit'
+import { applyTemplate, previewTemplate } from './project-template'
+import { addProject, checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
 import {
   issueBranch,
   createWorktree,
@@ -92,6 +94,16 @@ export function registerProjectHandlers(db: DatabaseSync): void {
       throw error
     }
   })
+
+  // Lecture seule : l'aperçu ne crée rien. L'application écrit sur une branche neuve, jamais dans le dépôt.
+  handle('projects:templatePreview', async ({ projectId }) => previewTemplate(await checkedProjectPath(db, projectId)))
+  handle('projects:templateApply', async ({ projectId }) =>
+    applyTemplate(await checkedProjectPath(db, projectId), projectWorkspaces()),
+  )
+  handle('projects:structureAudit', async ({ projectId }) => auditProject(await checkedProjectPath(db, projectId)))
+  handle('projects:structureFix', async ({ projectId, id }) =>
+    applyAuditFix(await checkedProjectPath(db, projectId), projectWorkspaces(), id),
+  )
 
   handle('projects:pick', async ({ mode }) => {
     const options: Electron.OpenDialogOptions = {
