@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AGENTS_MAX_LINES,
   applyTemplate,
@@ -11,6 +11,7 @@ import {
   previewTemplate,
 } from './project-template'
 import { refReader } from './project-read'
+import * as worktrees from './worktrees'
 
 let dir: string
 let repo: string
@@ -103,6 +104,25 @@ describe('planTemplate', () => {
 })
 
 describe('révision qui reçoit le hook', () => {
+  it('garde la révision analysée si la branche de base avance avant la création du worktree', async () => {
+    const analyzed = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'switch', '-q', '-c', 'sans-tests')
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll('sans tests')
+    const createWorktree = worktrees.createWorktree
+    const spy = vi.spyOn(worktrees, 'createWorktree').mockImplementationOnce((...args) => {
+      git(repo, 'branch', '-f', 'main', 'sans-tests')
+      return createWorktree(...args)
+    })
+    try {
+      const result = await applyTemplate(repo, workspaces)
+      expect(git(result.worktreePath, 'rev-parse', 'HEAD^')).toBe(analyzed)
+      expect(result.files).toContain('.claude/settings.json')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('ignore un package.json présent seulement dans le checkout, pas sur la branche de base', async () => {
     git(repo, 'rm', '-q', 'package.json')
     commitAll('sans tests')
