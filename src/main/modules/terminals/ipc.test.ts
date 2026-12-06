@@ -88,4 +88,19 @@ describe('saisie de l’utilisateur', () => {
     void terminals.writeConfirmed(id, sender as never, 'envoi programmé').catch(() => {})
     expect(typed).toHaveBeenCalledTimes(1)
   })
+
+  it('n’écrit pas au PTY quand un écouteur refuse la saisie', async () => {
+    const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+    const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+    terminals.onUserInput(() => { throw new Error('Point de reprise en cours') })
+    const sender = { send: vi.fn(), isDestroyed: () => false }
+    const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+    const id = crypto.randomUUID()
+    const created = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+    host.emit('event', { type: 'spawned', id, pid: 1 })
+    await created
+    host.send.mockClear()
+    await expect(handlers.get('terminal:write')!(event, { id, data: 'Suite\r' })).rejects.toThrow(/Point de reprise/)
+    expect(host.send).not.toHaveBeenCalled()
+  })
 })

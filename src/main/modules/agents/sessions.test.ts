@@ -38,6 +38,7 @@ const onStateChange = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
 let terminalExited: (terminalId: string, code: number) => void
+let userTyped: (terminalId: string, data: string) => void
 function setupAgents(capture?: typeof captureCheckpoint) {
   return registerAgentHandlers(
     db,
@@ -45,7 +46,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       spawn,
       writeConfirmed,
       onExit: (listener) => { terminalExited = listener },
-      onUserInput: () => {},
+      onUserInput: (listener) => { userTyped = listener },
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -217,6 +218,30 @@ describe('envoi d’un prompt en file', () => {
     await vi.waitFor(() => expect(queue.list()).toEqual([]))
     expect(writeConfirmed).toHaveBeenCalledTimes(2)
     expect(writeConfirmed).toHaveBeenLastCalledWith(first.terminalId, event.sender, '\x1b[200~Suite\x1b[201~\r')
+  })
+
+  it.for([false, true])('refuse l’envoi d’un tour au clavier pendant la capture (échec : %s), sans gêner les autres agents', async (fails, { onTestFinished }) => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { log.mockRestore() })
+    let finish!: () => void
+    let fail!: (error: Error) => void
+    const snapshot = new Promise<void>((resolve, reject) => {
+      finish = resolve
+      fail = reject
+    })
+    captureCheckpoint.mockImplementationOnce(() => snapshot).mockResolvedValue(undefined)
+    agents = setupAgents(captureCheckpoint)
+    const first = await startClaude()
+    const other = await startClaude(join(dir, 'autre'))
+
+    agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
+    expect(() => userTyped(first.terminalId, 'Suite\r')).toThrow(/point de reprise/)
+    expect(() => userTyped(first.terminalId, 'brouillon')).not.toThrow()
+    expect(() => userTyped(other.terminalId, 'Suite\r')).not.toThrow()
+
+    if (fails) fail(new Error('Git indisponible'))
+    else finish()
+    await vi.waitFor(() => expect(() => userTyped(first.terminalId, 'Suite\r')).not.toThrow())
   })
 
   it.each([

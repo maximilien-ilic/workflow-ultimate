@@ -43,6 +43,7 @@ export type Terminals = {
   writeConfirmed(id: string, owner: WebContents, data: string): Promise<void>
   onExit(listener: ExitListener): void
   // Saisie de l'utilisateur dans un terminal (jamais les écritures de l'appli elle-même).
+  // Un écouteur qui lève une erreur refuse la saisie : rien n'est écrit au PTY et le renderer affiche l'erreur.
   onUserInput(listener: UserInputListener): void
 }
 
@@ -165,8 +166,8 @@ export function registerTerminalHandlers(host: PtyHost) {
   })
   handle('terminal:write', ({ id, data }, event) => {
     assertNotRestoring(owned(id, event.sender).cwd)
-    host.send({ type: 'write', id, data })
     for (const listener of inputListeners) listener(id, data)
+    host.send({ type: 'write', id, data })
     return null
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {

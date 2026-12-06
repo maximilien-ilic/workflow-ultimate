@@ -30,7 +30,9 @@ type Live = {
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
+const CHECKPOINT_PENDING = 'Le point de reprise du tour précédent est en cours d’enregistrement : validez à nouveau dans un instant.'
 const CODEX_NOTIFY_GRACE_MS = 2500
+const ALT_ENTER = '\x1b\r'
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -74,6 +76,8 @@ export type AgentSessions = {
 }
 
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
+// Une Entrée (hors Alt+Entrée, qui édite le brouillon) peut lancer un nouveau tour.
+const startsTurn = (data: string) => data.includes('\r') && data !== ALT_ENTER
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~\r'
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
@@ -200,6 +204,8 @@ export function registerAgentHandlers(
     if (!id) return
     const session = live.get(id)
     if (!session) return
+    // Un nouveau tour pourrait modifier le worktree avant la fin de la capture du tour précédent.
+    if (session.checkpointsPending && startsTurn(data)) throw new Error(CHECKPOINT_PENDING)
     session.lastEventAt = Date.now()
     // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
     // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
