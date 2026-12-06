@@ -85,6 +85,16 @@ it('liste les sessions reprenables sans divulguer les identifiants des CLI', asy
   expect(JSON.stringify(result)).not.toContain('private-thread')
 })
 
+it('retrouve une session reprenable au-delà des 200 plus récentes quand son id est demandé', async () => {
+  const insert = db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, 'done', ?, ?)")
+  for (let at = 0; at <= 200; at++) insert.run(`s${at}`, dir, at, at)
+  const list = (await call('agents:resumable', {})) as { id: string }[]
+  expect(list).toHaveLength(200)
+  expect(list.map(({ id }) => id)).not.toContain('s0')
+  await expect(call('agents:resumable', { sessionId: 's0' })).resolves.toMatchObject([{ id: 's0' }])
+  await expect(call('agents:resumable', { sessionId: 'inconnue' })).resolves.toEqual([])
+})
+
 it('publie la transition avec le terminal associé et ignore les états répétés', async () => {
   spawn.mockResolvedValue(1)
   const terminalId = crypto.randomUUID()
