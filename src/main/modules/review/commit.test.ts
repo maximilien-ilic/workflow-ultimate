@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { commitChanges, pushBranch } from './commit'
 
 let dir: string
@@ -167,6 +167,37 @@ describe('pushBranch', () => {
     await pushBranch(repo, 'feat/1-x')
     expect(git(remote, 'log', '-1', '--format=%s', 'feat/1-x')).toBe('à publier')
     expect(git(remote, 'branch', '--list')).not.toContain('autre')
+  })
+
+  it('pousse seulement la révision validée si la branche avance juste avant git push', async () => {
+    const remote = join(dir, 'remote.git')
+    const validated = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'commit', '-qm', 'non testé', '--allow-empty')
+    const advanceTo = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'reset', '--hard', validated)
+
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    writeFileSync(join(dir, 'git'), `#!/bin/sh
+case " $* " in
+  *' push '*)
+    "$WU_REAL_GIT" -C "$WU_TEST_REPO" update-ref refs/heads/feat/1-x "$WU_NEXT_REVISION" || exit $?
+    ;;
+esac
+exec "$WU_REAL_GIT" "$@"
+`, { mode: 0o700 })
+    vi.stubEnv('WU_REAL_GIT', realGit)
+    vi.stubEnv('WU_TEST_REPO', repo)
+    vi.stubEnv('WU_NEXT_REVISION', advanceTo)
+    vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+    try {
+      await pushBranch(repo, 'feat/1-x', validated)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(advanceTo)
+    expect(git(remote, 'rev-parse', 'refs/heads/feat/1-x')).toBe(validated)
+    expect(git(repo, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/feat/1-x')
   })
 
   it("crée l'upstream au premier push, puis pousse normalement", async () => {

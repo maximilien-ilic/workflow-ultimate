@@ -12,7 +12,7 @@ const signal = new AbortController().signal
 let session: string | null
 let state: AgentState | undefined
 let queued: boolean
-let revision: string
+let revision: string | null
 const env = {
   prepareWorktree: vi.fn(),
   taskSession: () => session,
@@ -82,6 +82,24 @@ it('étape tests : réussite, ou échec avec la fin de la sortie', async () => {
   await expect(runners.tests({ ...run, worktreePath: null }, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
 })
 
+it('ne conserve aucune validation si le worktree est sale avant les tests ou change pendant', async () => {
+  revision = null
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await expect(runners.tests(run, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
+  expect(env.runTests).not.toHaveBeenCalled()
+
+  revision = 'abc'
+  env.runTests.mockImplementationOnce(async () => {
+    revision = null
+    return { ok: true, output: '' }
+  })
+  await expect(runners.tests(run, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
+
+  revision = 'abc'
+  await expect(runners.pr(run, signal, owner)).resolves.toMatchObject({ kind: 'failed', rewind: 'tests' })
+  expect(env.openPullRequest).not.toHaveBeenCalled()
+})
+
 it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async () => {
   env.runTests.mockResolvedValue({ ok: true, output: '' })
   await runners.tests(run, signal, owner)
@@ -89,7 +107,7 @@ it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async 
   await expect(runners.pr(run, signal, owner)).resolves.toEqual({
     kind: 'done', patch: { prUrl: 'https://github.com/o/r/pull/9' },
   })
-  expect(env.openPullRequest).toHaveBeenCalledWith(run)
+  expect(env.openPullRequest).toHaveBeenCalledWith(run, 'abc', signal)
   expect(Object.keys(env)).not.toContain('merge')
 })
 

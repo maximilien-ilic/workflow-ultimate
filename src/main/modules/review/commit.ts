@@ -99,8 +99,10 @@ export async function readPushUpstream(repo: string, branch: string) {
 
 // Pousse la branche courante ; au premier push, crée l'upstream sur origin.
 // Avec `expectedBranch`, un HEAD qui n'est plus sur cette branche refuse le push. La branche lue ici est la
-// seule poussée : le refspec la nomme, il ne suit pas un HEAD qui changerait ensuite.
-export async function pushBranch(repo: string, expectedBranch?: string): Promise<string> {
+// seule poussée ; pour une recette, le SHA validé fixe la source même si la branche avance ensuite.
+export async function pushBranch(repo: string, expectedBranch?: string, testedRevision?: string): Promise<string> {
+  if (testedRevision && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(testedRevision))
+    throw new Error('SHA de publication invalide.')
   const branch = await runGit(repo, ['symbolic-ref', 'HEAD'])
   if (expectedBranch !== undefined && branch !== `refs/heads/${expectedBranch}`)
     throw new Error(`La branche a changé (« ${expectedBranch} » attendue) : rien n’a été poussé.`)
@@ -109,8 +111,11 @@ export async function pushBranch(repo: string, expectedBranch?: string): Promise
     throw new Error('La branche suivie est une branche locale. Configurez une branche distante avant de pousser.')
   }
   const args = ['-c', 'credential.interactive=false', 'push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no']
-  if (!upstreamRemote || !upstreamRef) args.push('--set-upstream')
-  args.push('--', upstreamRemote || 'origin', `${branch}:${upstreamRef || branch}`)
+  const needsUpstream = !upstreamRemote || !upstreamRef
+  const remote = upstreamRemote || 'origin'
+  const destination = upstreamRef || branch
+  if (needsUpstream && !testedRevision) args.push('--set-upstream')
+  args.push('--', remote, `${testedRevision ?? branch}:${destination}`)
 
   const env = remoteGitEnv()
   const [configuredSsh, variant] = await Promise.all([
@@ -123,5 +128,11 @@ export async function pushBranch(repo: string, expectedBranch?: string): Promise
     if (configuredSsh) env.GIT_SSH_COMMAND = `${configuredSsh} -o BatchMode=yes`
     else if (!env.GIT_SSH) env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes'
   }
-  return (await git(repo, args, env, PUSH_TIMEOUT_MS)).trim()
+  const output = await git(repo, args, env, PUSH_TIMEOUT_MS)
+  // Git ne configure pas l’upstream avec un SHA comme source du refspec.
+  if (needsUpstream && testedRevision) {
+    await runGit(repo, ['branch', `--set-upstream-to=${remote}/${destination.slice('refs/heads/'.length)}`,
+      branch.slice('refs/heads/'.length)])
+  }
+  return output.trim()
 }

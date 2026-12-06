@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
-import { runGit } from '../projects/git-env'
+import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { pushBranch } from '../review/commit'
 import { createPullRequest, readPullRequest } from '../review/pull-request'
@@ -11,7 +11,6 @@ const exec = promisify(execFile)
 const TEST_TIMEOUT_MS = 15 * 60_000
 const TEST_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const WORKTREE_CHANGED = 'Le worktree de la recette a disparu, changé de projet ou de branche : la recette repart de l’étape du worktree.'
-const UNCOMMITTED = 'Des changements ne sont pas commités : commitez-les dans la vue Revue, puis reprenez la recette.'
 
 // shortcut: les tests sont `npm test` dans le worktree, comme le prescrit AGENTS.md ; une commande par projet viendra avec les réglages.
 export async function runTests(worktreePath: string, signal: AbortSignal): Promise<{ ok: boolean; output: string }> {
@@ -27,7 +26,12 @@ export async function runTests(worktreePath: string, signal: AbortSignal): Promi
   }
 }
 
-export const revision = (worktreePath: string) => runGit(worktreePath, ['rev-parse', 'HEAD'])
+export async function revision(worktreePath: string): Promise<string | null> {
+  const head = () => runGit(worktreePath, ['rev-parse', '--verify', 'HEAD'])
+  const before = await head()
+  const status = await runGit(worktreePath, [...NO_FSMONITOR, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'])
+  return !status && await head() === before ? before : null
+}
 
 const sameFolder = async (a: string, b: string) => (await realpath(a)) === (await realpath(b))
 
@@ -58,13 +62,18 @@ export async function checkWorktree(
 // Le worktree est revérifié juste avant le push : le chemin a pu changer depuis l'étape précédente.
 export async function openPullRequest(
   db: DatabaseSync, run: { projectId: string; worktreePath: string | null; branch: string | null },
-): Promise<{ url: string }> {
+  testedRevision: string, signal: AbortSignal,
+): Promise<{ url: string } | null> {
   await checkWorktree(db, run)
   const { worktreePath, branch } = run as { worktreePath: string; branch: string }
-  if (await runGit(worktreePath, ['status', '--porcelain'])) throw new Error(UNCOMMITTED)
-  await pushBranch(worktreePath, branch)
-  const context = await readPullRequest(worktreePath, undefined, branch)
+  if (await revision(worktreePath) !== testedRevision) return null
+  signal.throwIfAborted()
+  await pushBranch(worktreePath, branch, testedRevision)
+  if (await revision(worktreePath) !== testedRevision) return null
+  signal.throwIfAborted()
+  const context = await readPullRequest(worktreePath, undefined, branch, testedRevision)
   if (context.kind === 'unavailable') throw new Error(context.message)
   if (context.kind === 'existing') return { url: context.url }
-  return createPullRequest(worktreePath, context.branch, context.title, context.body)
+  signal.throwIfAborted()
+  return createPullRequest(worktreePath, context.branch, context.title, context.body, testedRevision)
 }
