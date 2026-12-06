@@ -550,7 +550,7 @@ interface IpcResponses {
   'review:mergePr': null
   'review:createPr': { url: string }
   'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
-  'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:diff': { files: ChangedFile[]; patch: string; truncated?: boolean }
   'checkpoints:prepareRestore': { expectedTree: string; unsaved: boolean }
   'checkpoints:restore': null
   'agentQueue:list': QueuedPrompt[]
