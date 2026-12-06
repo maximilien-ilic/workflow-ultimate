@@ -320,9 +320,10 @@ ForegroundNormal=${foreground}
   }
 })
 
-test('demande une confirmation distincte avant le commit et le push signalés', async () => {
+test('demande une nouvelle confirmation si le contenu, la tête ou la destination change', async () => {
   const repo = join(dir, 'garde-fous')
   const remote = join(dir, 'distant.git')
+  const secondRemote = join(dir, 'autre-distant.git')
   mkdirSync(repo)
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo }).toString().trim()
   git('init', '-qb', 'main')
@@ -330,6 +331,7 @@ test('demande une confirmation distincte avant le commit et le push signalés', 
   git('config', 'user.email', 'test@example.invalid')
   git('commit', '--allow-empty', '-qm', 'base')
   execFileSync('git', ['init', '-q', '--bare', remote])
+  execFileSync('git', ['init', '-q', '--bare', secondRemote])
   git('remote', 'add', 'origin', remote)
   git('push', '-qu', 'origin', 'main')
   const base = git('rev-parse', 'HEAD')
@@ -352,15 +354,31 @@ test('demande une confirmation distincte avant le commit et le push signalés', 
     await expect(form.getByRole('alert')).not.toBeVisible()
     await expect(message).toHaveValue('chore: config locale')
     await form.getByRole('button', { name: 'Commiter', exact: true }).click()
+    await expect(form.getByRole('alert')).toContainText('Fichier .env')
+    writeFileSync(join(repo, '.env.local'), 'MODE=modifié\n')
+    await form.getByRole('button', { name: 'Commiter quand même' }).click()
+    await expect(form.getByRole('alert')).toContainText('Vérifiez à nouveau les changements')
+    expect(git('rev-parse', 'HEAD')).toBe(base)
     await form.getByRole('button', { name: 'Commiter quand même' }).click()
     await expect(form.getByRole('status')).toContainText('créé')
 
     await form.getByRole('button', { name: 'Pousser', exact: true }).click()
     await expect(form.getByRole('alert')).toContainText('Fichier .env')
     expect(git('rev-parse', 'origin/main')).toBe(base)
+    git('commit', '--allow-empty', '-qm', 'mise à jour de la branche')
+    await form.getByRole('button', { name: 'Pousser quand même' }).click()
+    await expect(form.getByRole('alert')).toContainText('Vérifiez à nouveau les changements')
+    expect(git('rev-parse', 'origin/main')).toBe(base)
+
+    git('remote', 'set-url', '--push', 'origin', secondRemote)
+    await form.getByRole('button', { name: 'Pousser quand même' }).click()
+    await expect(form.getByRole('alert')).toContainText('Vérifiez à nouveau les changements')
+    expect(execFileSync('git', ['--git-dir', secondRemote, 'for-each-ref']).toString()).toBe('')
     await form.getByRole('button', { name: 'Pousser quand même' }).click()
     await expect(form.getByRole('status')).toHaveText('Branche poussée.')
-    expect(git('rev-parse', 'origin/main')).toBe(git('rev-parse', 'HEAD'))
+    expect(execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/main']).toString().trim()).toBe(base)
+    expect(execFileSync('git', ['--git-dir', secondRemote, 'rev-parse', 'refs/heads/main']).toString().trim())
+      .toBe(git('rev-parse', 'HEAD'))
   } finally {
     await app.close()
   }

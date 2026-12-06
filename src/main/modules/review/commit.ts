@@ -88,6 +88,15 @@ export async function commitChanges(repo: string, message: string, paths?: strin
   return (await git(repo, ['rev-parse', 'HEAD'], gitEnv(), LOCAL_TIMEOUT_MS)).trim()
 }
 
+export async function readPushUpstream(repo: string, branch: string) {
+  const upstream = await runGit(repo, [
+    'for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', branch,
+  ])
+  const [, upstreamRemote, upstreamRef] = upstream.split('\n').find((line) => line.startsWith(branch + '\0'))
+    ?.split('\0') ?? []
+  return { upstreamRemote, upstreamRef }
+}
+
 // Pousse la branche courante ; au premier push, crée l'upstream sur origin.
 // Avec `expectedBranch`, un HEAD qui n'est plus sur cette branche refuse le push. La branche lue ici est la
 // seule poussée : le refspec la nomme, il ne suit pas un HEAD qui changerait ensuite.
@@ -95,11 +104,7 @@ export async function pushBranch(repo: string, expectedBranch?: string): Promise
   const branch = await runGit(repo, ['symbolic-ref', 'HEAD'])
   if (expectedBranch !== undefined && branch !== `refs/heads/${expectedBranch}`)
     throw new Error(`La branche a changé (« ${expectedBranch} » attendue) : rien n’a été poussé.`)
-  const upstream = await runGit(repo, [
-    'for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', branch,
-  ])
-  const [, upstreamRemote, upstreamRef] = upstream.split('\n').find((line) => line.startsWith(branch + '\0'))
-    ?.split('\0') ?? []
+  const { upstreamRemote, upstreamRef } = await readPushUpstream(repo, branch)
   if (upstreamRemote === '.') {
     throw new Error('La branche suivie est une branche locale. Configurez une branche distante avant de pousser.')
   }

@@ -3,7 +3,7 @@ import { agentLabel } from '../../../shared/agent-label'
 import { creditLevel, type AgentCredits, type CreditLevel } from '../../../shared/credits'
 import type { ScheduledPrompt } from '../../../shared/schedule'
 import type { AgentInfo } from './agent-store'
-import { formatTime, windowLabel } from './automation-format'
+import { formatTime, scheduledStateLabel, windowLabel } from './automation-format'
 
 const levelLabel: Record<CreditLevel, string> = { sufficient: 'Suffisants', low: 'Bas', exhausted: 'Épuisés' }
 
@@ -17,7 +17,11 @@ type Props = {
 }
 
 export function CreditsPanel({ credits, scheduled, sessions, onRefresh, onArm, onCancel }: Props) {
+  const openTitles = new Map(sessions.filter(([, info]) => !info.exited).map(([, info]) => [info.sessionId, info.title]))
   const resumes = new Map(scheduled.filter(({ kind, state }) => kind === 'resume' && state === 'pending').map((item) => [item.sessionId, item]))
+  const otherResumes = scheduled.filter(({ kind, sessionId, state }) => kind === 'resume' && (
+    state === 'missed' || state === 'failed' || (state === 'pending' && !openTitles.has(sessionId))
+  ))
   return (
     <section aria-labelledby="home-credits">
       <h3 id="home-credits">Crédits</h3>
@@ -54,6 +58,21 @@ export function CreditsPanel({ credits, scheduled, sessions, onRefresh, onArm, o
           </li>
         ))}
       </ul>
+      {otherResumes.length > 0 && (
+        <ul aria-label="Reprises programmées">
+          {otherResumes.map((item) => {
+            const title = openTitles.get(item.sessionId) ?? 'Session fermée'
+            return (
+              <li key={item.id} className="automation-item" role={item.state === 'pending' ? undefined : 'alert'}>
+                <strong>{scheduledStateLabel[item.state]}</strong>
+                <span>Reprise · {title} · {formatTime(item.runAt)}</span>
+                {item.detail && <em>{item.detail}</em>}
+                {item.state === 'pending' && <button type="button" onClick={() => onCancel(item.id)}>Annuler la reprise de {title} ({formatTime(item.runAt)})</button>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       <button type="button" onClick={onRefresh}><RefreshCw aria-hidden="true" size={14} /> Actualiser</button>
     </section>
   )

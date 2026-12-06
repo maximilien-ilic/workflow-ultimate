@@ -213,3 +213,50 @@ printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression sim
     await app.close()
   }
 })
+
+test('une sélection d’auteur devenue indisponible bloque l’envoi jusqu’à un nouveau choix', async () => {
+  using profile = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-author-'))
+  const dir = realpathSync(profile.path)
+  const repo = join(dir, 'proj')
+  const capture = join(dir, 'message')
+  execFileSync('git', ['init', '-qb', 'main', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'Base'])
+  writeFileSync(join(repo, 'a.txt'), 'nouvelle ligne\n')
+  const fake = resolve('tests/fixtures/fake-agent')
+  const app = await _electron.launch(electronOptions(dir, {
+    WU_CLAUDE_BIN: fake, WU_CODEX_BIN: fake, WU_FAKE_AGENT_SCENARIO: 'review', WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
+  }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · proj/ })).toContainText('terminé')
+    await page.getByRole('button', { name: 'Codex dans proj' }).click()
+    await expect(page.getByRole('tab', { name: /Codex · proj/ })).toContainText('terminé')
+    await page.keyboard.press('Control+Shift+G')
+    const comments = page.getByRole('region', { name: 'Commentaires de revue' })
+    await comments.getByRole('textbox', { name: 'Commentaire', exact: true }).fill('Commentaire en attente')
+    await comments.getByRole('button', { name: 'Ajouter le commentaire' }).click()
+    const author = comments.getByLabel('Auteur')
+    await author.selectOption({ label: await comments.getByRole('option', { name: /Codex/ }).innerText() })
+
+    // Le tour de Codex démarre : sa session n'est plus disponible.
+    await page.evaluate(async () => {
+      const codex = (await window.wu.invoke('agents:list', {})).find(({ agent }) => agent === 'codex')
+      await window.wu.invoke('terminal:write', { id: codex!.terminalId!, data: '\r' })
+    })
+    await expect(comments.getByText('L’auteur choisi est indisponible', { exact: false })).toBeVisible()
+    await expect(comments.getByRole('button', { name: 'Envoyer à l’agent' })).toBeDisabled()
+    await expect(comments.getByRole('button', { name: 'Faire relire' })).toBeDisabled()
+    await expect(comments.getByText('Commentaire en attente', { exact: false })).toBeVisible()
+    expect(existsSync(capture)).toBe(false)
+
+    // Un choix explicite rétablit l'envoi, vers cette session seulement.
+    await author.selectOption({ label: await comments.getByRole('option', { name: /Claude Code/ }).innerText() })
+    await comments.getByRole('button', { name: 'Envoyer à l’agent' }).click()
+    await expect.poll(() => existsSync(capture) ? readFileSync(capture, 'utf8') : '').toContain('Commentaire en attente')
+  } finally {
+    await app.close()
+  }
+})

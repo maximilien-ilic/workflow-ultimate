@@ -116,6 +116,15 @@ export async function hasUnsavedChanges(worktree: string, sessionId: string): Pr
   return latest ? (await snapshotTree(root)) !== (await treeOf(root, latest.sha)) : false
 }
 
+export async function prepareCheckpointRestore(worktree: string, sessionId: string, id: string) {
+  const root = await gitRoot(worktree)
+  const points = await listPoints(root, sessionId)
+  const [latest] = points
+  if (!latest || !points.some((point) => point.id === id)) throw new Error('Point de reprise introuvable')
+  const [expectedTree, savedTree] = await Promise.all([snapshotTree(root), treeOf(root, latest.sha)])
+  return { expectedTree, unsaved: expectedTree !== savedTree }
+}
+
 async function pruneOldPoints(root: string, sessionId: string): Promise<void> {
   const points = await listPoints(root, sessionId)
   for (const { id } of points.slice(MAX_CHECKPOINTS))
@@ -183,6 +192,7 @@ const parents = (path: string): string[] => {
 
 export type RestoreOptions = {
   discardUnsaved: boolean
+  expectedTree: string | undefined
   // Appelé une fois le verrou pris et les lancements d'agents bloqués ; il lève si un tour est en cours.
   assertIdle?: () => void
 }
@@ -192,7 +202,7 @@ export type RestoreOptions = {
 // ignorés seraient écrasés.
 // shortcut: les dossiers devenus vides restent en place, à nettoyer si cela gêne.
 export async function restoreCheckpoint(
-  worktree: string, sessionId: string, id: string, { discardUnsaved, assertIdle }: RestoreOptions,
+  worktree: string, sessionId: string, id: string, { discardUnsaved, expectedTree, assertIdle }: RestoreOptions,
 ): Promise<void> {
   const root = await gitRoot(worktree)
   await serialized(root, () => whileRestoring(worktree, async () => {
@@ -200,6 +210,8 @@ export async function restoreCheckpoint(
     const point = await pointNamed(root, sessionId, id)
     const [latest] = await listPoints(root, sessionId)
     const current = await snapshotTree(root)
+    if (expectedTree !== current)
+      throw new Error('La confirmation ne correspond plus à l’état du worktree. Confirmez à nouveau la restauration.')
     if (!discardUnsaved && latest && (await treeOf(root, latest.sha)) !== current)
       throw new Error('Des changements non sauvés seraient perdus : confirmez pour les écraser.')
     const conflicts = await ignoredConflicts(root, current, point.sha)

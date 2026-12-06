@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
-import { emptyModelRouting, type ModelRouting } from '../../../shared/routing-settings'
+import { emptyModelRouting, mergeModelRouting, type ModelRouting, type ModelRoutingPatch } from '../../../shared/routing-settings'
 import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type NtfySettings, type Settings, type StoredSettings } from '../../../shared/settings'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
@@ -74,6 +74,15 @@ export function saveModelRouting(modelRouting: ModelRouting): void {
   writeSettings(file, { ...readSettings(file), modelRouting })
 }
 
+// Lecture et écriture sont synchrones : deux modifications de champs distincts ne s'écrasent pas.
+export function patchModelRouting(patch: ModelRoutingPatch): ModelRouting {
+  const file = settingsFile()
+  const settings = readSettings(file)
+  const modelRouting = mergeModelRouting(settings.modelRouting ?? emptyModelRouting, patch)
+  writeSettings(file, { ...settings, modelRouting })
+  return modelRouting
+}
+
 export function saveOrcaImport(workspaces?: string): void {
   const settings = readSettings(settingsFile())
   writeSettings(settingsFile(), {
@@ -110,7 +119,7 @@ function createSettingsBatch(settings: Settings) {
   return { settings, result, write }
 }
 
-export function registerSettings(): void {
+export function registerSettings(onNtfyChange: () => void = () => {}): void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: ReturnType<typeof createSettingsBatch> | undefined
 
@@ -131,6 +140,7 @@ export function registerSettings(): void {
     const previous = saved.ntfy?.url === next?.url ? saved.ntfy?.token : undefined
     const ntfy = next ? { url: next.url, token: next.token ?? (next.clearToken ? undefined : previous) } : undefined
     writeSettings(file, { ...saved, ntfy })
+    if (saved.ntfy?.url !== ntfy?.url || saved.ntfy?.token !== ntfy?.token) onNtfyChange()
     return null
   })
 

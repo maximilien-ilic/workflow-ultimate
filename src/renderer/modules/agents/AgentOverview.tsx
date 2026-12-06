@@ -101,7 +101,7 @@ export function AgentOverview() {
               </header>
               <pre aria-label="Dernières lignes du terminal">{lastLines(terminalId, 5).join('\n') || 'Aucune sortie pour le moment.'}</pre>
               <AgentPromptQueue sessionId={info.sessionId} title={info.title} state={info.state} items={queue.items}
-                canQueue={!info.exited} draft={draft} />
+                canQueue={!info.exited} draft={draft.text} />
               <footer>
                 <label>
                   <input type="checkbox" checked={checked.has(info.sessionId)} disabled={info.exited}

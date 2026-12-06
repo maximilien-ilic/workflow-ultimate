@@ -53,7 +53,7 @@ issue Ready ──► worktree par issue ──► agent (Claude Code ou Codex)
 5. **Review et fusion** : l'autre agent relit la PR (Claude relit Codex, Codex relit Claude) et conclut par « OK pour fusion » ou par des points bloquants. Claude fusionne seulement quand la CI est verte **et** que cette relecture ne laisse aucun point bloquant (décision du 2026-11-23). La relecture est notée en commentaire sur la PR. L'humain garde un droit de veto et peut annuler une fusion.
 6. **Fin de milestone** : `/ponytail-audit` sur le repo, et la spec est mise à jour si quelque chose a changé.
 
-Avant chaque commit, lancez `npm run typecheck && npm run lint && npm test`. La CI répète ces contrôles, construit l’application puis lance les tests e2e sous Xvfb. Pour les exécuter localement, suivez le [README](../README.md#vérifier-et-empaqueter).
+Activez le [hook Git versionné](../README.md#vérifier-et-empaqueter) dans chaque clone. Avant le commit, il lance `npm run typecheck && npm run lint && npm test`. La CI répète ces contrôles, construit l’application puis lance les tests e2e sous Xvfb. Suivez le même README pour lancer les tests e2e localement.
 
 ## 6. Branches et commits
 
@@ -102,7 +102,7 @@ orca orchestration worker-start --agent codex \
 **Règles de parallélisme** :
 - 2 workers Codex au maximum en plus du coordinateur, chacun sur des zones de fichiers séparées, déclarées dans sa spec.
 - Fichiers partagés (`package.json`, `package-lock.json`) : le dernier qui fusionne rebase et relance `npm install`.
-- Revue croisée : Claude relit les PR de Codex, et Codex relit celles de Claude (worker de review en lecture seule). Claude fusionne ensuite, selon la règle du §5.
+- Revue croisée : Claude relit les PR de Codex, et Codex relit celles de Claude (worker de review en lecture seule). Claude Code dispose du sous-agent [reviewer](../.claude/agents/reviewer.md) pour relire un diff fourni avec `Read`, `Grep` et `Glob`. Claude fusionne selon la règle du §5.
 
 ## 9. Analyseur de push (automatisation Orca)
 

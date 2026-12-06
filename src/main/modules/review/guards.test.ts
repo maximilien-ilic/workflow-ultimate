@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runGit } from '../projects/git-env'
+import { guardAnalysis } from './guard-analysis'
 import { reviewGuards } from './guards'
 
 let repo: string
@@ -84,6 +85,23 @@ describe('garde-fous de revue', () => {
     expect(await reviewGuards(repo, ['normal.ts'])).toEqual([
       { path: 'normal.ts', reason: expect.stringContaining('test') },
     ])
+  })
+
+  it('identifie le contenu coché même sans alerte et ignore les fichiers décochés', async () => {
+    const paths = ['normal.ts', 'nouveau.txt']
+    write('normal.ts', 'première version\n')
+    write('nouveau.txt', 'fichier non suivi\n')
+    const original = await guardAnalysis(repo, paths)
+    expect(original.alerts).toEqual([])
+
+    write('hors-sélection.txt', 'changement ordinaire\n')
+    expect(await guardAnalysis(repo, paths)).toEqual(original)
+    write('nouveau.txt', 'autre fichier non suivi\n')
+    const untracked = await guardAnalysis(repo, paths)
+    expect(untracked.alerts).toEqual([])
+    expect(untracked.fingerprint).not.toBe(original.fingerprint)
+    write('normal.ts', 'seconde version\n')
+    expect((await guardAnalysis(repo, paths)).fingerprint).not.toBe(untracked.fingerprint)
   })
 
   it('cherche dans les commits sortants, même si un ajout est ensuite supprimé', async () => {

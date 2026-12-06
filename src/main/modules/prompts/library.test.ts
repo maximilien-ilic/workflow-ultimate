@@ -34,3 +34,30 @@ test('la migration 014 conserve les projets de la version 013 et initialise le c
   expect(db.prepare('SELECT name FROM projects WHERE id=?').get('p')).toMatchObject({ name: 'Avant' })
   expect(promptLibrary(db).catalog().templates).toHaveLength(6)
 })
+
+test('une vue périmée ne supprime pas une entrée créée après la suppression de l’ancienne', () => {
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const library = promptLibrary(db)
+  library.remember('ancien')
+  const firstView = library.search('')
+  const secondView = library.search('')
+  library.remove(firstView[0]!.id)
+  library.remember('nouveau')
+  expect(library.search('')[0]!.id).not.toBe(secondView[0]!.id)
+  library.remove(secondView[0]!.id)
+  expect(library.search('').map(entry => entry.body)).toEqual(['nouveau'])
+})
+
+test('la migration d’historique conserve les entrées et les préférences existantes', () => {
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations.filter(m => m.version <= 17))
+  db.exec("INSERT INTO prompt_history(id, body, created) VALUES (3, 'gardé', unixepoch()), (7, 'aussi', unixepoch())")
+  db.exec('UPDATE prompt_preferences SET enabled=0, days=7')
+  migrate(db, migrations)
+  const library = promptLibrary(db)
+  expect(db.prepare('SELECT id, body FROM prompt_history ORDER BY id').all()).toEqual([
+    { id: 3, body: 'gardé' }, { id: 7, body: 'aussi' },
+  ])
+  expect(library.catalog()).toMatchObject({ enabled: false, days: 7 })
+})

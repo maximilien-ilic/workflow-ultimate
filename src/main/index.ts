@@ -40,6 +40,8 @@ import { createMainWindow } from './modules/shell/window'
 const QUIT_WAIT_MS = 4_000
 
 // Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
+const publishNtfy = createNtfyPublisher(readNtfySettings, async (cwd) =>
+  basename(await repoRoot(cwd).catch(() => cwd)))
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
 if (sandboxError) {
   console.error(sandboxError)
@@ -68,7 +70,7 @@ function start(): void {
   // Liens des terminaux : github.com (tickets et PR du projet) s'ouvre directement, le reste après confirmation.
   registerExternalLinks(['https://github.com'])
 
-  registerSettings()
+  registerSettings(() => publishNtfy.discardPending())
   registerKdePalette()
   void app.whenReady().then(startWhenReady)
   void app.whenReady().then(registerGlobalShortcuts)
@@ -99,8 +101,6 @@ async function startWhenReady(): Promise<void> {
     console.error(`Chemin du socket des agents indisponible : ${String(error)}`)
     return null
   })
-  const publishNtfy = createNtfyPublisher(readNtfySettings, async (cwd) =>
-    basename(await repoRoot(cwd).catch(() => cwd)))
   const agentBins = {
     'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
     codex: process.env['WU_CODEX_BIN'] || 'codex',
@@ -108,6 +108,7 @@ async function startWhenReady(): Promise<void> {
   const automation = createAutomation(db, { codexBin: agentBins.codex })
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
+    captureCheckpoint: (sessionId) => checkpointAfterTurn(db, sessionId),
     notify: {
       node: process.execPath,
       script: app.isPackaged
@@ -141,10 +142,7 @@ async function startWhenReady(): Promise<void> {
     ? await startAgentSocket({
         path: socketPath,
         sessionAgent: agents.sessionAgent,
-        onEvent: (event) => {
-          agents.onSocketEvent(event)
-          if (event.event.type === 'turn-finished') void checkpointAfterTurn(db, event.sessionId)
-        },
+        onEvent: agents.onSocketEvent,
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
