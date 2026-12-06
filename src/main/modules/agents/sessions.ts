@@ -95,7 +95,8 @@ export function registerAgentHandlers(
 ): AgentSessions {
   const live = new Map<string, Live>()
   const byTerminal = new Map<string, string>() // terminal → session
-  const pendingCodexIds = new Set<string>()
+  // Session Codex sans identifiant de thread → sa proposition mémoire, qu’un notify tardif peut encore livrer.
+  const pendingCodexIds = new Map<string, Live['propose']>()
   const slotListeners = new Set<() => void>()
   const notifyAvailable = () => slotListeners.forEach((listener) => listener())
 
@@ -266,7 +267,7 @@ export function registerAgentHandlers(
         `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model, effort, size)
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
-    if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
+    if (agent === 'codex' && !externalId) pendingCodexIds.set(id, memory?.propose)
     live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose, checkpointsPending: 0 })
     byTerminal.set(req.terminalId, id)
     try {
@@ -431,7 +432,8 @@ export function registerAgentHandlers(
         return
       }
       if (event.type === 'turn-finished' && proposal) {
-        try { session?.propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
+        const propose = session?.propose ?? pendingCodexIds.get(sessionId)
+        try { propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
       }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
