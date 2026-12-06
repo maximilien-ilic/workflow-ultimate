@@ -167,8 +167,8 @@ export async function readWorktreePrState(repo: string, branch: string, commit: 
   return ended?.state === 'MERGED' ? 'merged' : ended ? 'closed' : 'none'
 }
 
-async function draftFor(repo: string, branch: string, inferIssue: boolean): Promise<PullRequestContext> {
-  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b', `refs/heads/${branch}`, '--'])).split('\0')
+async function draftFor(repo: string, branch: string, inferIssue: boolean, testedRevision?: string): Promise<PullRequestContext> {
+  const [title = branch, ...parts] = (await runGit(repo, ['log', '-1', '--no-merges', '--format=%s%x00%b', testedRevision ?? `refs/heads/${branch}`, '--'])).split('\0')
   const body = parts.join('\0').trim()
   const issue = inferIssue ? /^(?:feat|fix|chore)\/(\d+)(?:-|$)/.exec(branch)?.[1] : undefined
   const closes = issue && `Closes #${issue}`
@@ -185,7 +185,7 @@ async function draftFor(repo: string, branch: string, inferIssue: boolean): Prom
 // `expectedBranch` : la branche que l'appelant publie. Si HEAD en est parti, aucun contexte n'est lu :
 // la PR d'une autre branche ne doit jamais être rendue.
 export async function readPullRequest(
-  repo: string, inferIssue: (branch: string) => boolean = () => true, expectedBranch?: string,
+  repo: string, inferIssue: (branch: string) => boolean = () => true, expectedBranch?: string, testedRevision?: string,
 ): Promise<PullRequestContext> {
   const [branch, remotes] = await Promise.all([currentBranch(repo), runGit(repo, ['remote'])])
   if (expectedBranch !== undefined && branch !== expectedBranch) {
@@ -194,18 +194,21 @@ export async function readPullRequest(
   if (!branch) return { kind: 'unavailable', message: 'Sélectionnez un worktree rattaché à une branche.' }
   if (!remotes) return { kind: 'unavailable', message: 'Aucun dépôt distant configuré.' }
   const target = await pullRequestTarget(repo, branch)
+  if (testedRevision) await assertPublished(repo, target.repository, target.head, testedRevision)
   const result = await listBranchPullRequests(repo, target, ['--state=open', '--json', 'number,title,url,state,headRepository'])
   const pr = pullRequest.array().parse(result).find((pr) => pr.state === 'OPEN' && sameRepository(pr, target.repository))
-  if (!pr) return draftFor(repo, branch, inferIssue(branch))
+  if (!pr) return draftFor(repo, branch, inferIssue(branch), testedRevision)
   const { number, title, url, state } = pr
   return { kind: 'existing', number, title, url, state, checks: await readChecks(repo, url) }
 }
 
-export async function createPullRequest(repo: string, expectedBranch: string, title: string, body: string) {
+export async function createPullRequest(
+  repo: string, expectedBranch: string, title: string, body: string, testedRevision?: string,
+) {
   const branch = await currentBranch(repo)
   if (branch !== expectedBranch) throw new Error(BRANCH_CHANGED)
   const { repository, head } = await pullRequestTarget(repo, branch)
-  await assertPublished(repo, repository, head)
+  await assertPublished(repo, repository, head, testedRevision)
   if (await currentBranch(repo) !== branch) throw new Error(BRANCH_CHANGED)
   // shortcut: GitHub crée une PR depuis un nom de branche. La vérification est un instantané
   // jusqu'à ce que l'API accepte de conditionner la création à un SHA.
@@ -216,7 +219,7 @@ export async function createPullRequest(repo: string, expectedBranch: string, ti
   return { url: pullRequestUrl.parse(result.stdout) }
 }
 
-async function assertPublished(repo: string, repository: string, head: string) {
+async function assertPublished(repo: string, repository: string, head: string, testedRevision?: string) {
   const ref = head.split('/').map(encodeURIComponent).join('/')
   const result = await gh(repo, ['api', '--hostname', 'github.com', `repos/${repository}/git/ref/heads/${ref}`])
   if (result.code !== 0) {
@@ -224,6 +227,6 @@ async function assertPublished(repo: string, repository: string, head: string) {
     throw new Error(result.error)
   }
   const remote = z.object({ object: z.object({ sha: z.string() }) }).parse(JSON.parse(result.stdout))
-  const local = await runGit(repo, ['rev-parse', '--verify', 'HEAD'])
+  const local = testedRevision ?? await runGit(repo, ['rev-parse', '--verify', 'HEAD'])
   if (remote.object.sha !== local) throw new Error(PUSH_REQUIRED)
 }

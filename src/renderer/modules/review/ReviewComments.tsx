@@ -13,6 +13,7 @@ type Props = {
   canReview: boolean; ref?: Ref<ReviewCommentEditor>
 }
 type Draft = Omit<CommentAnchor, 'line'> & { line: string; body: string }
+const AUTHOR_UNAVAILABLE = 'L’auteur choisi est indisponible : attendez son retour ou choisissez une autre session.'
 const sideLabel = { before: 'Avant', after: 'Après' }
 const anchorToDraft = (anchor: CommentAnchor): Draft => ({ ...anchor, line: String(anchor.line), body: '' })
 
@@ -31,7 +32,10 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
       return agent && !agent.exited && agent.state === 'done' ? [agent] : []
     }),
   )
-  const recipient = agents.find(({ sessionId }) => sessionId === selectedAgent) ?? agents[0]
+  // Une sélection explicite qui disparaît bloque l'envoi : le destinataire ne passe jamais à un autre PTY sans nouveau choix.
+  const selected = agents.find(({ sessionId }) => sessionId === selectedAgent)
+  const authorUnavailable = selectedAgent !== '' && !selected
+  const recipient = authorUnavailable ? undefined : selected ?? agents[0]
   const hasPending = comments?.some(({ sentAt }) => sentAt === null)
   const draft = filePath && anchor ? drafts.get(filePath) ?? anchorToDraft(anchor) : undefined
   const editDraft = useCallback((path: string, fallback: Draft, changes: Partial<Draft>) => {
@@ -107,13 +111,16 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
     <section className="review-comments" aria-label="Commentaires de revue" tabIndex={0}>
       <h3>Commentaires de revue</h3>
       <div className="review-actions">
-        {agents.length > 1 && (canReview || hasPending) && (
-          <label>Auteur <select value={authorId} disabled={busy} onChange={(event) => setSelectedAgent(event.target.value)}>
+        {(agents.length > 1 || authorUnavailable) && (canReview || hasPending) && (
+          <label>Auteur <select value={authorId ?? ''} disabled={busy} onChange={(event) => setSelectedAgent(event.target.value)}>
+            {authorUnavailable && <option value="" disabled>Choisir une session…</option>}
             {agents.map(({ sessionId, title }) => <option key={sessionId} value={sessionId}>{title}</option>)}
           </select></label>
         )}
         <button type="button" disabled={!readyToReview} onClick={startReview}>Faire relire</button>
-        {(canReview || hasPending) && !recipient && <span>Aucun agent disponible dans ce worktree.</span>}
+        {(canReview || hasPending) && !recipient && (
+          <span>{authorUnavailable ? AUTHOR_UNAVAILABLE : 'Aucun agent disponible dans ce worktree.'}</span>
+        )}
         <span aria-live="polite">{reviewStatus}</span>
       </div>
       {filePath && draft && (

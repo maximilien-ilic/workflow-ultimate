@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { _electron, expect, test } from '@playwright/test'
 import type { ScheduledPrompt } from '../../src/shared/schedule'
 import { electronOptions } from './electron-profile'
@@ -77,6 +78,53 @@ test("l'accueil affiche le quota Codex et laisse Claude inconnu sans barre d'ét
     await expect(credits.getByText(/Inconnus : Aucune limite reçue/)).toBeVisible()
     // Sans session ouverte, rien à programmer ni à reprendre.
     await expect(page.getByRole('region', { name: 'Prompts programmés' }).getByRole('button', { name: 'Programmer' })).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('l’Accueil permet d’annuler au-delà de huit et cinquante envois et montre une reprise manquée', async () => {
+  const initial = await _electron.launch(electronOptions(dir))
+  await initial.firstWindow()
+  await initial.close()
+
+  const sessionId = 'c0a80101-0000-4000-8000-000000000001'
+  const otherSessionId = 'c0a80101-0000-4000-8000-000000000002'
+  const now = Date.now()
+  {
+    using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'))
+    const addSession = db.prepare(`
+      INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at)
+      VALUES (?, 'claude-code', ?, 'done', ?, ?)
+    `)
+    for (const id of [sessionId, otherSessionId]) addSession.run(id, dir, now, now)
+    const schedule = db.prepare(`
+      INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at)
+      VALUES (?, ?, ?, ?, 'pending', ?)
+    `)
+    const tomorrow = now + 24 * 60 * 60 * 1000
+    for (let index = 1; index <= 51; index++)
+      schedule.run(sessionId, 'prompt', `Prompt ${index}`, tomorrow + index, now)
+    schedule.run(sessionId, 'resume', 'Reprendre', now - 1000, now - 2000)
+    schedule.run(otherSessionId, 'resume', 'Reprendre', tomorrow + 100, now)
+  }
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    const prompts = page.getByRole('region', { name: 'Prompts programmés' })
+    await expect(prompts.getByRole('button', { name: 'Annuler' })).toHaveCount(51)
+    const ninth = prompts.getByRole('listitem').filter({ has: page.getByText(/· Prompt 9$/) })
+    await ninth.getByRole('button', { name: 'Annuler' }).click()
+    const last = prompts.getByRole('listitem').filter({ has: page.getByText(/· Prompt 51$/) })
+    await last.getByRole('button', { name: 'Annuler' }).click()
+    await expect(prompts.getByRole('button', { name: 'Annuler' })).toHaveCount(49)
+
+    const credits = page.getByRole('region', { name: 'Crédits' })
+    await expect(credits.getByRole('alert')).toContainText('Manqué')
+    await expect(credits.getByRole('alert')).toContainText('L’application était fermée à l’heure prévue')
+    await credits.getByRole('button', { name: /Annuler la reprise de Session fermée/ }).click()
+    await expect(credits.getByRole('button', { name: /Annuler la reprise/ })).toHaveCount(0)
   } finally {
     await app.close()
   }

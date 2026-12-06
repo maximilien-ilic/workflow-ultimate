@@ -13,6 +13,7 @@ let session: string | null
 let state: AgentState | undefined
 let queued: boolean
 let open: boolean
+let revision: string | null
 const env = {
   prepareWorktree: vi.fn(),
   taskSession: () => session,
@@ -20,6 +21,7 @@ const env = {
   isOpen: () => open,
   unresumableCodex: () => false,
   isQueued: () => queued,
+  revision: async () => revision,
   dispatchFailure: vi.fn(),
   enqueue: vi.fn(),
   cancelDispatch: vi.fn(),
@@ -35,6 +37,7 @@ beforeEach(() => {
   state = undefined
   queued = false
   open = true
+  revision = 'abc'
   for (const fn of [env.prepareWorktree, env.dispatchFailure, env.enqueue, env.cancelDispatch, env.checkWorktree, env.runTests, env.openPullRequest]) fn.mockReset()
 })
 
@@ -114,13 +117,49 @@ it('étape tests : réussite, ou échec avec la fin de la sortie', async () => {
   await expect(runners.tests({ ...run, worktreePath: null }, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
 })
 
+it('ne conserve aucune validation si le worktree est sale avant les tests ou change pendant', async () => {
+  revision = null
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await expect(runners.tests(run, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
+  expect(env.runTests).not.toHaveBeenCalled()
+
+  revision = 'abc'
+  env.runTests.mockImplementationOnce(async () => {
+    revision = null
+    return { ok: true, output: '' }
+  })
+  await expect(runners.tests(run, signal, owner)).resolves.toMatchObject({ kind: 'failed' })
+
+  revision = 'abc'
+  await expect(runners.pr(run, signal, owner)).resolves.toMatchObject({ kind: 'failed', rewind: 'tests' })
+  expect(env.openPullRequest).not.toHaveBeenCalled()
+})
+
 it('étape PR : ouvre la PR et garde son lien, sans jamais la fusionner', async () => {
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await runners.tests(run, signal, owner)
   env.openPullRequest.mockResolvedValue({ url: 'https://github.com/o/r/pull/9' })
   await expect(runners.pr(run, signal, owner)).resolves.toEqual({
     kind: 'done', patch: { prUrl: 'https://github.com/o/r/pull/9' },
   })
-  expect(env.openPullRequest).toHaveBeenCalledWith(run)
+  expect(env.openPullRequest).toHaveBeenCalledWith(run, 'abc', signal)
   expect(Object.keys(env)).not.toContain('merge')
+})
+
+it('étape PR : une révision changée depuis les tests, ou jamais testée dans cette instance, renvoie aux tests avant tout push', async () => {
+  const fresh = { ...run, id: 99 }
+  const rewound = { kind: 'failed', detail: expect.stringMatching(/tests/), rewind: 'tests' }
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject(rewound)
+
+  env.runTests.mockResolvedValue({ ok: true, output: '' })
+  await runners.tests(fresh, signal, owner)
+  revision = 'def'
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject(rewound)
+  expect(env.openPullRequest).not.toHaveBeenCalled()
+
+  await runners.tests(fresh, signal, owner)
+  env.openPullRequest.mockResolvedValue({ url: 'u' })
+  await expect(runners.pr(fresh, signal, owner)).resolves.toMatchObject({ kind: 'done' })
 })
 
 it('tests et PR revérifient le worktree : s’il a changé, rien ne tourne et la recette repart du worktree', async () => {

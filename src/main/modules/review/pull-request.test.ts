@@ -133,6 +133,21 @@ it('demande de pousser quand un commit local suit la révision publiée', async 
   await expect(createPullRequest(repo, 'feat/42-contexte', 'Titre', '')).rejects.toThrow(/Poussez/)
 })
 
+it('refuse une PR dont la tête distante ne correspond plus au SHA validé par la recette', async () => {
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'Non testé')
+  const later = git('rev-parse', 'HEAD').toString().trim()
+  fakeGh(`
+    case "$1 $2" in
+      'api --hostname') echo '{"object":{"sha":"${later}"}}' ;;
+      'pr list') echo '[]' ;;
+      'pr create') echo 'https://github.com/example/projet/pull/9' ;;
+      *) exit 8 ;;
+    esac
+  `)
+  await expect(readPullRequest(repo, undefined, 'feat/42-contexte', publishedSha)).rejects.toThrow(/Poussez/)
+  await expect(createPullRequest(repo, 'feat/42-contexte', 'Titre', '', publishedSha)).rejects.toThrow(/Poussez/)
+})
+
 it('demande de pousser quand la branche est absente sur GitHub', async () => {
   fakeGh(`
     [ "$1" = api ] || exit 8

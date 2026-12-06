@@ -10,7 +10,8 @@ import {
 } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { projectWorkspaces } from '../projects/ipc'
-import { checkedProjectPath, repoInfo } from '../projects/registry'
+import { checkedProjectPath, checkedProjectRepo, repoInfo } from '../projects/registry'
+import { ensureTaskFolder } from '../projects/task-folder'
 import { branchExists, branchForLocalTask, createWorktree, defaultBranchRef, issueBranch, listWorktrees } from '../projects/worktrees'
 import { parseTaskRow, taskColumns } from './tasks'
 
@@ -25,6 +26,14 @@ export function isUnresumableCodex(db: DatabaseSync, id: string): boolean {
 type DispatchTask = Task & { branch: string | null; sessionId: string | null; sessionState: AgentState | null }
 const terminalSize = { cols: 120, rows: 30 }
 const taskInstructions = 'Lis AGENTS.md avant de commencer.\nSpécification : [docs/SPEC.md](docs/SPEC.md)'
+
+function folderInstructions(folder: string): string {
+  return `Dossier de la tâche : ${folder}/
+1. Lis ${folder}/spec.md.
+2. Écris ${folder}/plan.md avant de coder.
+3. Tiens ${folder}/progress.md : la première ligne est l’état en une ligne, puis un journal court.
+Commite ce dossier avec la PR.`
+}
 
 export function readDispatchTask(
   db: DatabaseSync, { projectId, id, agent, recovery }: DispatchRequest, isOpen: AgentSessions['isOpen'],
@@ -50,15 +59,11 @@ export function readDispatchTask(
   return task
 }
 
-function buildPrompt(task: Task): string {
+function buildPrompt(task: Task, folder: string): string {
   const title = `# ${task.title}\n\n`
   const details = [task.issueUrl, task.body].filter(Boolean).join('\n\n')
-  return (
-    title +
-    details.slice(0, maxAgentPromptLength - title.length - taskInstructions.length - 2) +
-    '\n\n' +
-    taskInstructions
-  )
+  const instructions = `${taskInstructions}\n${folderInstructions(folder)}`
+  return title + details.slice(0, maxAgentPromptLength - title.length - instructions.length - 2) + '\n\n' + instructions
 }
 
 async function taskBranch(repo: string, task: DispatchTask): Promise<string> {
@@ -135,10 +140,12 @@ function countRetry(db: DatabaseSync, previousId: string, sessionId: string): vo
 export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions, 'start' | 'isOpen'>) {
   return async (request: DispatchRequest, owner: WebContents, hasSlot: () => boolean): Promise<boolean> => {
     const task = readDispatchTask(db, request, agents.isOpen)
-    const repo = await checkedProjectPath(db, request.projectId)
+    const { path: repo, gitDir } = await checkedProjectRepo(db, request.projectId)
     const branch = await taskBranch(repo, task)
     if (!request.recovery) reserveBranch(db, request, branch)
     const cwd = await worktreeForBranch(repo, branch, request.recovery?.path)
+    const roots = (await listWorktrees(repo)).map(({ path }) => path)
+    const folder = await ensureTaskFolder(cwd, branch, task, gitDir, roots)
     if (!hasSlot()) return false
     if (owner.isDestroyed()) throw new Error('La fenêtre qui a demandé l’envoi est fermée.')
     // La préparation du worktree a pu laisser le temps de reprendre l’ancienne session.
@@ -152,7 +159,7 @@ export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions,
     const terminalId = randomUUID()
     const { agent, model, effort, size } = request
     const session = await agents.start(
-      { cwd, agent, terminalId, prompt: buildPrompt(current), ...terminalSize, model, effort, size },
+      { cwd, agent, terminalId, prompt: buildPrompt(current, folder), ...terminalSize, model, effort, size },
       owner,
     ).catch((error: unknown) => {
       if (previous) setSession.run(previous, request.id, request.projectId, null)

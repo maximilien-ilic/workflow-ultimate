@@ -7,6 +7,7 @@ import { handle } from '../shell/ipc'
 import { syncIssues } from './github-sync'
 import { registerTaskQueue } from './queue-ipc'
 import { createTaskDispatch, readDispatchTask, type DispatchRequest } from './task-dispatch'
+import { readTaskProgress } from './task-progress'
 import { createTaskTransitions, TASK_PR_POLL_INTERVAL_MS, type PullRequestChange } from './task-transitions'
 import { createTasks } from './tasks'
 
@@ -35,8 +36,8 @@ export function registerTaskHandlers(
     ).all(JSON.stringify(sessionIds)) as { sessionId: string; title: string }[]
     return Object.fromEntries(rows.map(({ sessionId, title }) => [sessionId, title]))
   })
-  handle('tasks:cardDetails', ({ projectId }) => {
-    getProject(db, projectId)
+  handle('tasks:cardDetails', async ({ projectId }) => {
+    const { path } = getProject(db, projectId)
     const rows = db.prepare(`
       SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state, model
       FROM tasks LEFT JOIN agent_sessions ON agent_sessions.id = tasks.agent_session_id
@@ -49,8 +50,10 @@ export function registerTaskHandlers(
       state: AgentState | null
       model: string | null
     }[]
+    const progress = await readTaskProgress(path, rows.flatMap(({ branch }) => (branch ? [branch] : [])))
     return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state, model }) => [id, {
       branch,
+      ...(branch && progress.has(branch) && { progress: progress.get(branch) }),
       agent: sessionId && kind && state ? { id: sessionId, kind, state, ...(model && { model }) } : null,
       pullRequest: transitions.pullRequest(id, branch, sessionId),
     }]))

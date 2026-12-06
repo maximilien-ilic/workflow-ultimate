@@ -103,6 +103,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       }
     },
     cancel(id: number): void {
+      if (sending.has(id)) throw new Error('Il est trop tard pour annuler : l’envoi est déjà engagé.')
       clearTimeout(timers.get(id))
       timers.delete(id)
       settle(id, 'cancelled')
@@ -112,7 +113,10 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       return db
         .prepare(`
           SELECT ${COLUMNS} FROM scheduled_prompts
-          ORDER BY state = 'pending' DESC, CASE WHEN state = 'pending' THEN run_at END, id DESC LIMIT ?`)
+          WHERE state = 'pending' OR id IN (
+            SELECT id FROM scheduled_prompts WHERE state <> 'pending' ORDER BY id DESC LIMIT ?
+          )
+          ORDER BY state = 'pending' DESC, CASE WHEN state = 'pending' THEN run_at END, id DESC`)
         .all(RECENT_LIMIT) as Row[]
     },
     close(): void {
