@@ -231,6 +231,10 @@ export const ipcRequestSchemas = {
   'review:requestReview': z.object({
     projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid(),
   }).strict(),
+  'review:mergeState': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:mergePr': z.object({
+    projectId: z.uuid(), worktreePath: absolutePath, sha: z.string().regex(/^[0-9a-f]{40}$/),
+  }).strict(),
   'review:createPr': z.object({
     projectId: z.uuid(),
     worktreePath: absolutePath,
@@ -344,6 +348,9 @@ export type PullRequestContext =
       state: 'OPEN' | 'CLOSED' | 'MERGED'
       checks: PullRequestCheck[]
     }
+
+// Tête affichée de la PR et aptitude à fusionner (CI verte et PR fusionnable).
+export type MergeState = { sha: string; ready: boolean }
 
 export type AppInfo = { name: string; version: string; electron: string; node: string }
 export type Project = { id: string; path: string; name: string; addedAt: number }
@@ -489,6 +496,8 @@ interface IpcResponses {
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
   'review:requestReview': { added: number; ignored: number }
+  'review:mergeState': MergeState
+  'review:mergePr': null
   'review:createPr': { url: string }
   'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
   'checkpoints:diff': { files: ChangedFile[]; patch: string }

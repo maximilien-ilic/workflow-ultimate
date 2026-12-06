@@ -11,7 +11,7 @@ import { commitChanges, pushBranch } from './commit'
 import { createReviewComments } from './comments'
 import { guardAnalysis } from './guard-analysis'
 import { reviewGuards } from './guards'
-import { createPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
+import { createPullRequest, mergePullRequest, readMergeState, readPullRequest, readWorktreePrState } from './pull-request'
 import { requestReview } from './reviewer'
 import { createWorktreePrCache } from './worktree-pr-cache'
 
@@ -43,6 +43,7 @@ export function registerReviewHandlers(
   db: DatabaseSync, agents: Pick<AgentSessions, 'reviewAuthor' | 'writeReview'>,
   ownsLocalBranch: (projectId: string, branch: string) => boolean,
   bins: Record<AgentKind, string>,
+  onPullRequestMerged: () => void = () => undefined,
 ): void {
   const comments = createReviewComments(db)
   const reviewing = new Set<string>()
@@ -118,6 +119,14 @@ export function registerReviewHandlers(
     if (pr.kind !== 'existing') throw new Error('Aucune pull request ouverte pour ce worktree.')
     const failing = pr.checks.filter(({ bucket }) => bucket === 'fail').map(({ name }) => name)
     return { prompt: fixCiPrompt({ title: pr.title, url: pr.url, failing }) }
+  })
+  handle('review:mergeState', async ({ projectId, worktreePath }) =>
+    readMergeState(await checkedWorktree(db, projectId, worktreePath)),
+  )
+  handle('review:mergePr', async ({ projectId, worktreePath, sha }) => {
+    await mergePullRequest(await checkedWorktree(db, projectId, worktreePath), sha)
+    onPullRequestMerged()
+    return null
   })
   handle('review:createPr', async ({ projectId, worktreePath, branch, title, body }) =>
     createPullRequest(await checkedMutationWorktree(db, projectId, worktreePath), branch, title, body),

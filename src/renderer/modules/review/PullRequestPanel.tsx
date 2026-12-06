@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import type { PullRequestCheck, PullRequestContext } from '../../../shared/ipc'
+import type { MergeState, PullRequestCheck, PullRequestContext } from '../../../shared/ipc'
 import { prepareInAgentOverview } from '../agents/prompt-draft'
 import './pull-request.css'
 
@@ -7,6 +7,7 @@ const REFRESH_INTERVAL_MS = 30_000
 const checkLabels: Record<PullRequestCheck['bucket'], string> = {
   pass: 'Réussi', fail: 'Échec', pending: 'En cours', skipping: 'Ignoré', cancel: 'Annulé',
 }
+const SHORT_SHA_LENGTH = 7
 const stateLabels = { OPEN: 'Ouverte', CLOSED: 'Fermée', MERGED: 'Fusionnée' }
 
 type Target = { projectId: string; worktreePath: string }
@@ -50,6 +51,9 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [mergeState, setMergeState] = useState<MergeState>()
+  const [confirmingMerge, setConfirmingMerge] = useState(false)
+  const [merging, setMerging] = useState(false)
   const [created, setCreated] = useState<{ branch: string; url: string }>()
   const refreshInProgress = useRef(false)
   const refresh = useCallback(async () => {
@@ -59,6 +63,12 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
     try {
       const next = await window.wu.invoke('review:pr', { projectId, worktreePath })
       setContext(next)
+      const open = next.kind === 'existing' && next.state === 'OPEN'
+      // shortcut: une lecture de fusion en échec masque seulement le bouton, sans message ; à signaler si cela gêne.
+      setMergeState(open
+        ? await window.wu.invoke('review:mergeState', { projectId, worktreePath }).catch(() => undefined)
+        : undefined)
+      if (!open) setConfirmingMerge(false)
       // Une fois la PR affichée, sa fermeture doit rendre le formulaire accessible à nouveau.
       if (next.kind === 'existing') setCreated((previous) => previous?.url === next.url ? undefined : previous)
       setError('')
@@ -108,6 +118,20 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
   }
 
   const pr = context?.kind === 'existing' ? context : undefined
+  async function merge() {
+    if (!mergeState?.ready || merging) return
+    setMerging(true)
+    setError('')
+    try {
+      await window.wu.invoke('review:mergePr', { projectId, worktreePath, sha: mergeState.sha })
+    } catch (cause) {
+      setError(String(cause))
+    } finally {
+      setConfirmingMerge(false)
+      setMerging(false)
+    }
+    await refresh()
+  }
   // Prépare le prompt dans la vue des agents ; l'envoi reste à l'utilisateur.
   async function fixError() {
     setError('')
@@ -143,6 +167,21 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
       )}
       {pr?.checks.some(({ bucket }) => bucket === 'fail') && (
         <button type="button" onClick={() => void fixError()}>Corriger cette erreur</button>
+      )}
+      {pr && mergeState && (
+        confirmingMerge ? (
+          <p>
+            Fusionner la PR #{pr.number} (tête {mergeState.sha.slice(0, SHORT_SHA_LENGTH)}) ?{' '}
+            <button type="button" disabled={merging || !mergeState.ready} onClick={() => void merge()}>
+              {merging ? 'Fusion…' : 'Confirmer la fusion'}
+            </button>{' '}
+            <button type="button" disabled={merging} onClick={() => setConfirmingMerge(false)}>Annuler</button>
+          </p>
+        ) : (
+          <button type="button" disabled={!mergeState.ready} onClick={() => setConfirmingMerge(true)}>
+            Fusionner
+          </button>
+        )
       )}
       {context?.kind === 'unavailable' && <p>{context.message}</p>}
       {context?.kind === 'draft' && draftKey && !prUrl && (

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createPullRequest, gh, GH_MAX_OUTPUT_BYTES, readBranchPullRequest, readPullRequest, readWorktreePrState } from './pull-request'
+import { createPullRequest, gh, GH_MAX_OUTPUT_BYTES, mergePullRequest, readBranchPullRequest, readMergeState, readPullRequest, readWorktreePrState } from './pull-request'
 
 let repo: string
 let publishedSha: string
@@ -292,4 +292,45 @@ it('avec une branche attendue, ne lit aucun contexte si HEAD est ailleurs', asyn
     kind: 'unavailable', message: 'La branche du worktree a changé.',
   })
   await expect(readPullRequest(repo, () => true, 'autre-branche')).resolves.toMatchObject({ kind: 'draft', branch: 'autre-branche' })
+})
+
+const mergeSha = 'a'.repeat(40)
+
+function fakeMergeGh({ bucket = 'pass', mergeable = 'MERGEABLE', head = mergeSha } = {}) {
+  fakeGh(`
+    case "$1 $2" in
+      'pr list') echo '[{"number":7,"title":"Fusion","url":"https://github.com/example/projet/pull/7","state":"OPEN","headRefName":"feat/42-contexte","headRepository":{"nameWithOwner":"example/projet"}}]' ;;
+      'pr checks') echo '[{"name":"CI","bucket":"${bucket}"}]' ;;
+      'pr view') echo '{"headRefOid":"${head}","mergeable":"${mergeable}"}' ;;
+      'pr merge')
+        [ "$3 $4 $5 $6" = "https://github.com/example/projet/pull/7 --merge --match-head-commit ${mergeSha}" ] || exit 4
+        echo merged ;;
+    esac
+  `)
+}
+
+it.each([
+  [{}, true],
+  [{ bucket: 'pending' }, false],
+  [{ bucket: 'fail' }, false],
+  [{ mergeable: 'CONFLICTING' }, false],
+  [{ mergeable: 'UNKNOWN' }, false],
+])('indique la tête et si la PR est prête à fusionner (%j)', async (options, ready) => {
+  fakeMergeGh(options)
+  await expect(readMergeState(repo)).resolves.toEqual({ sha: mergeSha, ready })
+})
+
+it('fusionne avec --merge et la tête affichée', async () => {
+  fakeMergeGh()
+  await expect(mergePullRequest(repo, mergeSha)).resolves.toBeUndefined()
+})
+
+it('refuse de fusionner quand la CI n’est pas verte', async () => {
+  fakeMergeGh({ bucket: 'pending' })
+  await expect(mergePullRequest(repo, mergeSha)).rejects.toThrow(/pas prête/)
+})
+
+it('refuse la fusion si la tête a changé depuis l’affichage', async () => {
+  fakeMergeGh({ head: 'b'.repeat(40) })
+  await expect(mergePullRequest(repo, 'b'.repeat(40))).rejects.toThrow()
 })

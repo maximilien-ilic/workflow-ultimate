@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { PullRequestContext, TaskPullRequest, WorktreePrState } from '../../../shared/ipc'
+import type { MergeState, PullRequestContext, TaskPullRequest, WorktreePrState } from '../../../shared/ipc'
 import { githubCliEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
@@ -9,6 +9,8 @@ const GH_TIMEOUT_MS = 15_000
 // Sans limite explicite, Node coupe la sortie à 1 Mio ; une longue liste d'issues peut dépasser cette taille.
 export const GH_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 const MAX_BUFFER_EXCEEDED = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+const NOT_MERGEABLE = 'La PR n’est pas prête à fusionner : CI verte et PR fusionnable requises.'
+const GREEN_BUCKETS = ['pass', 'skipping']
 const BRANCH_CHANGED = 'La branche a changé. Rafraîchissez le panneau de contexte.'
 const PUSH_REQUIRED = 'Poussez le commit courant vers GitHub avant de créer sa pull request.'
 const PR_HISTORY_LIMIT = 100
@@ -229,4 +231,30 @@ async function assertPublished(repo: string, repository: string, head: string, t
   const remote = z.object({ object: z.object({ sha: z.string() }) }).parse(JSON.parse(result.stdout))
   const local = testedRevision ?? await runGit(repo, ['rev-parse', '--verify', 'HEAD'])
   if (remote.object.sha !== local) throw new Error(PUSH_REQUIRED)
+}
+
+const mergeView = z.object({ headRefOid: z.string(), mergeable: z.string() })
+
+// Tête affichée à l'utilisateur et aptitude à fusionner : CI verte et PR fusionnable.
+async function inspectMerge(repo: string): Promise<MergeState & { url: string }> {
+  const context = await readPullRequest(repo)
+  if (context.kind !== 'existing' || context.state !== 'OPEN') throw new Error('Aucune pull request ouverte pour ce worktree.')
+  const result = await gh(repo, ['pr', 'view', context.url, '--json', 'headRefOid,mergeable'])
+  if (result.code !== 0) throw new Error(result.error)
+  const { headRefOid, mergeable } = mergeView.parse(JSON.parse(result.stdout))
+  const green = context.checks.length > 0 && context.checks.every(({ bucket }) => GREEN_BUCKETS.includes(bucket))
+  return { url: context.url, sha: headRefOid, ready: green && mergeable === 'MERGEABLE' }
+}
+
+export async function readMergeState(repo: string): Promise<MergeState> {
+  const { sha, ready } = await inspectMerge(repo)
+  return { sha, ready }
+}
+
+// `--match-head-commit` : GitHub refuse si la tête n'est plus celle que l'utilisateur a vue.
+export async function mergePullRequest(repo: string, sha: string): Promise<void> {
+  const { url, ready } = await inspectMerge(repo)
+  if (!ready) throw new Error(NOT_MERGEABLE)
+  const result = await gh(repo, ['pr', 'merge', url, '--merge', '--match-head-commit', sha])
+  if (result.code !== 0) throw new Error(result.error)
 }
