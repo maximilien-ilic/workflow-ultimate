@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
-import { modelName, modelRoutingSchema, type ModelRouting } from './routing-settings'
+import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
@@ -99,6 +99,11 @@ export const memoryConfigSchema = z.strictObject({
 const memoryProject = z.strictObject({projectId:z.uuid()})
 const promptId = z.number().int().positive()
 const checkpointId = z.string().regex(/^\d{6}$/, 'identifiant de point de reprise attendu')
+const reviewGuardTarget = z.object({
+  projectId: z.uuid(),
+  worktreePath: absolutePath,
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
+}).strict()
 const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
 
 export const ipcRequestSchemas = {
@@ -187,7 +192,9 @@ export const ipcRequestSchemas = {
   'prompts:models': z.object({}).strict(),
   'prompts:routing': z.object({}).strict(),
   'prompts:saveRouting': modelRoutingSchema,
-  'agents:resumable': z.object({}).strict(),
+  'prompts:patchRouting': modelRoutingPatchSchema,
+  // `sessionId` : cherche cette session même hors des 200 plus récentes.
+  'agents:resumable': z.object({ sessionId: z.string().optional() }).strict(),
   // Quota de chaque agent ; `refresh` relit Codex. L'appelant reçoit ensuite `automation:changed`.
   'credits:get': z.strictObject({ refresh: z.boolean() }),
   // Envois programmés (appli ouverte seulement) et reprise à l'heure de renouvellement annoncée.
@@ -204,11 +211,8 @@ export const ipcRequestSchemas = {
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
-  'review:guards': z.object({
-    projectId: z.uuid(),
-    worktreePath: absolutePath,
-    paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
-  }).strict(),
+  'review:guards': reviewGuardTarget,
+  'review:guardAnalysis': reviewGuardTarget,
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
   'review:commit': z
     .object({
@@ -257,8 +261,10 @@ export const ipcRequestSchemas = {
   // Points de reprise d'un agent (refs/wu/checkpoints/<session>) : liste, diff avec le worktree, restauration confirmée.
   'checkpoints:list': checkpointTarget,
   'checkpoints:diff': checkpointTarget.extend({ id: checkpointId }),
+  'checkpoints:prepareRestore': checkpointTarget.extend({ id: checkpointId }),
   'checkpoints:restore': checkpointTarget.extend({
     id: checkpointId, confirmed: z.literal(true), discardUnsaved: z.boolean(),
+    expectedTree: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
   }),
   // File « quand il a fini » : un prompt n'est écrit que quand l'agent a fini son tour.
   'agentQueue:list': z.strictObject({}),
@@ -477,6 +483,7 @@ interface IpcResponses {
   'prompts:models': CodexModel[]
   'prompts:routing': ModelRouting
   'prompts:saveRouting': ModelRouting
+  'prompts:patchRouting': ModelRouting
   'agents:resumable': AgentSession[]
   'credits:get': AgentCredits[]
   'schedule:list': ScheduledPrompt[]
@@ -488,6 +495,7 @@ interface IpcResponses {
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
   'review:guards': ReviewGuardAlert[]
+  'review:guardAnalysis': { alerts: ReviewGuardAlert[]; fingerprint: string }
   'review:commit': { sha: string }
   'review:push': { output: string }
   'review:worktreePrState': WorktreePrState
@@ -499,6 +507,7 @@ interface IpcResponses {
   'review:createPr': { url: string }
   'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
   'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:prepareRestore': { expectedTree: string; unsaved: boolean }
   'checkpoints:restore': null
   'agentQueue:list': QueuedPrompt[]
   'agentQueue:add': QueuedPrompt[]

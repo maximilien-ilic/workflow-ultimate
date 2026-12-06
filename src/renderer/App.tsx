@@ -29,6 +29,7 @@ import { useProjectPicker } from './modules/projects/use-project-picker'
 import { Home } from './modules/shell/Home'
 import { useSettings } from './modules/shell/use-settings'
 
+const SESSION_UNAVAILABLE = 'Cette session est introuvable ou ne peut pas être reprise.'
 const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
 
 export function App() {
@@ -42,6 +43,7 @@ export function App() {
   const workspace = { ...workspaceState, select: selectAndClearTaskFocus }
   const [page, setPage] = useState<WorkspacePage>('atelier')
   const [explicitHome, setExplicitHome] = useState(false)
+  const [sessionError, setSessionError] = useState<string | null>(null)
   const showPage = useCallback((next: WorkspacePage) => {
     if (next !== 'tasks') setTaskFocus(null)
     setExplicitHome(false)
@@ -131,15 +133,18 @@ export function App() {
     if (hit.source === 'terminal') return terminalStore.showPane(hit.id)
     const open = agentStore.openPanes().find(([, info]) => info.sessionId === hit.sessionId)
     if (open) return terminalStore.showPane(open[0])
-    const session = (await window.wu.invoke('agents:resumable', {})).find(({ id }) => id === hit.sessionId)
-    if (!session) return
+    const [session] = await window.wu.invoke('agents:resumable', { sessionId: hit.sessionId })
+    if (!session) throw new Error(SESSION_UNAVAILABLE)
     const title = `${agentLabel[session.agent]} · ${hit.project}`
     const terminalId = await startAgent(session.cwd, title, { agent: session.agent, resumeOf: session.id })
     terminalStore.openAttachedTab(session.cwd, title, terminalId, true)
   }, [])
   const searchSessions = useCallback(async (query: string) => {
     const { hits, unavailable } = await window.wu.invoke('palette:searchSessions', { query })
-    const commands = sessionHitCommands(hits, (hit) => void openSessionHit(hit).catch(console.error))
+    const commands = sessionHitCommands(hits, (hit) => {
+      setSessionError(null)
+      openSessionHit(hit).catch((error: Error) => setSessionError(error.message))
+    })
     return unavailable
       ? { commands, message: 'ripgrep (rg) est introuvable : installez-le (pacman -S ripgrep) pour chercher dans les sessions.' }
       : { commands }
@@ -163,6 +168,7 @@ export function App() {
         {picker.source === 'atelier' && picker.messages.length > 0 &&
           <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
         <ProjectTemplate project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
+        {sessionError && <p className="shell-error" role="alert">{sessionError}</p>}
       </>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
       rightPanel={page !== 'memory' && page !== 'city' && selection && (
@@ -174,7 +180,7 @@ export function App() {
         />
       )}
     >
-      <Composer selection={selection} />
+      <Composer selection={selection} groups={groups} />
       <ProjectPicker workspace={workspace} />
       <AwaySummaryCard />
       {homeOpen && home}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgentCredits } from '../../../shared/credits'
 import type { AwaySummary, ScheduledPrompt } from '../../../shared/schedule'
+import { automationErrorMessage } from './automation-format'
 
 // Absence minimale avant de proposer un résumé au retour sur la fenêtre.
 const AWAY_MIN_MS = 5 * 60_000
@@ -29,7 +30,7 @@ export function useAutomation() {
       setScheduled(await run())
       setError('')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause))
+      setError(automationErrorMessage(cause))
     }
   }, [])
   const refreshCredits = useCallback(
@@ -41,7 +42,9 @@ export function useAutomation() {
   )
   return {
     credits, scheduled, error, act, refreshCredits,
-    add: (sessionId: string, prompt: string, runAt: number) => act(() => window.wu.invoke('schedule:add', { sessionId, prompt, runAt })),
+    add: async (sessionId: string, prompt: string, runAt: number) => {
+      setScheduled(await window.wu.invoke('schedule:add', { sessionId, prompt, runAt }))
+    },
     armResume: (sessionId: string) => act(() => window.wu.invoke('schedule:armResume', { sessionId })),
     cancel: (id: number) => act(() => window.wu.invoke('schedule:cancel', { id })),
   }

@@ -20,10 +20,10 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
     setConfirming(false)
     setError('')
     void window.wu.invoke('agentQueue:sendMany', {
-      sessionIds: targets.map(([, info]) => info.sessionId), expectedCount: count, body: draft,
+      sessionIds: targets.map(([, info]) => info.sessionId), expectedCount: count, body: draft.text,
     }).then((sent) => {
       setResults(sent)
-      if (sent.every(({ status }) => status !== 'refused')) promptDraft.set('')
+      if (promptDraft.get() === draft && sent.every(({ status }) => status !== 'refused')) promptDraft.set('')
     }, (reason: unknown) => setError(String(reason)))
   }
 
@@ -31,7 +31,7 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
     <section className="agent-prompt-send" aria-label="Envoyer un prompt">
       <label>
         Prompt
-        <textarea value={draft} rows={4} onChange={(event) => { promptDraft.set(event.target.value); setResults([]) }} />
+        <textarea value={draft.text} rows={4} onChange={(event) => { promptDraft.set(event.target.value); setResults([]) }} />
       </label>
       {confirming ? (
         <p role="alertdialog" aria-label="Confirmer l’envoi">
@@ -41,7 +41,7 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
           <button type="button" onClick={() => setConfirming(false)}>Annuler</button>
         </p>
       ) : (
-        <button type="button" disabled={count === 0 || !draft.trim()} onClick={() => setConfirming(true)}>
+        <button type="button" disabled={count === 0 || !draft.text.trim()} onClick={() => setConfirming(true)}>
           Envoyer aux agents cochés ({count})
         </button>
       )}

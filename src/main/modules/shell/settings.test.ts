@@ -156,6 +156,28 @@ describe('settings', () => {
     }
   })
 
+  it('settings:setNtfy invalide les alertes seulement quand la destination change', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', directory)
+    try {
+      const changed = vi.fn()
+      registerSettings(changed)
+      const save = handlers.get('settings:setNtfy')!
+      const url = 'http://127.0.0.1/sujet'
+      save({ url, token: 'jeton' })
+      expect(changed).toHaveBeenCalledOnce()
+      save({ url })
+      expect(changed).toHaveBeenCalledOnce()
+      save({ url, clearToken: true })
+      expect(changed).toHaveBeenCalledTimes(2)
+      save(null)
+      expect(changed).toHaveBeenCalledTimes(3)
+      save(null)
+      expect(changed).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('remplace le fichier et ne laisse pas de fichier temporaire', () => {
     writeSettings(file, defaultSettings)
     const next = {

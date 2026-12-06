@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isRestoring } from '../projects/worktree-busy'
 import {
-  checkpointDiff, createCheckpoint, hasUnsavedChanges, listCheckpoints, MAX_CHECKPOINTS, restoreCheckpoint,
+  checkpointDiff, createCheckpoint, hasUnsavedChanges, listCheckpoints, MAX_CHECKPOINTS,
+  prepareCheckpointRestore, restoreCheckpoint, type RestoreOptions,
 } from './checkpoints'
 
 let dir: string
@@ -17,6 +18,11 @@ const session = randomUUID()
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString()
 const write = (name: string, content: string) => writeFileSync(join(repo, name), content)
 const read = (name: string) => readFileSync(join(repo, name), 'utf8')
+
+async function restore(id: string, options: Omit<RestoreOptions, 'expectedTree'>) {
+  const { expectedTree } = await prepareCheckpointRestore(repo, session, id)
+  return restoreCheckpoint(repo, session, id, { ...options, expectedTree })
+}
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-checkpoints-')))
@@ -134,7 +140,7 @@ it('lance chaque commande git du module avec core.fsmonitor=false', async () => 
   await listCheckpoints(repo, session)
   await hasUnsavedChanges(repo, session)
   await checkpointDiff(repo, session, point!.id)
-  await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })
+  await restore(point!.id, { discardUnsaved: true })
   const calls = readFileSync(log, 'utf8').trim().split('\n')
   expect(calls.length).toBeGreaterThan(10)
   expect(calls.filter((call) => !call.includes('core.fsmonitor=false'))).toEqual([])
@@ -187,7 +193,7 @@ describe('restoreCheckpoint', () => {
     const head = git('rev-parse', 'HEAD')
     const index = readFileSync(join(repo, '.git/index')).toString('hex')
 
-    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    await restore(point!.id, { discardUnsaved: false })
 
     expect(read('suivi.txt')).toBe('v2\n')
     expect(read('garde.txt')).toBe('garde\n')
@@ -202,11 +208,11 @@ describe('restoreCheckpoint', () => {
     write('suivi.txt', 'v2\n')
     const point = await createCheckpoint(repo, session)
     write('suivi.txt', 'non sauvé\n')
-    await expect(restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })).rejects.toThrow(
+    await expect(restore(point!.id, { discardUnsaved: false })).rejects.toThrow(
       'changements non sauvés',
     )
     expect(read('suivi.txt')).toBe('non sauvé\n')
-    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })
+    await restore(point!.id, { discardUnsaved: true })
     expect(read('suivi.txt')).toBe('v2\n')
   })
 
@@ -216,7 +222,7 @@ describe('restoreCheckpoint', () => {
     rmSync(join(repo, 'avant.txt'))
     write('apres.txt', 'contenu assez long pour être reconnu comme renommé\n'.repeat(5))
     await createCheckpoint(repo, session)
-    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    await restore(point!.id, { discardUnsaved: false })
     expect(existsSync(join(repo, 'avant.txt'))).toBe(true)
     expect(existsSync(join(repo, 'apres.txt'))).toBe(false)
   })
@@ -231,7 +237,7 @@ describe('restoreCheckpoint', () => {
     write('rapport/notes.log', 'notes ignorées\n')
     write('autre.txt', 'v2\n')
     await createCheckpoint(repo, session) // l’instantané n'a aucune trace du dossier ignoré
-    await expect(restoreCheckpoint(repo, session, point!.id, { discardUnsaved: true })).rejects.toThrow('ignorés')
+    await expect(restore(point!.id, { discardUnsaved: true })).rejects.toThrow('ignorés')
     expect(read('rapport/notes.log')).toBe('notes ignorées\n')
     expect(read('autre.txt')).toBe('v2\n')
   })
@@ -243,7 +249,7 @@ describe('restoreCheckpoint', () => {
     write('cache/x', 'x\n')
     write('suivi.txt', 'v9\n')
     await createCheckpoint(repo, session)
-    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    await restore(point!.id, { discardUnsaved: false })
     expect(read('cache/x')).toBe('x\n')
     expect(read('suivi.txt')).toBe('v1\n')
   })
@@ -253,10 +259,11 @@ describe('restoreCheckpoint', () => {
     const point = await createCheckpoint(repo, session)
     write('a.txt', 'b\n')
     await createCheckpoint(repo, session)
+    const { expectedTree } = await prepareCheckpointRestore(repo, session, point!.id)
     const slow = createCheckpoint(repo, randomUUID()) // tient le verrou du dépôt
     const seen: boolean[] = []
     const assertIdle = () => { seen.push(isRestoring(repo)) }
-    const restoring = restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false, assertIdle })
+    const restoring = restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false, expectedTree, assertIdle })
     await Promise.resolve()
     expect(seen).toEqual([]) // pas avant l'obtention du verrou
     await slow
@@ -272,7 +279,7 @@ describe('restoreCheckpoint', () => {
     await createCheckpoint(repo, session)
     const assertIdle = () => { throw new Error('agent au travail') }
     await expect(
-      restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false, assertIdle }),
+      restore(point!.id, { discardUnsaved: false, assertIdle }),
     ).rejects.toThrow('agent au travail')
     expect(read('a.txt')).toBe('b\n')
     expect(isRestoring(repo)).toBe(false)
@@ -288,7 +295,7 @@ describe('restoreCheckpoint', () => {
     rmSync(join(repo, 'lien'), { recursive: true })
     symlinkSync(outside, join(repo, 'lien'))
     await createCheckpoint(repo, session)
-    await restoreCheckpoint(repo, session, point!.id, { discardUnsaved: false })
+    await restore(point!.id, { discardUnsaved: false })
     expect(readFileSync(join(outside, 'secret.txt'), 'utf8')).toBe('à garder\n')
   })
 })

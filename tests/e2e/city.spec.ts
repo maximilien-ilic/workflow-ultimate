@@ -7,6 +7,7 @@ import { _electron, expect, test } from '@playwright/test'
 import { electronOptions } from './electron-profile'
 import { DatabaseSync } from 'node:sqlite'
 import axe from 'axe-core'
+import type { AgentBubble } from '../../src/shared/ipc'
 
 test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', async () => {
   using sandbox = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-city-'))
@@ -88,6 +89,7 @@ test('la Ville affiche la vraie session et rouvre son terminal sans WebGL', asyn
     await sheet.getByLabel('Type de bulle').selectOption('rappel')
     await sheet.getByRole('button', { name: 'Ajouter' }).click()
     await expect(bubbles.getByText('Rappel : Penser aux tests')).toBeVisible()
+    await expect(sheet.getByLabel('Texte de la bulle')).toHaveValue('')
     await expect.poll(() => page.evaluate(() => window.wu.invoke('bubbles:list', {}))).toMatchObject([
       { kind: 'rappel', text: 'Penser aux tests' },
     ])
@@ -153,6 +155,73 @@ createInterface({ input: process.stdin }).once('line', () => run('Stop', {}))
     await expect(sheet.getByRole('definition').filter({ hasText: /terminé$/ })).toBeVisible()
     await expect(activity(list)).toHaveCount(0)
     await expect(activity(sheet)).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('chaque fiche garde son brouillon de bulle pendant la saisie et l’enregistrement', async () => {
+  using sandbox = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-bubbles-'))
+  for (const name of ['alpha', 'beta']) execFileSync('git', ['init', '-q', join(sandbox.path, name)])
+  const app = await _electron.launch(electronOptions(sandbox.path, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_SCENARIO: 'question',
+  }))
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const name of ['alpha', 'beta'])
+      await page.evaluate((path) => window.wu.invoke('projects:add', { path }), join(sandbox.path, name))
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · alpha/ })).toContainText('attend une réponse')
+    await page.getByRole('treeitem', { name: 'beta', exact: true }).press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Claude Code dans beta' }).click()
+    await expect(page.getByRole('tab', { name: /Claude Code · beta/ })).toContainText('attend une réponse')
+    await page.getByRole('button', { name: 'Ville', exact: true }).click()
+
+    const list = page.getByRole('region', { name: 'Liste des agents' })
+    const sheet = page.getByRole('region', { name: 'Fiche de l’agent' })
+    const selectAgent = (name: string) => list.getByRole('listitem')
+      .filter({ has: page.getByRole('definition').filter({ hasText: new RegExp(`^${name} · `) }) })
+      .getByRole('button').click()
+    const text = sheet.getByLabel('Texte de la bulle')
+    const kind = sheet.getByLabel('Type de bulle')
+    const add = sheet.getByRole('button', { name: 'Ajouter' })
+    await selectAgent('alpha')
+    await text.fill('Premier rappel pour alpha')
+    await kind.selectOption('rappel')
+    await selectAgent('beta')
+    await expect(text).toHaveValue('')
+    await expect(kind).toHaveValue('note')
+    await text.fill('Note de beta')
+    await selectAgent('alpha')
+    await expect(text).toHaveValue('Premier rappel pour alpha')
+    await expect(kind).toHaveValue('rappel')
+
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('bubbles:add')
+      ipcMain.handle('bubbles:add', async (_event, bubble: Omit<AgentBubble, 'id'>) => {
+        if (bubble.text === 'Note de beta') throw new Error('Session introuvable.')
+        await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-bubble', () => resolve()))
+        return [{ ...bubble, id: 1 }] satisfies AgentBubble[]
+      })
+    })
+    await add.click()
+    await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-bubble'))).toBe(1)
+    await text.fill('Nouveau rappel pour alpha')
+    await selectAgent('beta')
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-bubble') })
+    await expect(text).toHaveValue('Note de beta')
+    await add.click()
+    await expect(sheet.getByRole('alert')).toHaveText('Impossible d’enregistrer la bulle. Réessayez.')
+    await expect(text).toHaveValue('Note de beta')
+    await expect(kind).toHaveValue('note')
+    await selectAgent('alpha')
+    await expect(sheet.getByRole('list', { name: 'Bulles de la session' })).toContainText('Rappel : Premier rappel pour alpha')
+    await expect(text).toHaveValue('Nouveau rappel pour alpha')
+    await expect(sheet.getByRole('alert')).toHaveCount(0)
   } finally {
     await app.close()
   }

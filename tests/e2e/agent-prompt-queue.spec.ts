@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import type { PromptSendResult } from '../../src/shared/ipc'
 import { electronOptions } from './electron-profile'
 
 let dir: string
@@ -38,9 +39,47 @@ test('envoi à plusieurs agents : le nombre est confirmé puis chaque agent a so
   await expect(overview.getByRole('alertdialog', { name: 'Confirmer l’envoi' })).toContainText('1 agent ?')
   await overview.getByRole('button', { name: 'Confirmer l’envoi à 1' }).click()
   await expect(overview.getByRole('list', { name: 'Résultat par agent' })).toContainText('envoyé')
+  await expect(overview.getByRole('textbox', { name: 'Prompt', exact: true })).toHaveValue('')
   await expect.poll(() => { try { return readFileSync(capture, 'utf8') } catch { return '' } }).toContain('Corrige la CI')
   await page.keyboard.press('Escape')
   await app.close()
+})
+
+test('le résultat différé et un refus préservent le nouveau brouillon', async () => {
+  const { app, overview } = await launch('review')
+  try {
+    await expect(overview.getByText('terminé', { exact: true })).toBeVisible()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('agentQueue:sendMany')
+      ipcMain.handle('agentQueue:sendMany', async (_event, { sessionIds, body }: { sessionIds: string[]; body: string }) => {
+        if (body === 'Corrige la CI') {
+          await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-send', () => resolve()))
+          return sessionIds.map((sessionId): PromptSendResult => ({ sessionId, status: 'sent' }))
+        }
+        return sessionIds.map((sessionId): PromptSendResult => ({ sessionId, status: 'refused', message: 'Session fermée' }))
+      })
+    })
+    const prompt = overview.getByRole('textbox', { name: 'Prompt', exact: true })
+    const send = overview.getByRole('button', { name: 'Envoyer aux agents cochés (1)' })
+    const confirm = overview.getByRole('button', { name: 'Confirmer l’envoi à 1' })
+    const result = overview.getByRole('list', { name: 'Résultat par agent' })
+    await overview.getByRole('checkbox', { name: /Choisir Claude Code · proj/ }).check()
+    await prompt.fill('Corrige la CI')
+    await send.click()
+    await confirm.click()
+    await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-send'))).toBe(1)
+    await prompt.fill('Relis la documentation')
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-send') })
+    await expect(result).toHaveText('Claude Code · proj : envoyé')
+    await expect(prompt).toHaveValue('Relis la documentation')
+
+    await send.click()
+    await confirm.click()
+    await expect(result).toHaveText('Claude Code · proj : refusé — Session fermée')
+    await expect(prompt).toHaveValue('Relis la documentation')
+  } finally {
+    await app.close()
+  }
 })
 
 test('file : rien n’est envoyé pendant une demande de l’agent, le prompt reste visible et modifiable', async () => {

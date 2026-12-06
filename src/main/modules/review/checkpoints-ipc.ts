@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { handle } from '../shell/ipc'
 import { checkedMutationWorktree, checkedWorktree } from './ipc'
 import {
-  checkpointDiff, createCheckpoint, hasUnsavedChanges, listCheckpoints, restoreCheckpoint,
+  checkpointDiff, createCheckpoint, hasUnsavedChanges, listCheckpoints, prepareCheckpointRestore, restoreCheckpoint,
 } from './checkpoints'
 
 function sessionWorktree(db: DatabaseSync, sessionId: string): string | undefined {
@@ -45,12 +45,18 @@ export function registerCheckpointHandlers(
     assertSessionWorktree(db, sessionId, worktree)
     return checkpointDiff(worktree, sessionId, id)
   })
-  handle('checkpoints:restore', async ({ projectId, worktreePath, sessionId, id, discardUnsaved }) => {
+  handle('checkpoints:prepareRestore', async ({ projectId, worktreePath, sessionId, id }) => {
+    const worktree = await checkedWorktree(db, projectId, worktreePath)
+    assertSessionWorktree(db, sessionId, worktree)
+    return prepareCheckpointRestore(worktree, sessionId, id)
+  })
+  handle('checkpoints:restore', async ({ projectId, worktreePath, sessionId, id, discardUnsaved, expectedTree }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     assertSessionWorktree(db, sessionId, worktree)
     try {
       await restoreCheckpoint(worktree, sessionId, id, {
         discardUnsaved,
+        expectedTree,
         assertIdle: () => {
           if (hasActiveTurn(worktree)) throw new Error('Un agent est en cours de tour dans ce worktree : attendez la fin de son tour.')
         },

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
   planTemplate,
   previewTemplate,
 } from './project-template'
+import { refReader } from './project-read'
 
 let dir: string
 let repo: string
@@ -51,12 +52,15 @@ describe('detectTestCommand', () => {
   ])('%s → %s', async (file, content, expected) => {
     const empty = join(dir, 'vide')
     mkdirSync(empty)
+    git(empty, 'init', '-q', '-b', 'main')
     write(empty, file, content)
-    expect(await detectTestCommand(empty)).toBe(expected)
+    git(empty, 'add', '-A')
+    git(empty, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init')
+    expect(await detectTestCommand(refReader(empty, 'HEAD'))).toBe(expected)
   })
 
   it('renvoie null sans aucun fichier reconnu', async () => {
-    expect(await detectTestCommand(dir)).toBeNull()
+    expect(await detectTestCommand(async () => null)).toBeNull()
   })
 })
 
@@ -84,7 +88,8 @@ describe('planTemplate', () => {
   })
 
   it('omet le hook quand aucune commande de test n’est détectée', async () => {
-    rmSync(join(repo, 'package.json'))
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll('sans tests')
     const files = await planTemplate(repo)
     expect(files.map((file) => file.path)).toEqual(['AGENTS.md', 'CLAUDE.md', 'docs/SPEC.md'])
     expect(files[0]!.content).toContain('à compléter')
@@ -94,6 +99,51 @@ describe('planTemplate', () => {
     write(repo, 'docs/SPEC.md', '# ma spec\n')
     write(repo, '.claude/settings.json', '{}\n')
     expect((await planTemplate(repo)).map((file) => file.path)).toEqual(['AGENTS.md', 'CLAUDE.md'])
+  })
+})
+
+describe('révision qui reçoit le hook', () => {
+  it('ignore un package.json présent seulement dans le checkout, pas sur la branche de base', async () => {
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll('sans tests')
+    write(repo, 'package.json', JSON.stringify({ scripts: { test: 'vitest run' } }))
+    expect(await previewTemplate(repo)).toMatchObject({ testCommand: null, files: ['AGENTS.md', 'CLAUDE.md', 'docs/SPEC.md'] })
+    const result = await applyTemplate(repo, workspaces)
+    expect(result.files).not.toContain('.claude/settings.json')
+    expect(existsSync(join(result.worktreePath, '.claude'))).toBe(false)
+  })
+
+  it('détecte la commande sur la branche de base même si le checkout ne l’a pas', async () => {
+    git(repo, 'switch', '-q', '-c', 'sans-tests')
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll('sans tests')
+    expect((await previewTemplate(repo)).testCommand).toBe('npm test')
+    const result = await applyTemplate(repo, workspaces)
+    expect(result.files).toContain('.claude/settings.json')
+  })
+})
+
+describe('lectures du dépôt', () => {
+  it('ne lit pas un Makefile non régulier du checkout (tube nommé)', async () => {
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll('sans tests')
+    execFileSync('mkfifo', [join(repo, 'Makefile')])
+    expect((await previewTemplate(repo)).testCommand).toBeNull()
+  })
+
+  it('refuse un lien symbolique suivi par git vers un tube nommé', async () => {
+    const fifo = join(dir, 'tube')
+    execFileSync('mkfifo', [fifo])
+    git(repo, 'rm', '-q', 'package.json')
+    symlinkSync(fifo, join(repo, 'Makefile'))
+    commitAll('lien')
+    expect((await previewTemplate(repo)).testCommand).toBeNull()
+  })
+
+  it('ignore un package.json démesuré', async () => {
+    write(repo, 'package.json', JSON.stringify({ scripts: { test: 'vitest run' }, bourrage: 'x'.repeat(2 * 1024 * 1024) }))
+    commitAll('gros')
+    expect((await previewTemplate(repo)).testCommand).toBeNull()
   })
 })
 

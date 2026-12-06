@@ -73,3 +73,67 @@ it('ne suit pas les redirections et journalise un échec sans ses détails', asy
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+function stubFetch() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] })
+  const posts: [string, string][] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    posts.push([url, String(init.body)])
+    return new Response(null)
+  }))
+  return posts
+}
+
+it('écarte une alerte en attente après un changement de sujet et garde la fenêtre globale', async () => {
+  const posts = stubFetch()
+  try {
+    let settings: { url: string; token?: string } | undefined = { url: 'http://127.0.0.1/ancien' }
+    const publish = createNtfyPublisher(() => settings, async (cwd) => cwd)
+    await publish({ agent: 'codex', cwd: 'premier' }, 'waiting')
+    await publish({ agent: 'codex', cwd: 'secret' }, 'waiting')
+    settings = { url: 'http://127.0.0.1/nouveau' }
+    await publish({ agent: 'claude-code', cwd: 'public' }, 'error')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(posts).toEqual([['http://127.0.0.1/ancien', 'premier · Codex · attend une réponse']])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(posts[1]).toEqual(['http://127.0.0.1/nouveau', 'public · Claude Code · a terminé en erreur'])
+    expect(posts).toHaveLength(2)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
+it('ne ressuscite pas une alerte en attente après une désactivation puis une réactivation', async () => {
+  const posts = stubFetch()
+  try {
+    const enabled = { url: 'http://127.0.0.1/sujet' }
+    let settings: typeof enabled | undefined = enabled
+    const publish = createNtfyPublisher(() => settings, async (cwd) => cwd)
+    await publish({ agent: 'codex', cwd: 'premier' }, 'waiting')
+    await publish({ agent: 'codex', cwd: 'avant' }, 'waiting')
+    settings = undefined
+    await publish({ agent: 'codex', cwd: 'pendant' }, 'waiting')
+    settings = enabled
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(posts.map(([, body]) => body)).toEqual(['premier · Codex · attend une réponse'])
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
+it('écarte les alertes en attente quand les réglages changent sans qu’aucune alerte ne passe', async () => {
+  const posts = stubFetch()
+  try {
+    const publish = createNtfyPublisher(() => ({ url: 'http://127.0.0.1/sujet' }), async (cwd) => cwd)
+    await publish({ agent: 'codex', cwd: 'premier' }, 'waiting')
+    await publish({ agent: 'codex', cwd: 'avant' }, 'waiting')
+    publish.discardPending()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(posts).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})

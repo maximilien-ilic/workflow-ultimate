@@ -26,6 +26,16 @@ Sur KDE Wayland, Meta+Shift+N ouvre le lanceur rapide si Plasma a attribué le r
 
 ## Vérifier et empaqueter
 
+Activez le hook de commit une fois par clone depuis la racine du dépôt.
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+Les worktrees liés partagent cette configuration. Git cherche le hook dans le worktree où vous commitez. Le hook lance `npm run typecheck`, `npm run lint` et `npm test` sur les fichiers du worktree. Un échec bloque le commit. Lancez Playwright séparément. Utilisez Git en ligne de commande pour commiter ce dépôt si le hook dépasse le délai de 10 secondes de la vue Revue.
+
+Pour vérifier manuellement et préparer les tests Electron :
+
 ```sh
 npm run typecheck
 npm run lint
