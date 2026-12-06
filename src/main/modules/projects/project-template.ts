@@ -5,8 +5,7 @@ import settings from './templates/settings.json?raw'
 import spec from './templates/SPEC.md?raw'
 import type { ProjectBranch, TemplatePreview } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
-import { existsAtRef, refReader, type Reader } from './project-read'
-import { defaultBranchRef } from './worktrees'
+import { existsAtRef, refReader, resolveBaseRevision, type Reader } from './project-read'
 
 // Un AGENTS.md d'entrée route vers le reste : au-delà, les agents le survolent.
 export const AGENTS_MAX_LINES = 60
@@ -52,13 +51,13 @@ export function templateFiles(name: string, testCommand: string | null): Templat
 }
 
 // Le hook va sur la branche de base : la commande de test se lit dans cette révision, pas dans le checkout.
-async function planWithTest(root: string): Promise<{ files: TemplateFile[]; testCommand: string | null; base: string }> {
-  const base = await defaultBranchRef(root)
-  const testCommand = await detectTestCommand(refReader(root, base))
+async function planWithTest(root: string): Promise<{ files: TemplateFile[]; testCommand: string | null; baseRevision: string }> {
+  const baseRevision = await resolveBaseRevision(root)
+  const testCommand = await detectTestCommand(refReader(root, baseRevision))
   const files = templateFiles(basename(root), testCommand)
   const present = await Promise.all(files.map(async (file) =>
-    (await exists(join(root, file.path))) || (await existsAtRef(root, base, file.path))))
-  return { files: files.filter((_, index) => !present[index]), testCommand, base }
+    (await exists(join(root, file.path))) || (await existsAtRef(root, baseRevision, file.path))))
+  return { files: files.filter((_, index) => !present[index]), testCommand, baseRevision }
 }
 
 // Les gabarits qui manquent : un fichier présent dans le dépôt ou sur la base n'est jamais proposé.
@@ -67,14 +66,14 @@ export async function planTemplate(root: string): Promise<TemplateFile[]> {
 }
 
 export async function previewTemplate(root: string): Promise<TemplatePreview> {
-  const { files, testCommand, base } = await planWithTest(root)
+  const { files, testCommand, baseRevision } = await planWithTest(root)
   const entries = await Promise.all(ENTRY_FILES.map(async (file) =>
-    (await exists(join(root, file))) || (await existsAtRef(root, base, file))))
+    (await exists(join(root, file))) || (await existsAtRef(root, baseRevision, file))))
   return { entryMissing: !entries.some(Boolean), files: files.map((file) => file.path), testCommand }
 }
 
 export async function applyTemplate(root: string, workspaces: string): Promise<ProjectBranch> {
-  const files = await planTemplate(root)
+  const { files, baseRevision } = await planWithTest(root)
   if (!files.length) throw new Error('Rien à ajouter : tous les fichiers du gabarit existent déjà.')
-  return writeOnBranch(root, workspaces, { branch: TEMPLATE_BRANCH, message: TEMPLATE_COMMIT_MESSAGE, files })
+  return writeOnBranch(root, workspaces, { baseRevision, branch: TEMPLATE_BRANCH, message: TEMPLATE_COMMIT_MESSAGE, files })
 }

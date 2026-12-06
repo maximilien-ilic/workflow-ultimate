@@ -2,7 +2,7 @@ import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ProjectBranch } from '../../../shared/ipc'
 import { NO_FSMONITOR, runGit } from './git-env'
-import { branchExists, createWorktree, defaultBranchRef, removeWorktree } from './worktrees'
+import { branchExists, createWorktree, removeWorktree } from './worktrees'
 
 export type TemplateFile = { path: string; content: string }
 
@@ -50,11 +50,10 @@ async function writeNew(root: string, file: TemplateFile): Promise<boolean> {
 export async function writeOnBranch(
   repo: string,
   workspaces: string,
-  options: { branch: string; message: string; files: TemplateFile[] },
+  options: { baseRevision: string; branch: string; message: string; files: TemplateFile[] },
 ): Promise<ProjectBranch> {
-  const base = await defaultBranchRef(repo)
   const branch = await freeBranch(repo, options.branch)
-  const worktreePath = await createWorktree(repo, workspaces, { branch, create: true, base })
+  const worktreePath = await createWorktree(repo, workspaces, { branch, create: true, base: options.baseRevision })
   const root = await realpath(worktreePath)
   const written: string[] = []
   try {

@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { dirname, join, sep } from 'node:path'
 import { NO_FSMONITOR, runGit } from './git-env'
+import { defaultBranchRef } from './worktrees'
 
 // Un fichier de configuration plus gros n'est pas lu : on ne charge jamais un fichier démesuré en mémoire.
 export const MAX_READ_BYTES = 1024 * 1024
@@ -10,6 +11,11 @@ const REGULAR_FILE_MODES = new Set(['100644', '100755'])
 export type Reader = (path: string) => Promise<string | null>
 
 const gitAt = (repo: string, args: string[]) => runGit(repo, [...NO_FSMONITOR, ...args])
+
+export async function resolveBaseRevision(repo: string): Promise<string> {
+  const ref = await defaultBranchRef(repo)
+  return gitAt(repo, ['rev-parse', '--verify', `${ref}^{commit}`])
+}
 
 // Lit un fichier tel qu'il est dans une révision, sans toucher au dossier de travail (liens, tubes nommés).
 // Seul un fichier régulier d'au plus MAX_READ_BYTES est lu ; tout le reste renvoie null.

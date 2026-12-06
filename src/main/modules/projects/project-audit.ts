@@ -1,14 +1,14 @@
 import { lstat, readdir } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { z } from 'zod'
 import { structureCheckIds, type ProjectAuditItem, type ProjectBranch, type StructureCheckId } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
 import { NO_FSMONITOR, runGit } from './git-env'
-import { MAX_READ_BYTES, readRegular, refReader } from './project-read'
+import { MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
 import { AGENTS_MAX_LINES, detectTestCommand, render, templateFiles } from './project-template'
 import adr from './templates/ADR.md?raw'
 import folderAgents from './templates/FOLDER_AGENTS.md?raw'
 import specsReadme from './templates/SPECS_README.md?raw'
-import { defaultBranchRef } from './worktrees'
 
 // Un dossier de plus de ce nombre de fichiers suivis mérite son propre AGENTS.md, près du code.
 export const BIG_FOLDER_FILES = 50
@@ -28,11 +28,19 @@ type Context = { root: string; name: string; test: string | null }
 
 const lineCount = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
 
-// Type réel d'un chemin, sans suivre les liens : un lien n'est ni un fichier ni un dossier.
+// Un lien ou un fichier sur le chemin ne peut pas servir de dossier parent.
 async function kind(root: string, path: string): Promise<'absent' | 'file' | 'dir' | 'other'> {
-  const info = await lstat(join(root, path)).catch(() => null)
-  if (!info) return 'absent'
-  return info.isFile() ? 'file' : info.isDirectory() ? 'dir' : 'other'
+  const parent = dirname(path)
+  if (parent !== '.') {
+    const parentKind = await kind(root, parent)
+    if (parentKind !== 'dir') return parentKind === 'absent' ? 'absent' : 'other'
+  }
+  try {
+    const info = await lstat(join(root, path))
+    return info.isFile() ? 'file' : info.isDirectory() ? 'dir' : 'other'
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'other'
+  }
 }
 
 function check(id: StructureCheckId, label: string, detail: string, templates: TemplateFile[] = [], ok = false): Check {
@@ -88,10 +96,25 @@ async function checkNested({ root }: Context): Promise<Check> {
   return check('nested-agents', label, `Sans AGENTS.md : ${missing.join(', ')}.`, templates)
 }
 
-// Une règle dure = au moins un hook ou une permission réellement déclarés, pas un objet vide.
-const declaresRules = (section: unknown) =>
-  typeof section === 'object' && section !== null &&
-  Object.values(section).some((entries) => Array.isArray(entries) && entries.length > 0)
+const nonEmptyString = z.string().trim().min(1)
+const permissionRules = z.array(nonEmptyString).min(1)
+const hookHandler = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('command'), command: nonEmptyString }),
+  z.object({ type: z.literal('http'), url: z.url() }),
+  z.object({ type: z.literal('mcp_tool'), server: nonEmptyString, tool: nonEmptyString }),
+  z.object({ type: z.literal('prompt'), prompt: nonEmptyString }),
+  z.object({ type: z.literal('agent'), prompt: nonEmptyString }),
+])
+const hookGroup = z.object({ matcher: z.string().optional(), hooks: z.array(z.unknown()) })
+
+function hasHook(section: unknown): boolean {
+  if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+  return Object.values(section).some((groups: unknown) =>
+    Array.isArray(groups) && groups.some((group: unknown) => {
+      const parsed = hookGroup.safeParse(group)
+      return parsed.success && parsed.data.hooks.some((handler) => hookHandler.safeParse(handler).success)
+    }))
+}
 
 async function checkHardRules(context: Context): Promise<Check> {
   const label = 'Règles dures appliquées par un hook ou des permissions'
@@ -103,8 +126,14 @@ async function checkHardRules(context: Context): Promise<Check> {
   }
   if (file === 'unreadable') return check('hard-rules', label, `.claude/settings.json ${UNREADABLE}`)
   try {
-    const settings = JSON.parse(file.text) as { hooks?: unknown; permissions?: unknown } | null
-    if (declaresRules(settings?.hooks) || declaresRules(settings?.permissions))
+    const settings = JSON.parse(file.text) as {
+      disableAllHooks?: boolean
+      hooks?: unknown
+      permissions?: Partial<Record<'allow' | 'deny' | 'ask', unknown>>
+    } | null
+    const hasPermission = (['allow', 'deny', 'ask'] as const).some((key) =>
+      permissionRules.safeParse(settings?.permissions?.[key]).success)
+    if (hasPermission || (settings?.disableAllHooks !== true && hasHook(settings?.hooks)))
       return fine('hard-rules', label, '.claude/settings.json définit des hooks ou des permissions.')
   } catch {
     return check('hard-rules', label, '.claude/settings.json n’est pas du JSON valide : à corriger à la main.')
@@ -154,23 +183,26 @@ const checks: Record<StructureCheckId, (context: Context) => Promise<Check>> = {
 }
 
 // Le hook s'installe sur la branche de base : la commande de test se lit dans cette révision, pas dans le checkout.
-async function contextOf(root: string): Promise<Context> {
-  const base = await defaultBranchRef(root).catch(() => null)
-  return { root, name: basename(root), test: base ? await detectTestCommand(refReader(root, base)) : null }
+async function contextOf(root: string, baseRevision: string | null): Promise<Context> {
+  const test = baseRevision ? await detectTestCommand(refReader(root, baseRevision)) : null
+  return { root, name: basename(root), test }
 }
 
 // Lecture seule : rien n'est créé ni modifié.
 export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
-  const context = await contextOf(root)
+  const baseRevision = await resolveBaseRevision(root).catch(() => null)
+  const context = await contextOf(root, baseRevision)
   const results = await Promise.all(structureCheckIds.map((id) => checks[id](context)))
   return results.map(({ id, label, ok, detail, files }) => ({ id, label, ok, detail, files }))
 }
 
 // Le renderer ne donne qu'un identifiant : les fichiers viennent d'un nouvel examen, limité à ce point.
 export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId): Promise<ProjectBranch> {
-  const item = await checks[id](await contextOf(root))
+  const baseRevision = await resolveBaseRevision(root)
+  const item = await checks[id](await contextOf(root, baseRevision))
   if (!item.templates.length) throw new Error('Aucune correction automatique pour ce point.')
   return writeOnBranch(root, workspaces, {
+    baseRevision,
     branch: `chore/structure-${id}`,
     message: `chore: ajouter ${item.files.join(', ')}`,
     files: item.templates,

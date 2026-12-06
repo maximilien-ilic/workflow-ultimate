@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
 import { AGENTS_MAX_LINES } from './project-template'
+import * as worktrees from './worktrees'
 
 let dir: string
 let repo: string
@@ -81,7 +82,7 @@ describe('auditProject', () => {
   it('accepte un hook ou des permissions, et refuse un settings.json sans règle dure', async () => {
     write('.claude/settings.json', JSON.stringify({ permissions: { deny: ['Read(.env)'] } }))
     expect((await audit())['hard-rules']!.ok).toBe(true)
-    write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [] }] } }))
+    write('.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'npm test' }] }] } }))
     expect((await audit())['hard-rules']!.ok).toBe(true)
     write('.claude/settings.json', JSON.stringify({ model: 'opus' }))
     expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
@@ -118,10 +119,24 @@ describe('faux positifs du bilan', () => {
   it.each([
     ['hooks vides', { hooks: {} }],
     ['hooks sans règle', { hooks: { PreToolUse: [] } }],
+    ['groupe de hooks vide', { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [] }] } }],
+    ['groupe de hooks mal formé', { hooks: { PreToolUse: [{}] } }],
+    ['commande sans contenu', { hooks: { PreToolUse: [{ hooks: [{ type: 'command' }] }] } }],
     ['permissions vides', { permissions: { allow: [], deny: [] } }],
+    ['permissions mal formées', { permissions: { allow: [42], deny: [' '] } }],
+    ['clé de permissions inconnue', { permissions: { other: ['Bash'] } }],
   ])('refuse un settings.json avec %s', async (_name, settings) => {
     write('.claude/settings.json', JSON.stringify(settings))
     expect((await audit())['hard-rules']).toMatchObject({ ok: false, files: [] })
+  })
+
+  it('ne valide pas la spec et les ADR accessibles via un dossier docs symbolique', async () => {
+    write('../autre/SPEC.md', '# Spec ailleurs')
+    write('../autre/adr/0001-choix.md', '# Décision ailleurs')
+    symlinkSync(join(dir, 'autre'), join(repo, 'docs'))
+    const items = await audit()
+    expect(items.spec).toMatchObject({ ok: false, files: [] })
+    expect(items.adr).toMatchObject({ ok: false, files: [] })
   })
 
   it('refuse un fichier ordinaire nommé specs', async () => {
@@ -194,6 +209,25 @@ describe('création hors du worktree', () => {
 })
 
 describe('applyAuditFix', () => {
+  it('garde la révision analysée si la branche de base avance avant la création du worktree', async () => {
+    const analyzed = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'switch', '-q', '-c', 'sans-tests')
+    git(repo, 'rm', '-q', 'package.json')
+    commitAll()
+    const createWorktree = worktrees.createWorktree
+    const spy = vi.spyOn(worktrees, 'createWorktree').mockImplementationOnce((...args) => {
+      git(repo, 'branch', '-f', 'main', 'sans-tests')
+      return createWorktree(...args)
+    })
+    try {
+      const result = await applyAuditFix(repo, workspaces, 'hard-rules')
+      expect(git(result.worktreePath, 'rev-parse', 'HEAD^')).toBe(analyzed)
+      expect(result.files).toEqual(['.claude/settings.json'])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('commite le fichier du point choisi sur une branche dédiée sans toucher au dépôt', async () => {
     const before = git(repo, 'rev-parse', 'HEAD')
     const result = await applyAuditFix(repo, workspaces, 'spec')
