@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { chmod, lstat, open, realpath, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, sep } from 'node:path'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { defaultBranchRef } from './worktrees'
@@ -68,7 +68,8 @@ async function readBounded(handle: FileHandle): Promise<Buffer | null> {
   return length > MAX_READ_BYTES ? null : buffer.subarray(0, length)
 }
 
-type Identity = { dev: number; ino: number }
+// Ce qui identifie le fichier lu : inode, taille, date de modification et empreinte du contenu relu par le descripteur.
+type Identity = { dev: number; ino: number; size: number; mtimeMs: number; digest: string }
 type Read = { bytes: Buffer; identity: Identity }
 
 async function readOpened(handle: FileHandle, exclusive: boolean): Promise<Read | 'unreadable'> {
@@ -76,7 +77,9 @@ async function readOpened(handle: FileHandle, exclusive: boolean): Promise<Read 
     const info = await handle.stat()
     if (!info.isFile() || info.size > MAX_READ_BYTES || (exclusive && info.nlink > 1)) return 'unreadable'
     const bytes = await readBounded(handle)
-    return bytes ? { bytes, identity: { dev: info.dev, ino: info.ino } } : 'unreadable'
+    if (!bytes) return 'unreadable'
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    return { bytes, identity: { dev: info.dev, ino: info.ino, size: bytes.length, mtimeMs: info.mtimeMs, digest } }
   } catch {
     return 'unreadable'
   } finally {
@@ -100,25 +103,28 @@ export async function readRegular(root: string, path: string): Promise<FileConte
   return read === 'unreadable' ? read : { text: read.bytes.toString('utf8') }
 }
 
-const sameFile = (info: { dev: number; ino: number; nlink: number; isFile: () => boolean }, identity: Identity) =>
-  info.isFile() && info.nlink === 1 && info.dev === identity.dev && info.ino === identity.ino
+// Le chemin désigne-t-il encore exactement le fichier lu ? Relu par un nouveau descripteur : inode, taille, mtime,
+// contenu, et un seul lien.
+async function unchanged(root: string, path: string, identity: Identity): Promise<boolean> {
+  const current = await readRegularBytes(root, path)
+  return typeof current !== 'string' && Object.entries(identity).every(([key, value]) => current.identity[key as keyof Identity] === value)
+}
 
 // Remplace un fichier lu plus tôt, sans jamais modifier son inode : le nouveau contenu va dans un fichier temporaire
-// du même dossier (même mode), renommé par-dessus. Le chemin doit toujours désigner le fichier lu (dev, ino) et
-// n'avoir qu'un lien, vérifiés juste avant le renommage. Sinon rien n'est écrit et la fonction rend false.
-// shortcut: Node n'a pas de renommage relatif à un descripteur de dossier ; une course entre cette dernière
-// vérification et le renommage reste possible. À revoir si le worktree peut être modifié par un autre processus.
+// du même dossier (même mode), renommé par-dessus. Juste avant le renommage, le fichier est relu et doit être
+// identique à celui lu (dev, ino, taille, mtime, empreinte, un seul lien). Sinon rien n'est écrit : false.
+// shortcut: Node n'a pas de renommage relatif à un descripteur de dossier ; une édition entre cette dernière relecture
+// et le renommage reste perdue. Le worktree est créé par l'appli et personne d'autre n'y écrit : à revoir si l'appli
+// écrit un jour dans un worktree partagé (alors passer par un verrou ou un appel système renameat2).
 export async function rewriteRegular(root: string, path: string, text: string, identity: Identity): Promise<boolean> {
   const full = join(root, path)
   const temporary = join(dirname(full), `.${basename(path)}.wu-${randomUUID()}`)
   try {
-    const [realRoot, parent] = await Promise.all([realpath(root), realpath(dirname(full))])
-    if (parent !== realRoot && !parent.startsWith(realRoot + sep)) return false
-    const before = await lstat(full)
-    if (!sameFile(before, identity)) return false
-    await writeFile(temporary, text, { flag: 'wx', mode: before.mode & 0o777 })
-    await chmod(temporary, before.mode & 0o777)
-    if (!sameFile(await lstat(full), identity)) throw new Error('fichier remplacé')
+    if (!(await unchanged(root, path, identity))) return false
+    const mode = (await lstat(full)).mode & 0o777
+    await writeFile(temporary, text, { flag: 'wx', mode })
+    await chmod(temporary, mode)
+    if (!(await unchanged(root, path, identity))) throw new Error('fichier modifié depuis la lecture')
     await rename(temporary, full)
     return true
   } catch {
