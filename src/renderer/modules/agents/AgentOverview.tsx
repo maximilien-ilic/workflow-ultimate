@@ -1,4 +1,6 @@
+import { MessageSquareReply, Terminal, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
 import { registerCommand } from '../palette/commands'
 import { terminalStore } from '../terminals/terminal-store'
@@ -115,14 +117,14 @@ export function AgentOverview() {
                     dialog.current?.close()
                     terminalStore.showPane(terminalId)
                   }}>
-                  {action}
+                  {waiting ? <MessageSquareReply size={iconSize.small} aria-hidden="true" /> : <Terminal size={iconSize.small} aria-hidden="true" />} {action}
                 </button>
               </footer>
             </li>
           )
         })}
       </ul>
-      <button type="button" onClick={() => dialog.current?.close()}>Fermer</button>
+      <button type="button" onClick={() => dialog.current?.close()}><X size={iconSize.small} aria-hidden="true" /> Fermer</button>
     </dialog>
   )
 }

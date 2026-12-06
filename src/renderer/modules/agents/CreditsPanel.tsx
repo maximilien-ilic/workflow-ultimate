@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react'
+import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
 import { creditLevel, type AgentCredits, type CreditLevel } from '../../../shared/credits'
 import type { ScheduledPrompt } from '../../../shared/schedule'
@@ -73,7 +74,7 @@ export function CreditsPanel({ credits, scheduled, sessions, onRefresh, onArm, o
           })}
         </ul>
       )}
-      <button type="button" onClick={onRefresh}><RefreshCw aria-hidden="true" size={14} /> Actualiser</button>
+      <button type="button" onClick={onRefresh}><RefreshCw aria-hidden="true" size={iconSize.small} /> Actualiser</button>
     </section>
   )
 }

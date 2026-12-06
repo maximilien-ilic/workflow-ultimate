@@ -29,13 +29,13 @@ Le logo de Lac Rouge dans la barre du haut ouvre l’Accueil. La barre affiche l
 
 ## 3. États des agents (langage visuel unique)
 
-| État | Icône | Couleur (token) | Comportement |
+| État | Icône Lucide | Couleur (token) | Comportement |
 |---|---|---|---|
-| démarrage | ○ | `--fg-muted` | — |
-| travaille | ● (deux pulsations lentes à l’entrée dans cet état) | `--accent` | — |
-| attend une réponse | ◐ | `--warn` | badge dans le tray + notification + tête de liste |
-| terminé | ✓ | `--ok` | notification si la fenêtre n'a pas le focus |
-| erreur | ✕ | `--danger` | notification native avec lien vers la sortie (après la v1) |
+| démarrage | `Circle` | `--fg-muted` | — |
+| travaille | `CircleDot` (deux pulsations lentes à l’entrée dans cet état) | `--accent` | — |
+| attend une réponse | `CircleHelp` | `--warn` | badge dans le tray + notification + tête de liste |
+| terminé | `Check` | `--ok` | notification si la fenêtre n'a pas le focus |
+| erreur | `X` | `--danger` | notification native avec lien vers la sortie (après la v1) |
 
 La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libellé (accessibilité). Les portraits fixes reprennent l’espèce et la tenue de la ville dans la barre latérale, les onglets, les en-têtes et les notifications.
 
@@ -58,7 +58,7 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 
 - **Typo interface** : Outfit ou police système KDE (Noto Sans), 13 px.
 - **Typo code/terminal** : JetBrains Mono ou Noto Sans Mono, taille réglable par terminal (Ctrl+= / Ctrl+-). Les polices sont résolues localement.
-- **Icônes** : Lucide, trait de 1,5 px. Les actions avec une icône seule gardent un libellé accessible.
+- **Icônes** : Lucide, trait de 1,5 px (règle `.lucide` de `design.css`). Elles héritent la couleur du texte ou du token d’état, ont `aria-hidden` et se placent à côté d’un libellé visible ; une icône seule garde un `aria-label`. Les tailles partagées sont définies dans `icon-size.ts` : 14 px pour les petites icônes, notamment dans les boutons avec texte, 16 px pour les commandes compactes, 18 px pour le dock et la recherche principale, et `1em` pour les états d’agent.
 - **Fond** : les fonds utilisent les tokens du paysage. Ils évoluent à 10 images/s au plus et les effets à 30 images/s au plus. L’effet se place derrière les tuiles et devant la scène 3D. Les animations s’arrêtent quand la fenêtre est masquée ou quand le mouvement est réduit.
 - **Mouvement** : les transitions accompagnent les changements d’état et durent 120 à 180 ms en ease-out. Le point « travaille » pulse pendant 3,6 s à l’entrée dans cet état. Le mouvement est coupé si `prefers-reduced-motion` est actif.
 
