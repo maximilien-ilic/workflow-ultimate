@@ -8,7 +8,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: true },
   BrowserWindow: class {},
 }))
-const { registerTerminalHandlers, shellEnv } = await import('./ipc')
+const { MAX_HELD_INPUT_CHARS, MAX_HOLD_MS, registerTerminalHandlers, shellEnv } = await import('./ipc')
 const { rendererUrl } = await import('../shell/window')
 
 describe('shellEnv', () => {
@@ -88,19 +88,67 @@ describe('saisie de l’utilisateur', () => {
     void terminals.writeConfirmed(id, sender as never, 'envoi programmé').catch(() => {})
     expect(typed).toHaveBeenCalledTimes(1)
   })
+})
 
-  it('n’écrit pas au PTY quand un écouteur refuse la saisie', async () => {
+const MAX_WRITE_CHARS = 65_536 // borne d’une écriture terminal:write
+
+describe('saisie retenue pendant un point de reprise', () => {
+  async function setup() {
     const host = Object.assign(new EventEmitter(), { send: vi.fn() })
     const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
-    terminals.onUserInput(() => { throw new Error('Point de reprise en cours') })
+    const typed = vi.fn()
+    terminals.onUserInput(typed)
     const sender = { send: vi.fn(), isDestroyed: () => false }
     const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
-    const id = crypto.randomUUID()
-    const created = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
-    host.emit('event', { type: 'spawned', id, pid: 1 })
-    await created
+    const spawn = async () => {
+      const id = crypto.randomUUID()
+      const created = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+      host.emit('event', { type: 'spawned', id, pid: 1 })
+      await created
+      return id
+    }
+    const id = await spawn()
+    const other = await spawn()
+    const type = (target: string, data: string) => handlers.get('terminal:write')!(event, { id: target, data })
     host.send.mockClear()
-    await expect(handlers.get('terminal:write')!(event, { id, data: 'Suite\r' })).rejects.toThrow(/Point de reprise/)
-    expect(host.send).not.toHaveBeenCalled()
+    return { host, terminals, typed, id, other, type }
+  }
+
+  it('retient toute saisie, collage fragmenté ou interrompu compris, puis la rejoue dans l’ordre', async () => {
+    const { host, terminals, typed, id, other, type } = await setup()
+    const release = terminals.holdInput(id)
+    const inputs = ['\x1b[200~première\rdeuxième\x1b[2', '01~', '\r', '\x1b[200~interrompu\r', 'Suite\r']
+    for (const data of inputs) await expect(type(id, data)).resolves.toBeNull()
+    await type(other, 'libre\r')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id: other, data: 'libre\r' }]])
+    expect(typed).toHaveBeenCalledExactlyOnceWith(other, 'libre\r')
+
+    host.send.mockClear()
+    typed.mockClear()
+    release()
+    expect(host.send.mock.calls).toEqual(inputs.map((data) => [{ type: 'write', id, data }]))
+    expect(typed.mock.calls).toEqual(inputs.map((data) => [id, data]))
+
+    host.send.mockClear()
+    await type(id, 'après')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
+  })
+
+  it('refuse visiblement une saisie au-delà de la taille ou de la durée bornées', async () => {
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      clock.mockReturnValue(1_000)
+      const { host, terminals, id, type } = await setup()
+      const release = terminals.holdInput(id)
+      const block = 'x'.repeat(MAX_WRITE_CHARS)
+      for (let held = 0; held < MAX_HELD_INPUT_CHARS; held += block.length) await type(id, block)
+      await expect(type(id, 'y')).rejects.toThrow(/point de reprise/)
+      clock.mockReturnValue(1_000 + MAX_HOLD_MS + 1)
+      await expect(type(id, '')).rejects.toThrow(/point de reprise/)
+      release()
+      expect(host.send).toHaveBeenCalledTimes(MAX_HELD_INPUT_CHARS / block.length)
+    } finally {
+      clock.mockRestore()
+    }
   })
 })

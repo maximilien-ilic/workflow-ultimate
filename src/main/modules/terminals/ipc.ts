@@ -24,6 +24,12 @@ export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, s
   return { ...clean, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'workflow-ultimate' }
 }
 
+// Pendant un point de reprise, la saisie d'un terminal est retenue puis rejouée dans l'ordre : aucune Entrée
+// ni aucun collage ne peut démarrer un tour avant la fin de la capture. Au-delà des bornes, la saisie est refusée.
+export const MAX_HELD_INPUT_CHARS = 512 * 1024
+export const MAX_HOLD_MS = 30_000
+const INPUT_REFUSED = 'Le point de reprise du tour précédent est en cours d’enregistrement : saisie refusée, réessayez dans un instant.'
+
 export type SpawnSpec = {
   id: string
   owner: WebContents
@@ -43,13 +49,15 @@ export type Terminals = {
   writeConfirmed(id: string, owner: WebContents, data: string): Promise<void>
   onExit(listener: ExitListener): void
   // Saisie de l'utilisateur dans un terminal (jamais les écritures de l'appli elle-même).
-  // Un écouteur qui lève une erreur refuse la saisie : rien n'est écrit au PTY et le renderer affiche l'erreur.
   onUserInput(listener: UserInputListener): void
+  // Retient la saisie du terminal jusqu'à l'appel de la fonction rendue, qui la rejoue dans l'ordre.
+  holdInput(id: string): () => void
 }
 
 export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
   const inputListeners: UserInputListener[] = []
+  const held = new Map<string, { since: number; chunks: string[]; size: number }>()
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -75,6 +83,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     if (event.type === 'closed') {
       releasing.delete(event.id)
       owners.delete(event.id)
+      held.delete(event.id)
       processIds.delete(event.id)
       flow.forget(event.id)
       return
@@ -103,6 +112,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     for (const id of owners.keys())
       if (!starting.has(id)) for (const listener of exitListeners) listener(id, -1)
     owners.clear()
+    held.clear()
     processIds.clear()
     releasing.clear()
     flow.clear()
@@ -131,6 +141,21 @@ export function registerTerminalHandlers(host: PtyHost) {
       writes.fail(receipt, new Error(`Écriture PTY impossible : ${String(cause)}`))
     }
     return written
+  }
+
+  function writeUserInput(id: string, data: string) {
+    host.send({ type: 'write', id, data })
+    for (const listener of inputListeners) listener(id, data)
+  }
+
+  function holdInput(id: string): () => void {
+    const hold = { since: Date.now(), chunks: [] as string[], size: 0 }
+    held.set(id, hold)
+    return () => {
+      if (held.get(id) !== hold) return
+      held.delete(id)
+      if (owners.has(id)) for (const data of hold.chunks) writeUserInput(id, data)
+    }
   }
 
   async function spawn({ id, owner, ...process }: SpawnSpec): Promise<number> {
@@ -166,8 +191,14 @@ export function registerTerminalHandlers(host: PtyHost) {
   })
   handle('terminal:write', ({ id, data }, event) => {
     assertNotRestoring(owned(id, event.sender).cwd)
-    for (const listener of inputListeners) listener(id, data)
-    host.send({ type: 'write', id, data })
+    const hold = held.get(id)
+    if (!hold) writeUserInput(id, data)
+    else if (Date.now() - hold.since > MAX_HOLD_MS || hold.size + data.length > MAX_HELD_INPUT_CHARS)
+      throw new Error(INPUT_REFUSED)
+    else {
+      hold.chunks.push(data)
+      hold.size += data.length
+    }
     return null
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {
@@ -200,6 +231,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     writeConfirmed,
     onExit: (listener: ExitListener) => void exitListeners.push(listener),
     onUserInput: (listener: UserInputListener) => void inputListeners.push(listener),
+    holdInput,
     isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,
     processId: (id: string) => processIds.get(id),
   }

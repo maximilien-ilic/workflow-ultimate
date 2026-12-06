@@ -48,7 +48,7 @@ beforeEach(() => {
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = registerAgentHandlers(
     db,
-    { spawn, writeConfirmed, onExit: vi.fn(), onUserInput },
+    { spawn, writeConfirmed, onExit: vi.fn(), onUserInput, holdInput: () => () => {} },
     { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits, memory },
   )
 })

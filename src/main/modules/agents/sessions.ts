@@ -27,13 +27,11 @@ type Live = {
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
   checkpointsPending: number
-  inPaste?: boolean // un collage entre délimiteurs est ouvert : ses retours ne valident rien
+  releaseInput?: () => void // rejoue la saisie retenue pendant la capture des points de reprise
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
-const CHECKPOINT_PENDING = 'Le point de reprise du tour précédent est en cours d’enregistrement : validez à nouveau dans un instant.'
 const CODEX_NOTIFY_GRACE_MS = 2500
-const ALT_ENTER = '\x1b\r'
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -76,23 +74,6 @@ export type AgentSessions = {
   promptable(sessionId: string): boolean
 }
 
-const PASTE_CLOSE = '\x1b[201~'
-
-// Analyse une saisie : une Entrée hors collage (sauf Alt+Entrée, qui édite le brouillon) peut lancer un tour.
-// xterm normalise les sauts de ligne collés en \r, et un grand collage arrive en plusieurs écritures.
-function scanInput(data: string, inPaste: boolean): { enter: boolean; inPaste: boolean } {
-  let enter = false
-  let rest = data
-  while (rest) {
-    const edge = inPaste ? PASTE_CLOSE : PASTE_START
-    const at = rest.indexOf(edge)
-    if (!inPaste) enter ||= (at < 0 ? rest : rest.slice(0, at)).replaceAll(ALT_ENTER, '').includes('\r')
-    if (at < 0) break
-    rest = rest.slice(at + edge.length)
-    inPaste = !inPaste
-  }
-  return { enter, inPaste }
-}
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~\r'
@@ -201,7 +182,7 @@ export function registerAgentHandlers(
   }
 
   async function saveCheckpoint(capture: (id: string) => Promise<void>, sessionId: string, session?: Live) {
-    if (session) session.checkpointsPending++
+    if (session && !session.checkpointsPending++) session.releaseInput = terminals.holdInput(session.terminalId)
     try {
       await capture(sessionId)
     } catch (error) {
@@ -209,7 +190,10 @@ export function registerAgentHandlers(
     } finally {
       if (session) {
         session.checkpointsPending--
-        if (!session.checkpointsPending && !session.owner.isDestroyed()) notifyAvailable()
+        if (!session.checkpointsPending) {
+          session.releaseInput?.()
+          if (!session.owner.isDestroyed()) notifyAvailable()
+        }
       }
     }
   }
@@ -220,10 +204,6 @@ export function registerAgentHandlers(
     if (!id) return
     const session = live.get(id)
     if (!session) return
-    // Un nouveau tour pourrait modifier le worktree avant la fin de la capture du tour précédent.
-    const scan = scanInput(data, session.inPaste ?? false)
-    if (session.checkpointsPending && scan.enter) throw new Error(CHECKPOINT_PENDING)
-    session.inPaste = scan.inPaste
     session.lastEventAt = Date.now()
     // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
     // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.

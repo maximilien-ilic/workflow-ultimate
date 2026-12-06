@@ -34,11 +34,12 @@ let dir: string
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
+const release = vi.fn()
+const holdInput = vi.fn(() => release)
 const onStateChange = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
 let terminalExited: (terminalId: string, code: number) => void
-let userTyped: (terminalId: string, data: string) => void
 function setupAgents(capture?: typeof captureCheckpoint) {
   return registerAgentHandlers(
     db,
@@ -46,7 +47,8 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       spawn,
       writeConfirmed,
       onExit: (listener) => { terminalExited = listener },
-      onUserInput: (listener) => { userTyped = listener },
+      onUserInput: () => {},
+      holdInput,
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -61,6 +63,8 @@ beforeEach(() => {
   handlers.clear()
   spawn.mockReset()
   writeConfirmed.mockReset()
+  release.mockReset()
+  holdInput.mockClear()
   onStateChange.mockReset()
   captureCheckpoint.mockReset()
   vi.mocked(quickLaunchWindowFor).mockReset()
@@ -220,47 +224,26 @@ describe('envoi d’un prompt en file', () => {
     expect(writeConfirmed).toHaveBeenLastCalledWith(first.terminalId, event.sender, '\x1b[200~Suite\x1b[201~\r')
   })
 
-  it.for([false, true])('refuse l’envoi d’un tour au clavier pendant la capture (échec : %s), sans gêner les autres agents', async (fails, { onTestFinished }) => {
+  it.for([false, true])('retient la saisie du terminal pendant la capture (échec : %s), une seule fois pour deux captures', async (fails, { onTestFinished }) => {
     const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => { log.mockRestore() })
-    let finish!: () => void
-    let fail!: (error: Error) => void
-    const snapshot = new Promise<void>((resolve, reject) => {
-      finish = resolve
-      fail = reject
-    })
-    captureCheckpoint.mockImplementationOnce(() => snapshot).mockResolvedValue(undefined)
+    const settle: Array<() => void> = []
+    captureCheckpoint.mockImplementation(() => new Promise<void>((resolve, reject) => {
+      settle.push(() => (fails ? reject(new Error('Git indisponible')) : resolve()))
+    }))
     agents = setupAgents(captureCheckpoint)
     const first = await startClaude()
-    const other = await startClaude(join(dir, 'autre'))
+    await startClaude(join(dir, 'autre'))
 
     agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
-    expect(() => userTyped(first.terminalId, 'Suite\r')).toThrow(/point de reprise/)
-    expect(() => userTyped(first.terminalId, 'brouillon')).not.toThrow()
-    expect(() => userTyped(other.terminalId, 'Suite\r')).not.toThrow()
-
-    if (fails) fail(new Error('Git indisponible'))
-    else finish()
-    await vi.waitFor(() => expect(() => userTyped(first.terminalId, 'Suite\r')).not.toThrow())
-  })
-
-  it('distingue un collage multiligne, même découpé, d’une Entrée pendant la capture', async () => {
-    let finish!: () => void
-    captureCheckpoint.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
-    agents = setupAgents(captureCheckpoint)
-    const { terminalId, hook } = await startClaude()
-    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
-
-    expect(() => userTyped(terminalId, '\x1b[200~première ligne\rdeuxième ligne\x1b[201~')).not.toThrow()
-    for (const chunk of ['\x1b[200~a\r', 'b\rc', 'd\x1b[201~']) expect(() => userTyped(terminalId, chunk)).not.toThrow()
-    expect(() => userTyped(terminalId, '\r')).toThrow(/point de reprise/)
-    // Un refus n'a rien écrit : un collage rejeté ne change pas l'état de collage suivi.
-    expect(() => userTyped(terminalId, '\x1b[200~x\x1b[201~\r')).toThrow(/point de reprise/)
-    expect(() => userTyped(terminalId, '\x1b[200~y\r')).not.toThrow()
-    expect(() => userTyped(terminalId, '\r')).not.toThrow()
-    expect(() => userTyped(terminalId, '\x1b[201~')).not.toThrow()
-    expect(() => userTyped(terminalId, '\r')).toThrow(/point de reprise/)
-    finish()
+    agents.onSocketEvent({ ...first.hook, event: { type: 'prompt-submitted' } })
+    agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
+    expect(holdInput).toHaveBeenCalledExactlyOnceWith(first.terminalId)
+    settle[0]!()
+    await vi.waitFor(() => expect(captureCheckpoint).toHaveBeenCalledTimes(2))
+    expect(release).not.toHaveBeenCalled()
+    settle[1]!()
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce())
   })
 
   it.each([
@@ -359,7 +342,7 @@ describe('sessions refusées par le PTY', () => {
     db.prepare("UPDATE agent_sessions SET state = 'done', updated_at = 42 WHERE id = ?").run(session.id)
     // Le processus est fini (sinon la reprise serait refusée comme « déjà ouverte »).
     handlers.clear()
-    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {} } as never, {
+    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
       notify: { node: '/n', script: '/s' },
       socketPath: '/tmp/x.sock',
       bins: { 'claude-code': 'claude', codex: 'codex' },
@@ -596,7 +579,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex() {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {} },
+      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
         socketPath: '/tmp/x.sock',
