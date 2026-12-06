@@ -4,8 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
+import * as gitEnv from './git-env'
 import { AGENTS_MAX_LINES } from './project-template'
 import * as worktrees from './worktrees'
+
+// Une limite de deux fichiers par correction évite de créer des centaines de dossiers pour tester le dépassement.
+vi.mock('../../../shared/ipc', async (original) => ({ ...(await original<object>()), MAX_AUDIT_FILES: 2 }))
 
 let dir: string
 let repo: string
@@ -265,6 +269,151 @@ describe('applyAuditFix', () => {
   it('refuse un point sans correction automatique', async () => {
     write('AGENTS.md', lines(AGENTS_MAX_LINES + 10))
     await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/aucune correction/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+})
+
+describe('branche de base', () => {
+  // Le checkout est sur une branche locale qui a perdu les fichiers que la branche par défaut contient encore.
+  const checkoutWithout = (...paths: string[]) => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    git(repo, 'rm', '-q', ...paths)
+    commitAll()
+  }
+
+  it('n’annonce pas un fichier absent du checkout mais déjà présent sur la base, et refuse de le corriger', async () => {
+    write('AGENTS.md', lines(3))
+    commitAll()
+    checkoutWithout('AGENTS.md')
+    const { agents } = await audit()
+    expect(agents).toMatchObject({ ok: false, files: [] })
+    expect(agents!.detail).toContain('branche de base')
+    await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/aucune correction/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('ne montre que les AGENTS.md ajoutables sur la base quand plusieurs dossiers manquent', async () => {
+    bigFolder('src/api')
+    bigFolder('web')
+    write('web/AGENTS.md', 'web\n')
+    commitAll()
+    checkoutWithout('web/AGENTS.md')
+    expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['src/api/AGENTS.md'] })
+    expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/api/AGENTS.md'])
+  })
+
+  it('refuse une correction dont la liste recalculée diffère de celle du bilan, sans rien écrire', async () => {
+    bigFolder('src/api')
+    bigFolder('web')
+    commitAll()
+    git(repo, 'switch', '-q', '-c', 'locale')
+    const shown = (await audit())['nested-agents']!.files
+    expect(shown).toEqual(['src/api/AGENTS.md', 'web/AGENTS.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('web/AGENTS.md', 'web\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'nested-agents', shown)).rejects.toThrow(/bilan.*périmé|a changé/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('demande de relancer le bilan quand la base reçoit le seul fichier affiché', async () => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    const shown = (await audit()).spec!.files
+    expect(shown).toEqual(['docs/SPEC.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('docs/SPEC.md', '# la base\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'spec', shown)).rejects.toThrow(/bilan.*périmé/i)
+  })
+
+  it('ne propose pas de correction qui dépasse le nombre de fichiers que le canal accepte', async () => {
+    for (const name of ['a', 'b', 'c']) bigFolder(`src/${name}`)
+    commitAll()
+    const { 'nested-agents': nested } = await audit()
+    expect(nested).toMatchObject({ ok: false, files: [] })
+    expect(nested!.detail).toMatch(/plus de 2 dossiers|à la main/i)
+    await expect(applyAuditFix(repo, workspaces, 'nested-agents')).rejects.toThrow(/aucune correction/i)
+  })
+
+  it('applique le plafond de fichiers après avoir écarté ceux qui existent déjà sur la base', async () => {
+    for (const name of ['a', 'b', 'c']) bigFolder(`src/${name}`)
+    write('src/a/AGENTS.md', 'a\n')
+    write('src/b/AGENTS.md', 'b\n')
+    commitAll()
+    checkoutWithout('src/a/AGENTS.md', 'src/b/AGENTS.md')
+    expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['src/c/AGENTS.md'] })
+    expect((await applyAuditFix(repo, workspaces, 'nested-agents')).files).toEqual(['src/c/AGENTS.md'])
+  })
+
+  describe('lectures de la base', () => {
+    const readsBase = (args: string[]) => args.includes('ls-tree') && args.includes(git(repo, 'rev-parse', 'main'))
+
+    it('lit la base une commande Git à la fois, pour ne pas épuiser les descripteurs de fichiers', async () => {
+      for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) bigFolder(`src/${name}`)
+      commitAll()
+      git(repo, 'switch', '-q', '-c', 'locale')
+      const runGit = gitEnv.runGit
+      let running = 0
+      let peak = 0
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (!readsBase(args)) return runGit(cwd, args, ...rest)
+        peak = Math.max(peak, ++running)
+        try {
+          return await runGit(cwd, args, ...rest)
+        } finally {
+          running--
+        }
+      })
+      try {
+        await audit()
+      } finally {
+        spy.mockRestore()
+      }
+      expect(peak).toBe(1)
+    })
+
+    it('traite une lecture Git en échec comme une vérification non aboutie, jamais comme un fichier absent', async () => {
+      write('AGENTS.md', lines(3))
+      commitAll()
+      checkoutWithout('AGENTS.md')
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (readsBase(args) && args.includes('AGENTS.md')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const { agents } = await audit()
+        expect(agents).toMatchObject({ ok: false, files: [] })
+        expect(agents!.detail).toContain('n’a pas abouti')
+        await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/n’a pas abouti/)
+        expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+      } finally {
+        spy.mockRestore()
+      }
+    })
+  })
+
+  it('n’annonce pas un fichier dont un parent est un fichier ordinaire sur la base', async () => {
+    write('docs', 'un fichier\n')
+    commitAll()
+    checkoutWithout('docs')
+    const { spec } = await audit()
+    expect(spec).toMatchObject({ ok: false, files: [] })
+    expect(spec!.detail).toContain('docs')
+    await expect(applyAuditFix(repo, workspaces, 'spec')).rejects.toThrow(/aucune correction/i)
+    expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+  })
+
+  it('revalide au clic : un fichier ajouté sur la base depuis le bilan n’est pas recréé', async () => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    expect((await audit()).spec!.files).toEqual(['docs/SPEC.md'])
+    git(repo, 'switch', '-q', 'main')
+    write('docs/SPEC.md', '# la base\n')
+    commitAll()
+    git(repo, 'switch', '-q', 'locale')
+    await expect(applyAuditFix(repo, workspaces, 'spec')).rejects.toThrow(/aucune correction.*branche de base/i)
     expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
   })
 })

@@ -79,6 +79,8 @@ export type PlannedTask = z.infer<typeof plannedTaskSchema>
 // Restructuration d'un projet (#472) : chemins relatifs au dépôt, sans « .. », sans chemin absolu ni dossier Git.
 export const migrationRoles = ['catalog', 'contract', 'factory', 'product', 'dead'] as const
 export const MAX_MIGRATION_ROWS = 200
+// Fichiers qu'une correction du bilan de structure peut annoncer.
+export const MAX_AUDIT_FILES = 500
 export const ARCHIVE_FOLDER = '_archive'
 const MAX_REPO_PATH_LENGTH = 512
 const MAX_REFERRERS = 100
@@ -156,7 +158,8 @@ export const ipcRequestSchemas = {
   'projects:templatePreview': z.strictObject({ projectId: z.uuid() }),
   'projects:templateApply': z.strictObject({ projectId: z.uuid() }),
   'projects:structureAudit': z.strictObject({ projectId: z.uuid() }),
-  'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds) }),
+  // `files` : la liste affichée par le bilan ; la correction est refusée si elle a changé depuis.
+  'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds), files: z.array(z.string()).max(MAX_AUDIT_FILES).optional() }),
   'projects:restructurePlan': z.strictObject({ projectId: z.uuid(), agent: agentKind }),
   'projects:restructureApply': z.strictObject({
     projectId: z.uuid(), planId: z.uuid(), indexes: z.array(z.number().int().min(0)).min(1).max(MAX_MIGRATION_ROWS),

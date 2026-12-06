@@ -101,8 +101,8 @@ export function registerProjectHandlers(db: DatabaseSync): void {
     applyTemplate(await checkedProjectPath(db, projectId), projectWorkspaces()),
   )
   handle('projects:structureAudit', async ({ projectId }) => auditProject(await checkedProjectPath(db, projectId)))
-  handle('projects:structureFix', async ({ projectId, id }) =>
-    applyAuditFix(await checkedProjectPath(db, projectId), projectWorkspaces(), id),
+  handle('projects:structureFix', async ({ projectId, id, files }) =>
+    applyAuditFix(await checkedProjectPath(db, projectId), projectWorkspaces(), id, files),
   )
 
   handle('projects:pick', async ({ mode }) => {
