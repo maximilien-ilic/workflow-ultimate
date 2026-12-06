@@ -8,6 +8,7 @@ const checkLabels: Record<PullRequestCheck['bucket'], string> = {
   pass: 'Réussi', fail: 'Échec', pending: 'En cours', skipping: 'Ignoré', cancel: 'Annulé',
 }
 const SHORT_SHA_LENGTH = 7
+const MERGE_STATE_UNAVAILABLE = 'État de fusion indisponible'
 const stateLabels = { OPEN: 'Ouverte', CLOSED: 'Fermée', MERGED: 'Fusionnée' }
 
 type Target = { projectId: string; worktreePath: string }
@@ -65,8 +66,12 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
     setRefreshing(true)
     try {
       const next = await window.wu.invoke('review:pr', { projectId, worktreePath })
+      let stateError = ''
       const state = next.kind === 'existing' && next.state === 'OPEN'
-        ? await window.wu.invoke('review:mergeState', { projectId, worktreePath }).catch(() => undefined)
+        ? await window.wu.invoke('review:mergeState', { projectId, worktreePath }).catch((cause: unknown) => {
+          stateError = `${MERGE_STATE_UNAVAILABLE} : ${String(cause)}`
+          return undefined
+        })
         : undefined
       const current = next.kind === 'existing' && state?.url === next.url ? state : undefined
       setContext(next)
@@ -77,7 +82,7 @@ function BranchPullRequestPanel({ projectId, worktreePath }: Target) {
       }))
       // Une fois la PR affichée, sa fermeture doit rendre le formulaire accessible à nouveau.
       if (next.kind === 'existing') setCreated((previous) => previous?.url === next.url ? undefined : previous)
-      setError('')
+      setError(stateError)
     } catch (cause) {
       setMerge({})
       setError(String(cause))

@@ -28,6 +28,7 @@ case "$1 $2" in
     if [ -f .git/fake-green ]; then echo '[{"name":"CI","bucket":"pass"}]'
     else echo '[{"name":"CI","bucket":"pending"}]'; exit 8; fi ;;
   'pr view')
+    [ -f .git/fake-view-error ] && { echo 'HTTP 502 transitoire' >&2; exit 1; }
     head=${sha}
     [ -f .git/fake-new-head ] && head=${newSha}
     status=SUCCESS
@@ -55,6 +56,18 @@ esac
     expect(existsSync(merged)).toBe(false)
     await panel.getByRole('button', { name: 'Annuler' }).click()
     await expect(merge).toBeVisible()
+    await merge.click()
+    writeFileSync(join(repo, '.git', 'fake-view-error'), '')
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toContainText('État de fusion indisponible')
+    await expect(panel.getByRole('alert')).toContainText('HTTP 502 transitoire')
+    await expect(panel.getByRole('link', { name: /PR #9/ })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Confirmer la fusion' })).toHaveCount(0)
+    await expect(merge).toHaveCount(0)
+    rmSync(join(repo, '.git', 'fake-view-error'))
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await expect(merge).toBeEnabled()
     await merge.click()
     writeFileSync(join(repo, '.git', 'fake-new-head'), '')
     await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
