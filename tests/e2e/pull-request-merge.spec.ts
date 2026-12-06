@@ -28,6 +28,7 @@ case "$1 $2" in
     if [ -f .git/fake-green ]; then echo '[{"name":"CI","bucket":"pass"}]'
     else echo '[{"name":"CI","bucket":"pending"}]'; exit 8; fi ;;
   'pr view')
+    [ -f .git/fake-view-error ] && { echo 'HTTP 502 transitoire' >&2; exit 1; }
     head=${sha}
     [ -f .git/fake-new-head ] && head=${newSha}
     status=SUCCESS
@@ -56,6 +57,18 @@ esac
     await panel.getByRole('button', { name: 'Annuler' }).click()
     await expect(merge).toBeVisible()
     await merge.click()
+    writeFileSync(join(repo, '.git', 'fake-view-error'), '')
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toContainText('État de fusion indisponible')
+    await expect(panel.getByRole('alert')).toContainText('HTTP 502 transitoire')
+    await expect(panel.getByRole('link', { name: /PR #9/ })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Confirmer la fusion' })).toHaveCount(0)
+    await expect(merge).toHaveCount(0)
+    rmSync(join(repo, '.git', 'fake-view-error'))
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await expect(merge).toBeEnabled()
+    await merge.click()
     writeFileSync(join(repo, '.git', 'fake-new-head'), '')
     await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
     await expect(panel.getByRole('button', { name: 'Confirmer la fusion' })).toHaveCount(0)
@@ -68,6 +81,12 @@ esac
     await expect(panel.getByRole('alert')).toContainText('sa CI a changé')
     expect(existsSync(merged)).toBe(false)
     writeFileSync(join(repo, '.git', 'fake-green'), '')
+    // La cause de la lecture courante prime sur le refus de fusion précédent.
+    writeFileSync(join(repo, '.git', 'fake-view-error'), '')
+    await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
+    await expect(panel.getByRole('alert')).toContainText('HTTP 502 transitoire')
+    await expect(panel.getByRole('alert')).not.toContainText('sa CI a changé')
+    rmSync(join(repo, '.git', 'fake-view-error'))
     await panel.getByRole('button', { name: 'Rafraîchir la PR' }).click()
     await merge.click()
     await confirm.click()
