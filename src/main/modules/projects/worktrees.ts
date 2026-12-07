@@ -1,13 +1,14 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
-import { mkdir, mkdtemp, realpath, rmdir } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { lstat, mkdir, mkdtemp, realpath, rmdir } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { Worktree } from '../../../shared/ipc'
 import { githubCliEnv, NO_FSMONITOR, runGit } from './git-env'
 
 const exec = promisify(execFile)
 const ISSUE_LOOKUP_TIMEOUT_MS = 15_000
+const WORKTREE_FALLBACK_DIR = '.workflow-ultimate-worktrees'
 
 export async function issueBranch(repo: string, issue: number, source?: string): Promise<string> {
   const args = ['issue', 'view', String(issue), '--json', 'title', '-q', '.title']
@@ -106,6 +107,23 @@ export async function listWorktrees(repo: string): Promise<Worktree[]> {
   return (await listWorktreeRecords(repo)).map(({ path, branch, main }) => ({ path, branch, main }))
 }
 
+function ignoreMissing(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error
+}
+
+// Remonter même si le dossier n'existe pas encore. Le chemin réel couvre aussi les alias,
+// et .git peut être un dossier (checkout principal) ou un fichier (worktree lié).
+async function insideCheckout(path: string): Promise<boolean> {
+  let directory = path
+  for (;;) {
+    directory = (await realpath(directory).catch(ignoreMissing)) ?? directory
+    if (await lstat(join(directory, '.git')).catch(ignoreMissing)) return true
+    const parent = dirname(directory)
+    if (parent === directory) return false
+    directory = parent
+  }
+}
+
 export async function createWorktree(
   repo: string,
   workspaces: string,
@@ -116,7 +134,13 @@ export async function createWorktree(
   } catch {
     throw new Error(`Nom de branche invalide : ${opts.branch}`)
   }
-  const parent = join(workspaces, basename(repo))
+  const projectName = basename(repo)
+  let parent = resolve(workspaces, projectName)
+  if (await insideCheckout(parent)) {
+    parent = resolve(workspaces, WORKTREE_FALLBACK_DIR, projectName)
+    if (await insideCheckout(parent))
+      throw new Error(`Le dossier des worktrees ${parent} se trouve dans un dépôt Git. Choisissez un autre dossier de workspaces.`)
+  }
   await mkdir(parent, { recursive: true })
   // Chemin réel du parent : git enregistre un chemin sans lien symbolique (HOME peut en être un),
   // ce qui permet à removeWorktree de refuser tout chemin redirigé.
