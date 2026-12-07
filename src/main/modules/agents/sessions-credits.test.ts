@@ -244,6 +244,23 @@ describe('reprise après un arrêt sur limite', () => {
     expect(writeConfirmed).not.toHaveBeenCalled()
   })
 
+  it('passe à « working » dès l’Entrée du premier prompt tapé dans le terminal', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    expect(agents.liveState(id)).toBe('starting')
+    typing()(terminalId, 'Un prompt\r')
+    expect(agents.liveState(id)).toBe('working')
+  })
+
+  it('passe à « working » dès le lancement quand le prompt est passé en argument', async () => {
+    const { id } = (await call('agents:start', {
+      terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,
+    })) as { id: string }
+    expect(agents.liveState(id)).toBe('working')
+    codexEvent(id, 'turn-finished')
+    expect(agents.liveState(id)).toBe('done')
+  })
+
   it('attend la fin d’un tour Codex manuel avant d’accepter un prompt programmé ordinaire', async () => {
     const terminalId = crypto.randomUUID()
     const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
