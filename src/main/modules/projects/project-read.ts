@@ -37,6 +37,13 @@ export async function existsAtRef(repo: string, ref: string, path: string): Prom
   return (await gitAt(repo, ['ls-tree', '--name-only', ref, '--', path]).catch(() => '')) !== ''
 }
 
+// Mode Git de l'entrée dans la révision (040000 dossier, 100644 fichier, 120000 lien), null si absente.
+// Une erreur de lecture est propagée : elle ne veut jamais dire « absente ».
+export async function entryMode(repo: string, ref: string, path: string): Promise<string | null> {
+  const [mode = ''] = (await gitAt(repo, ['ls-tree', ref, '--', path])).split(/[ \t]/)
+  return mode || null
+}
+
 export type FileContents = { text: string } | 'absent' | 'unreadable'
 type OpenFile = { handle: FileHandle } | 'absent' | 'unreadable'
 

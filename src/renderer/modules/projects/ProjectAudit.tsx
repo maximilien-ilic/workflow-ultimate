@@ -35,12 +35,12 @@ export function ProjectAudit({ project, select, refresh }: { project: Project | 
     },
   }), [projectId])
 
-  async function fix(id: StructureCheckId) {
+  async function fix(id: StructureCheckId, files: string[]) {
     if (!projectId) return
     setBusy(true)
     setError('')
     try {
-      const result = await window.wu.invoke('projects:structureFix', { projectId, id })
+      const result = await window.wu.invoke('projects:structureFix', { projectId, id, files })
       setFixed((previous) => ({ ...previous, [id]: result.branch }))
       await refresh()
       select(result.worktreePath)
@@ -70,7 +70,7 @@ export function ProjectAudit({ project, select, refresh }: { project: Project | 
               <br />
               <small>{item.detail}</small>
               {!item.ok && item.files.length > 0 && !fixed[item.id] && (
-                <button type="button" disabled={busy} onClick={() => void fix(item.id)}
+                <button type="button" disabled={busy} onClick={() => void fix(item.id, item.files)}
                   aria-label={`Corriger : ${item.label}`}>
                   Corriger
                 </button>
