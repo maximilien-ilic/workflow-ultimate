@@ -10,23 +10,32 @@ import { addProject, repoInfo } from './registry'
 export const INITIAL_BRANCH = 'main'
 const MAX_NAME_LENGTH = 100
 // Caractères interdits dans un nom de dossier : séparateurs, jokers et caractères de contrôle.
-const FORBIDDEN_NAME = /[/\\:*?"<>|\p{Cc}]/u
+const FORBIDDEN_NAME = /[/\\:*?"<>|\p{Cc}\p{Zl}\p{Zp}]/u
 const ignoreMissing = (error: unknown) => {
   if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
   throw error
 }
 
+// Les interdits sont cherchés avant trim() : trim retirerait un retour à la ligne ou une tabulation en bord de nom.
 export function validateProjectName(raw: string): string {
   const name = raw.trim()
   const problem =
-    !name ? 'il est vide'
+    FORBIDDEN_NAME.test(raw) ? 'il contient un caractère interdit ou de contrôle (/ \\ : * ? " < > |)'
+    : !name ? 'il est vide'
     : name.length > MAX_NAME_LENGTH ? `il dépasse ${MAX_NAME_LENGTH} caractères`
-    : FORBIDDEN_NAME.test(name) ? 'il contient un caractère interdit (/ \\ : * ? " < > |)'
     : name.startsWith('.') ? 'il ne doit pas commencer par un point'
     : name.endsWith('.') ? 'il ne doit pas finir par un point'
     : ''
   if (problem) throw new Error(`Nom de projet invalide : ${problem}.`)
   return name
+}
+
+// Le chemin choisi doit être le dossier réel : un lien symbolique ferait écrire ailleurs que prévu.
+async function requireRealDirectory(path: string): Promise<void> {
+  const info = await lstat(path).catch(ignoreMissing)
+  if (!info) throw new Error(`Dossier introuvable : ${path}`)
+  if (info.isSymbolicLink()) throw new Error(`${path} est un lien symbolique : choisissez le dossier réel.`)
+  if (!info.isDirectory()) throw new Error(`${path} n'est pas un dossier.`)
 }
 
 async function requireDirectory(path: string): Promise<void> {
@@ -53,7 +62,8 @@ export async function inspectFolder(path: string): Promise<FolderInspection> {
   try {
     const bare = (await runGit(path, [...NO_FSMONITOR, 'rev-parse', '--is-bare-repository'])) === 'true'
     if (bare) return { kind: 'bare', repoRoot: null }
-    return { kind: 'git', repoRoot: (await repoInfo(path)).root }
+    const { root, checkoutRoot } = await repoInfo(path)
+    return { kind: (await realpath(path)) === checkoutRoot ? 'git' : 'inside', repoRoot: root }
   } catch {
     return { kind: 'plain', repoRoot: await enclosingRepo(path) }
   }
@@ -66,11 +76,21 @@ const initGit = (path: string) => runGit(path, [...NO_FSMONITOR, 'init', '-q', '
 
 // Rien n'est commité : git init seul, pour que l'utilisateur relise avant son premier commit.
 export async function initProject(db: DatabaseSync, path: string, options: { allowNested: boolean }): Promise<Project> {
+  await requireRealDirectory(path)
   const { kind, repoRoot } = await inspectFolder(path)
   if (kind === 'git') throw new Error(`${path} est déjà un dépôt Git.`)
   if (kind === 'bare') throw new Error(`${path} est un dépôt nu (sans dossier de travail) : il ne peut pas devenir un projet.`)
+  // Même une entrée .git que Git ne reconnaît pas : git init n'y touche jamais.
+  if (await lstat(join(path, '.git')).catch(ignoreMissing)) throw new Error(`${path} contient déjà une entrée .git : réparez-la ou retirez-la d'abord.`)
   if (repoRoot && !options.allowNested) throw new Error(nestedMessage(path, repoRoot))
   await initGit(path)
+  return addProject(db, path)
+}
+
+// Choix de l'utilisateur (sélecteur, glisser-déposer) : un sous-dossier d'un dépôt n'ajoute pas le dépôt en silence.
+export async function addChosenFolder(db: DatabaseSync, path: string): Promise<Project> {
+  const { kind, repoRoot } = await inspectFolder(path)
+  if (kind === 'inside' && repoRoot) throw new Error(nestedMessage(path, repoRoot))
   return addProject(db, path)
 }
 
@@ -93,8 +113,8 @@ async function reserveFolder(parent: string, name: string): Promise<string> {
 }
 
 async function prepareParent(parent: string, allowNested: boolean): Promise<void> {
-  const info = await stat(parent).catch(ignoreMissing)
-  if (info && !info.isDirectory()) throw new Error(`${parent} n'est pas un dossier.`)
+  const info = await lstat(parent).catch(ignoreMissing)
+  if (info) await requireRealDirectory(parent)
   const repoRoot = await enclosingRepo(parent)
   if (repoRoot && !allowNested) throw new Error(nestedMessage(parent, repoRoot))
   await mkdir(parent, { recursive: true })

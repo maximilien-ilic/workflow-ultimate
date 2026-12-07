@@ -56,11 +56,19 @@ test('« Nouveau projet… » crée le dossier, git init, le gabarit non commit�
     expect(existsSync(join(folder, 'docs/SPEC.md'))).toBe(true)
     expect(() => git(folder, 'rev-parse', '--verify', 'HEAD')).toThrow()
 
+    await page.getByRole('button', { name: 'Nouveau projet…' }).click()
+    await dialog.getByLabel('Nom du projet').fill('brouillon')
+    await dialog.getByRole('button', { name: 'Annuler' }).click()
+    await expect(dialog).toBeHidden()
     await page.keyboard.press('Control+Shift+p')
     await page.getByRole('combobox', { name: 'Rechercher une commande' }).fill('Nouveau projet')
     await page.getByRole('option', { name: 'Nouveau projet…' }).click()
+    // Rouvert, le formulaire repart à neuf : ni nom saisi ni erreur de la fois précédente.
     await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Nom du projet')).toHaveValue('')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
     await dialog.getByLabel('Nom du projet').fill('mon-appli')
+    await expect(dialog.getByLabel('Nom du projet')).toHaveValue('mon-appli')
     await dialog.getByRole('button', { name: 'Créer le projet' }).click()
     await expect(dialog.getByRole('alert')).toContainText('existe déjà')
     expect(readFileSync(join(folder, 'AGENTS.md'), 'utf8')).toContain('mon-appli')
@@ -85,6 +93,27 @@ test('un dossier parent situé dans un dépôt propose d’ajouter ce dépôt', 
     expect(existsSync(join(outer, 'imbrique'))).toBe(false)
     await dialog.getByRole('button', { name: 'Ajouter le dépôt parent' }).click()
     await expect(page.getByRole('treeitem', { name: 'outer', exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('un sous-dossier d’un dépôt propose le dépôt parent au lieu de l’ajouter en silence', async ({ profileDir }) => {
+  const repo = join(profileDir, 'depot')
+  const sub = join(repo, 'src')
+  mkdirSync(sub, { recursive: true })
+  git(repo, 'init', '-qb', 'main')
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await chooseFolder(app, sub)
+    await page.getByRole('button', { name: 'Ajouter un dépôt…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Initialiser un dépôt Git' })
+    await expect(dialog).toContainText(`dépôt ${repo}`)
+    await expect(page.getByRole('treeitem')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Initialiser quand même ici' }).click()
+    await expect(page.getByRole('treeitem', { name: 'src', exact: true })).toBeVisible()
+    expect(git(sub, 'rev-parse', '--show-toplevel')).toBe(sub)
   } finally {
     await app.close()
   }

@@ -471,8 +471,9 @@ export type ChangedFile = {
   path: string
   oldPath?: string
 }
-// `repoRoot` : le dépôt qui contient le dossier (lui-même pour un dépôt), null s'il n'est dans aucun.
-export type FolderInspection = { kind: 'git' | 'bare' | 'plain'; repoRoot: string | null }
+// `git` : racine d'un checkout ; `inside` : sous-dossier d'un checkout ; `repoRoot` : le dépôt qui contient
+// le dossier (le dépôt principal pour `git` et `inside`), null s'il n'est dans aucun.
+export type FolderInspection = { kind: 'git' | 'inside' | 'bare' | 'plain'; repoRoot: string | null }
 export type PickResult = { added: Project[]; rejected: { path: string; reason: string }[] }
 // Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
 export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }

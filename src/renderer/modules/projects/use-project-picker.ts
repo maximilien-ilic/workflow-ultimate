@@ -23,7 +23,7 @@ export function useProjectPicker(refresh: () => Promise<void>) {
     const found: InitOffer[] = []
     for (const { path, reason } of rejected) {
       const inspection = await window.wu.invoke('projects:inspectFolder', { path }).catch(() => null)
-      if (inspection?.kind === 'plain') found.push({ path, repoRoot: inspection.repoRoot })
+      if (inspection?.kind === 'plain' || inspection?.kind === 'inside') found.push({ path, repoRoot: inspection.repoRoot })
       else kept.push(`${path} : ${reason}`)
     }
     setOffers((current) => [...current, ...found])

@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { createProject, initProject, inspectFolder, validateProjectName } from './project-create'
+import { addChosenFolder, createProject, initProject, inspectFolder, validateProjectName } from './project-create'
 import { listProjects } from './registry'
 
 let dir: string
@@ -31,7 +31,7 @@ describe('validateProjectName', () => {
     expect(validateProjectName('  app  ')).toBe('app')
   })
 
-  it.each(['', '   ', '.', '..', '.caché', 'a/b', 'a\\b', 'a\0b', 'a\nb', 'x'.repeat(101), 'fin.', 'a:b'])(
+  it.each(['', '   ', '.', '..', '.caché', 'a/b', 'a\\b', 'a\0b', 'a\nb', 'x'.repeat(101), 'fin.', 'a:b', 'app\n', '\napp', '\tapp', 'app\r', 'a\u2028b'])(
     'refuse %j',
     (name) => {
       expect(() => validateProjectName(name)).toThrow(/nom/i)
@@ -40,11 +40,27 @@ describe('validateProjectName', () => {
 })
 
 describe('inspectFolder', () => {
-  it('reconnaît un dépôt et donne sa racine', async () => {
+  it('reconnaît la racine d’un dépôt', async () => {
+    const repo = join(dir, 'app')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    await expect(inspectFolder(repo)).resolves.toEqual({ kind: 'git', repoRoot: repo })
+  })
+
+  it('distingue un sous-dossier d’un vrai dépôt et donne la racine', async () => {
     const repo = join(dir, 'app')
     mkdirSync(join(repo, 'src'), { recursive: true })
     git(repo, 'init', '-q', '-b', 'main')
-    await expect(inspectFolder(join(repo, 'src'))).resolves.toEqual({ kind: 'git', repoRoot: repo })
+    await expect(inspectFolder(join(repo, 'src'))).resolves.toEqual({ kind: 'inside', repoRoot: repo })
+  })
+
+  it('reconnaît la racine d’un worktree lié comme un dépôt', async () => {
+    const repo = join(dir, 'app')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(repo, 'worktree', 'add', '-q', join(dir, 'app-feat'), '-b', 'feat')
+    await expect(inspectFolder(join(dir, 'app-feat'))).resolves.toEqual({ kind: 'git', repoRoot: repo })
   })
 
   it('reconnaît un dossier ordinaire sans dépôt parent', async () => {
@@ -118,6 +134,37 @@ describe('initProject', () => {
 
     await initProject(db, folder, { allowNested: true })
     expect(existsSync(join(folder, '.git'))).toBe(true)
+  })
+
+  it('initialise un sous-dossier d’un vrai dépôt seulement avec accord', async () => {
+    const repo = join(dir, 'app')
+    const folder = join(repo, 'src')
+    mkdirSync(folder, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+
+    await expect(initProject(db, folder, { allowNested: false })).rejects.toThrow(/dépôt parent/)
+    expect(existsSync(join(folder, '.git'))).toBe(false)
+
+    const project = await initProject(db, folder, { allowNested: true })
+    expect(project.path).toBe(folder)
+    expect(git(folder, 'rev-parse', '--show-toplevel')).toBe(folder)
+  })
+
+  it('refuse un lien symbolique et n’y écrit rien', async () => {
+    const real = join(dir, 'reel')
+    mkdirSync(real)
+    symlinkSync(real, join(dir, 'lien'))
+    await expect(initProject(db, join(dir, 'lien'), { allowNested: false })).rejects.toThrow(/lien symbolique/)
+    expect(existsSync(join(real, '.git'))).toBe(false)
+  })
+
+  it.each(['dossier vide', 'fichier'])('refuse une entrée .git que git ne reconnaît pas (%s)', async (kind) => {
+    const folder = join(dir, 'app')
+    mkdirSync(folder)
+    if (kind === 'fichier') writeFileSync(join(folder, '.git'), 'gitdir: /absent')
+    else mkdirSync(join(folder, '.git'))
+    await expect(initProject(db, folder, { allowNested: true })).rejects.toThrow(/\.git/)
+    expect(listProjects(db)).toHaveLength(0)
   })
 
   it('ignore les variables GIT_* héritées', async () => {
@@ -200,6 +247,14 @@ describe('createProject', () => {
     expect(git(project.path, 'rev-parse', '--show-toplevel')).toBe(project.path)
   })
 
+  it('refuse un dossier parent qui est un lien symbolique', async () => {
+    const real = join(dir, 'reel')
+    mkdirSync(real)
+    symlinkSync(real, join(dir, 'projects'))
+    await expect(createProject(db, request())).rejects.toThrow(/lien symbolique/)
+    expect(existsSync(join(real, 'nouveau'))).toBe(false)
+  })
+
   it('retire le dossier créé si git init échoue', async () => {
     const parent = join(dir, 'projects')
     mkdirSync(parent)
@@ -215,5 +270,47 @@ describe('createProject', () => {
       process.env.PATH = previous
     }
     expect(existsSync(join(parent, 'nouveau'))).toBe(false)
+  })
+})
+
+describe('addChosenFolder', () => {
+  it('ajoute la racine d’un dépôt', async () => {
+    const repo = join(dir, 'app')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    await expect(addChosenFolder(db, repo)).resolves.toMatchObject({ path: repo })
+  })
+
+  it('refuse un sous-dossier au lieu d’ajouter silencieusement le dépôt parent', async () => {
+    const repo = join(dir, 'app')
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    await expect(addChosenFolder(db, join(repo, 'src'))).rejects.toThrow(/dépôt parent/)
+    expect(listProjects(db)).toHaveLength(0)
+  })
+})
+
+describe('appels Git', () => {
+  it('passent tous par -c core.fsmonitor=false', async () => {
+    const bin = join(dir, 'bin')
+    const log = join(dir, 'git.log')
+    mkdirSync(bin)
+    const real = execFileSync('which', ['git']).toString().trim()
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec ${real} "$@"\n`, { mode: 0o755 })
+    const previous = process.env.PATH
+    process.env.PATH = `${bin}:${previous}`
+    try {
+      const folder = join(dir, 'existant')
+      mkdirSync(folder)
+      await initProject(db, folder, { allowNested: false })
+      await createProject(db, { parent: join(dir, 'p'), name: 'neuf', template: true, allowNested: false })
+      await inspectFolder(folder)
+      await addChosenFolder(db, folder)
+    } finally {
+      process.env.PATH = previous
+    }
+    const calls = readFileSync(log, 'utf8').trim().split('\n')
+    expect(calls.length).toBeGreaterThan(4)
+    for (const call of calls) expect(call).toContain('-c core.fsmonitor=false')
   })
 })

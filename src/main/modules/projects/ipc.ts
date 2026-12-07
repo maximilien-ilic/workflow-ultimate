@@ -7,10 +7,10 @@ import { handle } from '../shell/ipc'
 import { readAppSettings } from '../shell/settings'
 import { gitStatus } from './git-status'
 import { registerOrcaImport } from './orca-import-ipc'
-import { createProject, initProject, inspectFolder } from './project-create'
+import { addChosenFolder, createProject, initProject, inspectFolder } from './project-create'
 import { applyAuditFix, auditProject } from './project-audit'
 import { applyTemplate, previewTemplate } from './project-template'
-import { addProject, checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
+import { checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
 import {
   issueBranch,
   createWorktree,
@@ -50,7 +50,7 @@ async function addAll(db: DatabaseSync, paths: string[]): Promise<PickResult> {
   const result: PickResult = { added: [], rejected: [] }
   for (const path of paths) {
     try {
-      result.added.push(await addProject(db, path))
+      result.added.push(await addChosenFolder(db, path))
     } catch (error) {
       result.rejected.push({ path, reason: (error as Error).message })
     }
@@ -61,7 +61,7 @@ async function addAll(db: DatabaseSync, paths: string[]): Promise<PickResult> {
 export function registerProjectHandlers(db: DatabaseSync): void {
   registerOrcaImport(db)
   handle('projects:list', () => listProjects(db))
-  handle('projects:add', ({ path }) => addProject(db, path))
+  handle('projects:add', ({ path }) => addChosenFolder(db, path))
   const taskCount = db.prepare('SELECT COUNT(*) AS total FROM tasks WHERE project_id = ?')
   const countTasks = (id: string) => Number(taskCount.get(id)?.total)
   handle('projects:inspectFolder', ({ path }) => inspectFolder(path))
