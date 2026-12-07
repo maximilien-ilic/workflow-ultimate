@@ -77,10 +77,10 @@ export function createMainWindow(): BrowserWindow {
   const contents = window.webContents
   let lastRecovery = -Infinity
   contents.on('render-process-gone', (_event, { reason }) => {
-    if (reason !== 'crashed' || contents.isDestroyed()) return
+    if ((reason !== 'crashed' && reason !== 'killed') || contents.isDestroyed()) return
     const now = performance.now()
     if (now - lastRecovery < RENDERER_RECOVERY_INTERVAL_MS) {
-      console.error('Le renderer principal a de nouveau planté après sa recharge.')
+      console.error(`Le renderer principal s'est de nouveau arrêté après sa recharge (${reason}).`)
       return
     }
     lastRecovery = now

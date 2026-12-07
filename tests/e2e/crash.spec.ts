@@ -43,15 +43,19 @@ function currentRenderer<T>(app: ElectronApplication, source: string): Promise<T
   source)
 }
 
-async function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number): Promise<boolean> {
-  await disableRendererCoreDump(app)
+async function crashAndWaitForReload(
+  app: ElectronApplication,
+  timeoutMs: number,
+  expectedReason: 'crashed' | 'killed' = 'crashed',
+): Promise<boolean> {
+  if (expectedReason === 'crashed') await disableRendererCoreDump(app)
 
-  return app.evaluate(({ BrowserWindow }, timeoutMs) => {
+  return app.evaluate(({ BrowserWindow }, { timeoutMs, expectedReason }) => {
     const contents = BrowserWindow.getAllWindows()[0]!.webContents
     return new Promise<boolean>((resolve, reject) => {
       // La collecte du dump peut retarder cet événement. Playwright borne déjà le test entier.
       contents.once('render-process-gone', (_event, { reason }) => {
-        if (reason !== 'crashed') {
+        if (reason !== expectedReason) {
           reject(new Error(`Fin inattendue du renderer : ${reason}`))
           return
         }
@@ -65,44 +69,54 @@ async function crashAndWaitForReload(app: ElectronApplication, timeoutMs: number
         }, timeoutMs)
         contents.once('did-finish-load', loaded)
       })
-      contents.forcefullyCrashRenderer()
+      if (expectedReason === 'killed') {
+        const pid = contents.getOSProcessId()
+        if (pid <= 0) throw new Error('PID du renderer introuvable')
+        process.kill(pid, 'SIGKILL')
+      } else {
+        contents.forcefullyCrashRenderer()
+      }
     })
-  }, timeoutMs)
+  }, { timeoutMs, expectedReason })
 }
 
-test('après un crash renderer, l’application restaure les terminaux et la session d’agent', async ({ profileDir }) => {
-  const profile = isolatedProfile(profileDir)
-  const app = await profile.launch()
-  try {
-    const page = await app.firstWindow()
-    const { terminalId, agent } = await openProject(page, profile.repo)
-    await send(page, terminalId, 'echo prêt-$((4+3)); read x; echo reprise-$((x*2))\n')
-    const attach = `window.wu.invoke('terminal:attach', { id: ${JSON.stringify(terminalId)} }).then((reply) => reply.data)`
-    await expect.poll(() => currentRenderer<string>(app, attach)).toContain('prêt-7')
+for (const reason of ['crashed', 'killed'] as const) {
+  test(`après l’arrêt du renderer (${reason}), l’application restaure les terminaux et la session d’agent`, async ({ profileDir }) => {
+    const profile = isolatedProfile(profileDir)
+    const app = await profile.launch()
+    try {
+      const page = await app.firstWindow()
+      const { terminalId, agent } = await openProject(page, profile.repo)
+      await send(page, terminalId, 'echo prêt-$((4+3)); read x; echo reprise-$((x*2))\n')
+      const attach = `window.wu.invoke('terminal:attach', { id: ${JSON.stringify(terminalId)} }).then((reply) => reply.data)`
+      await expect.poll(() => currentRenderer<string>(app, attach)).toContain('prêt-7')
 
-    await expect(crashAndWaitForReload(app, 8_000)).resolves.toBe(true)
-    await expect.poll(() => currentRenderer(app,
-      "document.querySelector('[role=treeitem][aria-selected=true]')?.textContent?.includes('main')")).toBe(true)
+      await expect(crashAndWaitForReload(app, 8_000, reason)).resolves.toBe(true)
+      await expect.poll(() => currentRenderer(app,
+        "document.querySelector('[role=treeitem][aria-selected=true]')?.textContent?.includes('main')")).toBe(true)
 
-    expect(await currentRenderer(app, "window.wu.invoke('agents:list', {})")).toEqual([
-      expect.objectContaining({ id: agent.id, terminalId: agent.terminalId, state: 'waiting' }),
-    ])
-    expect(await currentRenderer(app, "window.wu.invoke('terminal:workspace', {})")).toMatchObject({
-      livePanes: expect.arrayContaining([terminalId, agent.terminalId]),
-    })
-    expect(await currentRenderer<string>(app, attach)).toContain('prêt-7')
-    const writeAfterCrash = (id: string, data: string) =>
-      currentRenderer(app, `window.wu.invoke('terminal:write', ${JSON.stringify({ id, data })})`)
-    await writeAfterCrash(terminalId, '21\n')
-    await writeAfterCrash(agent.terminalId!, 'oui\n')
-    await expect.poll(() => currentRenderer<string>(app, attach)).toContain('reprise-42')
-    await expect.poll(() => currentRenderer(app, "window.wu.invoke('agents:list', {})")).toEqual([
-      expect.objectContaining({ id: agent.id, state: 'done' }),
-    ])
-  } finally {
-    await app.close()
-  }
-})
+      expect(await currentRenderer(app, "window.wu.invoke('agents:list', {})")).toEqual([
+        expect.objectContaining({ id: agent.id, terminalId: agent.terminalId, state: 'waiting' }),
+      ])
+      expect(await currentRenderer(app, "window.wu.invoke('terminal:workspace', {})")).toMatchObject({
+        livePanes: expect.arrayContaining([terminalId, agent.terminalId]),
+      })
+      expect(await currentRenderer<string>(app, attach)).toContain('prêt-7')
+      const terminalText = `window.__wuTerminalText(${JSON.stringify(terminalId)})`
+      await expect.poll(() => currentRenderer<string>(app, terminalText)).toContain('prêt-7')
+      const writeAfterCrash = (id: string, data: string) =>
+        currentRenderer(app, `window.wu.invoke('terminal:write', ${JSON.stringify({ id, data })})`)
+      await writeAfterCrash(terminalId, '21\n')
+      await writeAfterCrash(agent.terminalId!, 'oui\n')
+      await expect.poll(() => currentRenderer<string>(app, attach)).toContain('reprise-42')
+      await expect.poll(() => currentRenderer(app, "window.wu.invoke('agents:list', {})")).toEqual([
+        expect.objectContaining({ id: agent.id, state: 'done' }),
+      ])
+    } finally {
+      await app.close()
+    }
+  })
+}
 
 test('un second crash immédiat ne relance pas le renderer en boucle', async ({ profileDir }) => {
   const app = await isolatedProfile(profileDir).launch()
