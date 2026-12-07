@@ -344,7 +344,8 @@ export function registerAgentHandlers(
     }
     memory?.started()
     // Codex n'a pas de hook de début de tour : le prompt passé en argument part dès le lancement.
-    if (agent === 'codex' && prompt) apply(id, { type: 'prompt-submitted' })
+    // Un hook arrivé avant l'acquittement du PTY a déjà fait avancer l'état : on ne le recule pas.
+    if (agent === 'codex' && prompt && row(id)?.state === 'starting') apply(id, { type: 'prompt-submitted' })
     return toSession(row(id)!)
   }
 

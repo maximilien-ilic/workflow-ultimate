@@ -261,6 +261,25 @@ describe('reprise après un arrêt sur limite', () => {
     expect(agents.liveState(id)).toBe('done')
   })
 
+  it.for(['turn-finished', 'needs-input'] as const)(
+    'garde l’état d’un hook %s reçu avant l’acquittement du PTY d’un lancement avec prompt',
+    async (type) => {
+      let acknowledge!: () => void
+      spawn.mockReturnValueOnce(new Promise<number>((resolve) => { acknowledge = () => resolve(1) }))
+      const started = call('agents:start', {
+        terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,
+      })
+      await vi.waitFor(() => expect(spawn).toHaveBeenCalled())
+      const { id } = db.prepare('SELECT id FROM agent_sessions').get() as { id: string }
+      agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type } })
+      const expected = type === 'turn-finished' ? 'done' : 'waiting'
+      expect(agents.liveState(id)).toBe(expected)
+      acknowledge()
+      await started
+      expect(agents.liveState(id)).toBe(expected)
+    },
+  )
+
   it('attend la fin d’un tour Codex manuel avant d’accepter un prompt programmé ordinaire', async () => {
     const terminalId = crypto.randomUUID()
     const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
