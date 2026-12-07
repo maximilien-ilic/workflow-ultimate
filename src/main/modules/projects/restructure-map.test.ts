@@ -60,6 +60,24 @@ describe('rewriteReferences', () => {
     expect(rewriteReferences('[g](./guide.md)', 'docs/index.md', 'site/index.md', both)).toBe('[g](../docs/guides/usage.md)')
   })
 
+  it('suit un lien ./ vers un sous-dossier, avec ou sans préfixe, avec ancre', () => {
+    const up = [row({ oldPath: 'docs/guides/usage.md', newPath: 'docs/usage.md' })]
+    const text = '[a](./guides/usage.md) [b](guides/usage.md) [c](./guides/usage.md#début) `docs/guides/usage.md`'
+    expect(rewriteReferences(text, 'docs/index.md', 'docs/index.md', up))
+      .toBe('[a](./usage.md) [b](usage.md) [c](./usage.md#début) `docs/usage.md`')
+  })
+
+  it('suit un lien ./ qui descend dans un sous-dossier et un lien ./ vers un dossier voisin', () => {
+    const down = [row({ oldPath: 'docs/guide.md', newPath: 'docs/guides/usage.md' }), row({ oldPath: 'docs/a/x.md', newPath: 'docs/b/x.md' })]
+    expect(rewriteReferences('[g](./guide.md#a) [x](./a/x.md)', 'docs/index.md', 'docs/index.md', down))
+      .toBe('[g](./guides/usage.md#a) [x](./b/x.md)')
+  })
+
+  it('suit un lien ./ d’un référent déplacé en même temps que sa cible', () => {
+    const both = [row({ oldPath: 'docs/guides/usage.md', newPath: 'docs/usage.md' }), row({ oldPath: 'docs/index.md', newPath: 'site/index.md' })]
+    expect(rewriteReferences('[g](./guides/usage.md)', 'docs/index.md', 'site/index.md', both)).toBe('[g](../docs/usage.md)')
+  })
+
   it('ne touche ni un nom plus long ni un nom collé à un autre chemin', () => {
     const text = 'docs/guide.md.bak mon-docs/guide.md docs/guide.mdx x/docs/guide.md'
     expect(rewriteReferences(text, 'a.md', 'a.md', moves)).toBe(text)
