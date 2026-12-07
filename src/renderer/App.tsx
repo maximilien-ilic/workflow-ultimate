@@ -193,7 +193,7 @@ export function App() {
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} onClose={showAtelier} />
-      {page === 'memory' && <Memory key={selection?.project.id} projectId={selection?.project.id} />}
+      {page === 'memory' && <Memory key={`memory:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
           <CityWorkspace targets={workspace.targets} appearance={shellSettings.appearance} />
