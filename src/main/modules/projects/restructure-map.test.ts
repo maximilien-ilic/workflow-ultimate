@@ -67,6 +67,14 @@ describe('rewriteReferences', () => {
       .toBe('[a](./usage.md) [b](usage.md) [c](./usage.md#début) `docs/usage.md`')
   })
 
+  it('suit un lien ./ depuis ou vers un dossier masqué, sans le prendre pour un préfixe ../', () => {
+    const out = [row({ oldPath: 'docs/.guides/usage.md', newPath: 'docs/usage.md' })]
+    expect(rewriteReferences('[a](./.guides/usage.md#début) [b](.guides/usage.md)', 'docs/index.md', 'docs/index.md', out))
+      .toBe('[a](./usage.md#début) [b](usage.md)')
+    const into = [row({ oldPath: 'docs/usage.md', newPath: 'docs/.guides/usage.md' })]
+    expect(rewriteReferences('[a](./usage.md#début)', 'docs/index.md', 'docs/index.md', into)).toBe('[a](./.guides/usage.md#début)')
+  })
+
   it('suit un lien ./ qui descend dans un sous-dossier et un lien ./ vers un dossier voisin', () => {
     const down = [row({ oldPath: 'docs/guide.md', newPath: 'docs/guides/usage.md' }), row({ oldPath: 'docs/a/x.md', newPath: 'docs/b/x.md' })]
     expect(rewriteReferences('[g](./guide.md#a) [x](./a/x.md)', 'docs/index.md', 'docs/index.md', down))

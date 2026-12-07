@@ -64,7 +64,9 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 const replacePath = (text: string, from: string, to: string) =>
   text.replace(new RegExp(NOT_AFTER_PATH + escapeRegExp(from) + NOT_BEFORE_NAME, 'g'), () => to)
 
-const explicit = (relative: string) => (relative.startsWith('.') ? relative : `./${relative}`)
+// `../x` est déjà explicite ; un nom qui commence par un point (`.guides/x`) reçoit le préfixe comme les autres.
+const isParent = (relative: string) => relative.startsWith('../')
+const explicit = (relative: string) => (isParent(relative) ? relative : `./${relative}`)
 
 // shortcut: seuls le chemin depuis la racine et les liens relatifs explicites (`./x`, `../x`, `dossier/x`) sont suivis ;
 // un nom nu (`x.md`), une URL ou un chemin construit par du code restent à relire dans la PR. À revoir si cela manque.
@@ -78,7 +80,7 @@ export function rewriteReferences(
     const newRelative = posix.relative(newDir, newPath)
     const dotted = replacePath(current, explicit(oldRelative), explicit(newRelative))
     // Sans préfixe, seul un lien avec dossier (`dossier/x`) est suivi : un nom nu reste à relire.
-    const plain = oldRelative.includes('/') && !oldRelative.startsWith('.') ? replacePath(dotted, oldRelative, newRelative) : dotted
+    const plain = oldRelative.includes('/') && !isParent(oldRelative) ? replacePath(dotted, oldRelative, newRelative) : dotted
     return replacePath(plain, oldPath, newPath)
   }, text)
 }

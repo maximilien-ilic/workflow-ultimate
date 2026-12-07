@@ -61,6 +61,14 @@ describe('applyRestructure', () => {
     expect(readFileSync(join(result.worktreePath, 'docs/index.md'), 'utf8')).toBe('[guide](./usage.md) et [ancre](./usage.md#début)\n')
   })
 
+  it('met à jour un lien ./ vers un dossier masqué après application', async () => {
+    write('docs/index.md', '[guide](./.guides/usage.md#début)\n')
+    write('docs/.guides/usage.md', '# Usage\n')
+    commitAll()
+    const result = await apply(row({ oldPath: 'docs/.guides/usage.md', newPath: 'docs/usage.md', referrers: ['docs/index.md'] }))
+    expect(readFileSync(join(result.worktreePath, 'docs/index.md'), 'utf8')).toBe('[guide](./usage.md#début)\n')
+  })
+
   it('ne modifie ni la branche ni les fichiers du dépôt principal', async () => {
     write('README.md', 'brouillon non commité\n')
     await apply(row({ referrers: [] }))
