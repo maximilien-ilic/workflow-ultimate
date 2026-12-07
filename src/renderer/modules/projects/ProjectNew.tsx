@@ -21,20 +21,28 @@ export function ProjectNew({ open, setOpen, select, refresh }: Props) {
     if (open && element && !element.open) element.showModal()
   }, [open])
 
+  // Échap et « Annuler » sont ignorés pendant une création ; la fin d'une création ferme sans cette garde.
+  const busy = useRef(false)
   function close() {
     dialog.current?.close()
     setOpen(false)
   }
+  const cancel = () => {
+    if (!busy.current) close()
+  }
 
   return (
-    <dialog ref={dialog} aria-label="Nouveau projet" onCancel={(event) => { event.preventDefault(); close() }}>
+    <dialog ref={dialog} aria-label="Nouveau projet" onCancel={(event) => { event.preventDefault(); cancel() }}>
       <h2>Nouveau projet</h2>
-      {open && <NewProjectForm close={close} select={select} refresh={refresh} />}
+      {open && <NewProjectForm close={close} cancel={cancel} onBusy={(value) => { busy.current = value }}
+        select={select} refresh={refresh} />}
     </dialog>
   )
 }
 
-function NewProjectForm({ close, select, refresh }: { close: () => void } & Pick<Workspace, 'select' | 'refresh'>) {
+type FormProps = { close: () => void; cancel: () => void; onBusy: (busy: boolean) => void } & Pick<Workspace, 'select' | 'refresh'>
+
+function NewProjectForm({ close, cancel, onBusy, select, refresh }: FormProps) {
   const [parent, setParent] = useState('')
   const [name, setName] = useState('')
   const [template, setTemplate] = useState(true)
@@ -48,18 +56,24 @@ function NewProjectForm({ close, select, refresh }: { close: () => void } & Pick
     return () => { active = false }
   }, [])
 
+  const markBusy = (value: boolean) => {
+    onBusy(value)
+    setBusy(value)
+  }
+
   async function finish(action: () => Promise<{ path: string }>) {
-    setBusy(true)
+    markBusy(true)
     setError('')
     try {
       const project = await action()
+      onBusy(false)
       close()
       await refresh()
       select(project.path)
     } catch (cause) {
       setError(ipcMessage(cause))
     } finally {
-      setBusy(false)
+      markBusy(false)
     }
   }
 
@@ -68,9 +82,9 @@ function NewProjectForm({ close, select, refresh }: { close: () => void } & Pick
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setBusy(true)
+    markBusy(true)
     const repoRoot = await enclosingRepo(parent)
-    setBusy(false)
+    markBusy(false)
     setNestedIn(repoRoot)
     if (!repoRoot) await create(false)
   }
@@ -118,7 +132,7 @@ function NewProjectForm({ close, select, refresh }: { close: () => void } & Pick
         </div>
       )}
       <button type="submit" disabled={busy}>Créer le projet</button>{' '}
-      <button type="button" disabled={busy} onClick={close}>Annuler</button>
+      <button type="button" disabled={busy} onClick={cancel}>Annuler</button>
     </form>
   )
 }

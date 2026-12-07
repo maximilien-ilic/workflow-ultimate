@@ -1,5 +1,5 @@
 import { lstat, mkdir, realpath, rm, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FolderInspection, Project } from '../../../shared/ipc'
 import { NO_FSMONITOR, runGit } from './git-env'
@@ -75,7 +75,9 @@ const nestedMessage = (path: string, repoRoot: string) =>
 const initGit = (path: string) => runGit(path, [...NO_FSMONITOR, 'init', '-q', '-b', INITIAL_BRANCH])
 
 // Rien n'est commité : git init seul, pour que l'utilisateur relise avant son premier commit.
-export async function initProject(db: DatabaseSync, path: string, options: { allowNested: boolean }): Promise<Project> {
+// Chemin normalisé (sans « .. » ni barre finale, qui ferait suivre un lien à lstat) : même valeur du contrôle à l'écriture.
+export async function initProject(db: DatabaseSync, chosen: string, options: { allowNested: boolean }): Promise<Project> {
+  const path = resolve(chosen)
   await requireRealDirectory(path)
   const { kind, repoRoot } = await inspectFolder(path)
   if (kind === 'git') throw new Error(`${path} est déjà un dépôt Git.`)
@@ -121,8 +123,9 @@ async function prepareParent(parent: string, allowNested: boolean): Promise<void
 }
 
 // Crée le dossier, git init sur main et, au choix, le gabarit minimal (#469) laissé non suivi : jamais de commit.
-export async function createProject(db: DatabaseSync, { parent, name, template, allowNested }: NewProject): Promise<Project> {
+export async function createProject(db: DatabaseSync, { parent: chosen, name, template, allowNested }: NewProject): Promise<Project> {
   const projectName = validateProjectName(name)
+  const parent = resolve(chosen)
   await prepareParent(parent, allowNested)
   const target = await reserveFolder(parent, projectName)
   try {

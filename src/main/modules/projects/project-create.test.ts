@@ -158,6 +158,16 @@ describe('initProject', () => {
     expect(existsSync(join(real, '.git'))).toBe(false)
   })
 
+  it.each(['/', '/.', '//'])('refuse un lien symbolique écrit avec « %s » en fin de chemin', async (suffix) => {
+    const real = join(dir, 'reel')
+    mkdirSync(real)
+    symlinkSync(real, join(dir, 'lien'))
+    await expect(initProject(db, `${join(dir, 'lien')}${suffix}`, { allowNested: false }))
+      .rejects.toThrow(/lien symbolique/)
+    await expect(initProject(db, join(dir, 'lien', '..', 'lien'), { allowNested: false })).rejects.toThrow(/lien symbolique/)
+    expect(existsSync(join(real, '.git'))).toBe(false)
+  })
+
   it.each(['dossier vide', 'fichier'])('refuse une entrée .git que git ne reconnaît pas (%s)', async (kind) => {
     const folder = join(dir, 'app')
     mkdirSync(folder)
@@ -252,6 +262,15 @@ describe('createProject', () => {
     mkdirSync(real)
     symlinkSync(real, join(dir, 'projects'))
     await expect(createProject(db, request())).rejects.toThrow(/lien symbolique/)
+    expect(existsSync(join(real, 'nouveau'))).toBe(false)
+  })
+
+  it('refuse un parent lien symbolique écrit avec une barre finale ou « .. »', async () => {
+    const real = join(dir, 'reel')
+    mkdirSync(real)
+    symlinkSync(real, join(dir, 'projects'))
+    await expect(createProject(db, request({ parent: `${join(dir, 'projects')}/` }))).rejects.toThrow(/lien symbolique/)
+    await expect(createProject(db, request({ parent: join(dir, 'projects', '..', 'projects') }))).rejects.toThrow(/lien symbolique/)
     expect(existsSync(join(real, 'nouveau'))).toBe(false)
   })
 

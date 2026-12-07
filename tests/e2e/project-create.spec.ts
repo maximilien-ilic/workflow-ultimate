@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { _electron, expect, type ElectronApplication } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
@@ -114,6 +114,31 @@ test('un sous-dossier d’un dépôt propose le dépôt parent au lieu de l’aj
     await dialog.getByRole('button', { name: 'Initialiser quand même ici' }).click()
     await expect(page.getByRole('treeitem', { name: 'src', exact: true })).toBeVisible()
     expect(git(sub, 'rev-parse', '--show-toplevel')).toBe(sub)
+  } finally {
+    await app.close()
+  }
+})
+
+test('Échap et Annuler sont ignorés tant que la création n’est pas finie', async ({ profileDir }) => {
+  // Un faux git ralentit `git init` pour tenir la création en cours le temps de l'essai.
+  const bin = join(profileDir, 'bin')
+  mkdirSync(bin)
+  const real = execFileSync('which', ['git']).toString().trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *" init "*) sleep 2;; esac\nexec ${real} "$@"\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const app = await _electron.launch(electronOptions(profileDir, { PATH: `${bin}:${process.env.PATH}` }))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Nouveau projet…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await dialog.getByLabel('Nom du projet').fill('lent')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    await expect(dialog).toBeVisible()
+    await expect(page.getByRole('treeitem', { name: 'lent', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(dialog).toBeHidden()
   } finally {
     await app.close()
   }
