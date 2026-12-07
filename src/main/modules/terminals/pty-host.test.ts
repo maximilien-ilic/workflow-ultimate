@@ -1,5 +1,33 @@
-import { describe, expect, it } from 'vitest'
-import { shouldRestart } from './pty-host'
+import { EventEmitter } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
+
+// Faux processus utilitaire : `kill` n'empêche pas la livraison des messages déjà en route.
+class FakeChild extends EventEmitter {
+  postMessage = vi.fn()
+  kill = vi.fn(() => true)
+}
+const children: FakeChild[] = []
+vi.mock('electron', () => ({
+  utilityProcess: {
+    fork: () => {
+      const child = new FakeChild()
+      children.push(child)
+      return child
+    },
+  },
+}))
+const { shouldRestart, startPtyHost } = await import('./pty-host')
+
+describe('startPtyHost', () => {
+  it('ne relaie plus les messages du pty-host après stop (#536)', () => {
+    const host = startPtyHost('pty-host.js')
+    const received = vi.fn()
+    host.events.on('event', received)
+    host.stop()
+    children.at(-1)!.emit('message', { type: 'exit', id: 'terminal', exitCode: 0, signal: null })
+    expect(received).not.toHaveBeenCalled()
+  })
+})
 
 describe('shouldRestart', () => {
   it('redémarre tant qu’il y a moins de 5 arrêts dans la dernière minute', () => {

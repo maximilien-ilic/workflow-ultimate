@@ -100,3 +100,44 @@ test('une carte invalide de l’agent est refusée sans rien créer', async () =
     await app.close()
   }
 })
+
+test('après le refus d’une base modifiée, le dialogue relance l’analyse avec une carte neuve toute décochée', async () => {
+  const repo = makeRepo()
+  const agent = join(dir, 'agent')
+  writeFileSync(agent, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(MAP)}\nEOF\n`, { mode: 0o700 })
+  const app = await _electron.launch(electronOptions(dir, { WU_CLAUDE_BIN: agent }))
+  const page = await app.firstWindow()
+  try {
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    await page.getByRole('button', { name: /^Commandes/ }).click()
+    const search = page.getByRole('combobox', { name: /commande/i })
+    await search.fill('Bilan de structure')
+    await search.press('Enter')
+    await page.getByRole('dialog', { name: /Bilan de structure/ }).getByRole('button', { name: 'Restructurer avec un agent' }).click()
+    const dialog = page.getByRole('dialog', { name: /Restructurer/ })
+    await dialog.getByRole('button', { name: 'Analyser avec l’agent' }).click()
+    const rows = dialog.getByRole('list', { name: 'Carte de migration' }).getByRole('listitem')
+    await expect(rows).toHaveCount(2)
+    await rows.first().getByRole('checkbox').check()
+
+    // La base avance pendant que la carte est affichée : l'application est refusée.
+    writeFileSync(join(repo, 'autre.md'), 'nouveau\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', 'La base avance')
+    await dialog.getByRole('button', { name: /^Appliquer et ouvrir la PR/ }).click()
+    await expect(dialog.getByRole('alert')).toContainText('relancez l’analyse')
+    expect(git(repo, 'branch', '--list')).toBe('* main')
+
+    await dialog.getByRole('button', { name: 'Relancer l’analyse' }).click()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await expect(rows).toHaveCount(2)
+    await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0)
+    await rows.first().getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: /^Appliquer et ouvrir la PR/ }).click()
+    await expect(dialog.getByRole('status').filter({ hasText: 'Branche chore/restructure-icm' })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})

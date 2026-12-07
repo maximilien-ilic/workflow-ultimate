@@ -23,6 +23,8 @@ type Live = {
   propose?: (value: string) => void
   activitySince?: number
   lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
+  inPaste?: boolean
+  pasteTail?: string
   activityTimer?: ReturnType<typeof setTimeout>
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
@@ -76,10 +78,26 @@ export type AgentSessions = {
 
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
 const PASTE_START = '\x1b[200~'
-const PASTE_END = '\x1b[201~\r'
+const PASTE_END = '\x1b[201~'
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
 const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
-export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END
+export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END + '\r'
+
+function submitsPrompt(session: Live, data: string): boolean {
+  const input = (session.pasteTail ?? '') + data
+  const start = input.lastIndexOf(PASTE_START)
+  const end = input.lastIndexOf(PASTE_END)
+  if (start !== end) session.inPaste = start > end
+
+  // Le découpage IPC peut tomber au milieu d’un délimiteur. Seul son préfixe incomplet est retenu.
+  const escape = input.lastIndexOf('\x1b')
+  const tail = escape >= 0 && input.length - escape < PASTE_START.length ? input.slice(escape) : ''
+  session.pasteTail = PASTE_START.startsWith(tail) || PASTE_END.startsWith(tail) ? tail : ''
+
+  // Alt+Entrée arrive dans une seule écriture. Le préfixe retenu sert uniquement à reconnaître le collage.
+  // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
+  return !session.inPaste && data.endsWith('\r') && !data.endsWith('\x1b\r')
+}
 
 export function registerAgentHandlers(
   db: DatabaseSync,
@@ -205,9 +223,7 @@ export function registerAgentHandlers(
     const session = live.get(id)
     if (!session) return
     session.lastEventAt = Date.now()
-    // Entrée valide le prompt ; Alt+Entrée et le collage entre délimiteurs peuvent seulement éditer le brouillon.
-    // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
-    if (!data.endsWith('\r') || data.endsWith('\x1b\r')) return
+    if (!submitsPrompt(session, data)) return
     const saved = row(id)
     if (saved?.agent === 'codex' && saved.state === 'done') apply(id, { type: 'prompt-submitted' })
   })
