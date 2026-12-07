@@ -27,6 +27,7 @@ type Live = {
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
   checkpointsPending: number
+  releaseInput?: () => void // rejoue la saisie retenue pendant la capture des points de reprise
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
@@ -181,7 +182,7 @@ export function registerAgentHandlers(
   }
 
   async function saveCheckpoint(capture: (id: string) => Promise<void>, sessionId: string, session?: Live) {
-    if (session) session.checkpointsPending++
+    if (session && !session.checkpointsPending++) session.releaseInput = terminals.holdInput(session.terminalId)
     try {
       await capture(sessionId)
     } catch (error) {
@@ -189,7 +190,10 @@ export function registerAgentHandlers(
     } finally {
       if (session) {
         session.checkpointsPending--
-        if (!session.checkpointsPending && !session.owner.isDestroyed()) notifyAvailable()
+        if (!session.checkpointsPending) {
+          session.releaseInput?.()
+          if (!session.owner.isDestroyed()) notifyAvailable()
+        }
       }
     }
   }

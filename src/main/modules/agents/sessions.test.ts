@@ -34,6 +34,8 @@ let dir: string
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
+const release = vi.fn()
+const holdInput = vi.fn(() => release)
 const onStateChange = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
@@ -46,6 +48,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       writeConfirmed,
       onExit: (listener) => { terminalExited = listener },
       onUserInput: () => {},
+      holdInput,
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -60,6 +63,8 @@ beforeEach(() => {
   handlers.clear()
   spawn.mockReset()
   writeConfirmed.mockReset()
+  release.mockReset()
+  holdInput.mockClear()
   onStateChange.mockReset()
   captureCheckpoint.mockReset()
   vi.mocked(quickLaunchWindowFor).mockReset()
@@ -219,6 +224,28 @@ describe('envoi d’un prompt en file', () => {
     expect(writeConfirmed).toHaveBeenLastCalledWith(first.terminalId, event.sender, '\x1b[200~Suite\x1b[201~\r')
   })
 
+  it.for([false, true])('retient la saisie du terminal pendant la capture (échec : %s), une seule fois pour deux captures', async (fails, { onTestFinished }) => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { log.mockRestore() })
+    const settle: Array<() => void> = []
+    captureCheckpoint.mockImplementation(() => new Promise<void>((resolve, reject) => {
+      settle.push(() => (fails ? reject(new Error('Git indisponible')) : resolve()))
+    }))
+    agents = setupAgents(captureCheckpoint)
+    const first = await startClaude()
+    await startClaude(join(dir, 'autre'))
+
+    agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
+    agents.onSocketEvent({ ...first.hook, event: { type: 'prompt-submitted' } })
+    agents.onSocketEvent({ ...first.hook, event: { type: 'turn-finished' } })
+    expect(holdInput).toHaveBeenCalledExactlyOnceWith(first.terminalId)
+    settle[0]!()
+    await vi.waitFor(() => expect(captureCheckpoint).toHaveBeenCalledTimes(2))
+    expect(release).not.toHaveBeenCalled()
+    settle[1]!()
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce())
+  })
+
   it.each([
     ['démarre', []],
     ['travaille', ['prompt-submitted']],
@@ -315,7 +342,7 @@ describe('sessions refusées par le PTY', () => {
     db.prepare("UPDATE agent_sessions SET state = 'done', updated_at = 42 WHERE id = ?").run(session.id)
     // Le processus est fini (sinon la reprise serait refusée comme « déjà ouverte »).
     handlers.clear()
-    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {} } as never, {
+    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
       notify: { node: '/n', script: '/s' },
       socketPath: '/tmp/x.sock',
       bins: { 'claude-code': 'claude', codex: 'codex' },
@@ -552,7 +579,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex() {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {} },
+      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
         socketPath: '/tmp/x.sock',

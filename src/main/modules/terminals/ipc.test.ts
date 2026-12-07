@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import { chunksForWrite } from '../../../renderer/modules/terminals/chunks'
 import { whileRestoring } from '../projects/worktree-busy'
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
@@ -8,7 +9,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: true },
   BrowserWindow: class {},
 }))
-const { registerTerminalHandlers, shellEnv } = await import('./ipc')
+const { MAX_HELD_INPUT_CHARS, MAX_HOLD_MS, registerTerminalHandlers, shellEnv } = await import('./ipc')
 const { rendererUrl } = await import('../shell/window')
 
 describe('shellEnv', () => {
@@ -87,5 +88,78 @@ describe('saisie de l’utilisateur', () => {
     expect(typed).toHaveBeenCalledExactlyOnceWith(id, 'oui\n')
     void terminals.writeConfirmed(id, sender as never, 'envoi programmé').catch(() => {})
     expect(typed).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('saisie retenue pendant un point de reprise', () => {
+  async function setup() {
+    const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+    const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+    const typed = vi.fn()
+    terminals.onUserInput(typed)
+    const sender = { send: vi.fn(), isDestroyed: () => false }
+    const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+    const spawn = async () => {
+      const id = crypto.randomUUID()
+      const created = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+      host.emit('event', { type: 'spawned', id, pid: 1 })
+      await created
+      return id
+    }
+    const id = await spawn()
+    const other = await spawn()
+    const type = (target: string, data: string) => handlers.get('terminal:write')!(event, { id: target, data })
+    host.send.mockClear()
+    return { host, terminals, typed, id, other, type }
+  }
+
+  it('retient toute saisie, collage fragmenté ou interrompu compris, puis la rejoue dans l’ordre', async () => {
+    const { host, terminals, typed, id, other, type } = await setup()
+    const release = terminals.holdInput(id)
+    const inputs = ['\x1b[200~première\rdeuxième\x1b[2', '01~', '\r', '\x1b[200~interrompu\r', 'Suite\r']
+    for (const data of inputs) await expect(type(id, data)).resolves.toBeNull()
+    await type(other, 'libre\r')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id: other, data: 'libre\r' }]])
+    expect(typed).toHaveBeenCalledExactlyOnceWith(other, 'libre\r')
+
+    host.send.mockClear()
+    typed.mockClear()
+    release()
+    expect(host.send.mock.calls).toEqual(inputs.map((data) => [{ type: 'write', id, data }]))
+    expect(typed.mock.calls).toEqual(inputs.map((data) => [id, data]))
+
+    host.send.mockClear()
+    await type(id, 'après')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
+  })
+
+  async function expectAbandoned(chunks: string[], prepare: () => void = () => {}) {
+    const { host, terminals, typed, id, type } = await setup()
+    const release = terminals.holdInput(id)
+    await type(id, 'avant')
+    prepare()
+    const outcomes: boolean[] = []
+    for (const chunk of chunks) outcomes.push(await type(id, chunk).then(() => true, () => false))
+    expect(outcomes).toContain(false)
+    await expect(type(id, '\r')).rejects.toThrow(/point de reprise/)
+    release()
+    expect(host.send).not.toHaveBeenCalled()
+    expect(typed).not.toHaveBeenCalled()
+    await type(id, 'après')
+    expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
+  }
+
+  it('abandonne toute la saisie retenue quand un collage dépasse la taille, sans livraison partielle', async () => {
+    const paste = '\x1b[200~' + 'x'.repeat(MAX_HELD_INPUT_CHARS + 1024) + '\x1b[201~'
+    await expectAbandoned(chunksForWrite(paste))
+  })
+
+  it('abandonne toute la saisie retenue quand la capture dépasse la durée, sans livraison partielle', async () => {
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      await expectAbandoned(['\x1b[200~texte\x1b[201~'], () => clock.mockReturnValue(Date.now() + MAX_HOLD_MS + 1))
+    } finally {
+      clock.mockRestore()
+    }
   })
 })
