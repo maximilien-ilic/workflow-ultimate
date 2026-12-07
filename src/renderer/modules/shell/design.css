@@ -106,6 +106,9 @@ dialog::backdrop {
   font-size: 11px;
 }
 
+/* DESIGN.md §4 : icônes Lucide au trait de 1,5 px. */
+.lucide { stroke-width: 1.5; }
+
 [role='alert'] { color: var(--danger); }
 [role='alert']::before { content: '✕ ' / ''; }
 

@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { iconSize } from '../shell/icon-size'
 import { findCommands, registerCommand } from '../palette/commands'
 import { workspaceChoices, type Workspace, type WorkspaceChoice } from './workspace'
 
@@ -54,7 +55,7 @@ export function ProjectPicker({ workspace }: { workspace: Workspace }) {
     <dialog ref={dialog} className="command-palette" aria-label="Projets et worktrees">
       <h2>Projets et worktrees</h2>
       <div className="palette-search">
-        <Search aria-hidden="true" size={16} />
+        <Search aria-hidden="true" size={iconSize.medium} />
         <input
           ref={input}
           role="combobox"

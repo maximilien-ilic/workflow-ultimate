@@ -1,5 +1,6 @@
 import { Ellipsis, Trash2, Unlink } from 'lucide-react'
 import { useId, useRef } from 'react'
+import { iconSize } from '../shell/icon-size'
 
 type Action = (opener: HTMLButtonElement) => void
 
@@ -25,14 +26,14 @@ export function ProjectActionsMenu({ name, busy, onRemove, onDeleteWorktree }: {
     <>
       <button ref={trigger} type="button" className="project-icon" disabled={busy}
         aria-label={`Plus d’actions pour ${name}`} title="Plus d’actions" popoverTarget={id}>
-        <Ellipsis size={16} aria-hidden="true" />
+        <Ellipsis size={iconSize.medium} aria-hidden="true" />
       </button>
       <div className="project-menu" popover="auto" ref={menu} id={id}>
         {onDeleteWorktree && <button type="button" className="project-menu-danger" onClick={() => choose(onDeleteWorktree)}>
-          <Trash2 size={14} aria-hidden="true" /> Supprimer le worktree
+          <Trash2 size={iconSize.small} aria-hidden="true" /> Supprimer le worktree
         </button>}
         <button type="button" onClick={() => choose(onRemove)}>
-          <Unlink size={14} aria-hidden="true" /> Retirer {name}
+          <Unlink size={iconSize.small} aria-hidden="true" /> Retirer {name}
         </button>
       </div>
     </>

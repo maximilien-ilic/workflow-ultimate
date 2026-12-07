@@ -1,5 +1,6 @@
 import { Boxes, ChevronRight, PanelLeft, PanelRight, PencilLine, Plus, Sparkles, Users } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
+import { iconSize } from './icon-size'
 import { themeChoice } from '../../../shared/appearance-settings'
 import { panelCommandBindings } from '../../../shared/keybindings'
 import { maxPanelWidth, minPanelWidth } from '../../../shared/layout-defaults'
@@ -290,7 +291,7 @@ export function ShellLayout({
           ))}
         </nav>
         {selection && <p className="shell-branch" aria-label="Projet et branche">
-          <strong>{selection.project.name}</strong><ChevronRight aria-hidden="true" size={14} />
+          <strong>{selection.project.name}</strong><ChevronRight aria-hidden="true" size={iconSize.small} />
           <span>{worktreeLabel(selection.worktree)}</span>
         </p>}
         <AgentCounts />
@@ -311,7 +312,7 @@ export function ShellLayout({
         {dockActions.map(({ id, label, icon: Icon, needsWorktree }) => (
           <button key={id} type="button" aria-label={label} title={label}
             onClick={() => runCommand(id)} disabled={needsWorktree && !selection}>
-            <Icon aria-hidden="true" size={18} />
+            <Icon aria-hidden="true" size={iconSize.large} />
           </button>
         ))}
         <div className="shell-dock-rule" aria-hidden="true" />
@@ -323,7 +324,7 @@ export function ShellLayout({
               disabled={!ready || (side === 'right' && !rightAvailable)}
               aria-pressed={layout[side].visible && (side === 'left' || rightAvailable)}
               onClick={() => toggle(side)}>
-              <Icon aria-hidden="true" size={18} />
+              <Icon aria-hidden="true" size={iconSize.large} />
             </button>
           )
         })}
