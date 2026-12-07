@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
+import { entryModes, LS_TREE_BATCH_PATHS } from './project-read'
 import * as gitEnv from './git-env'
 import { AGENTS_MAX_LINES } from './project-template'
 import * as worktrees from './worktrees'
@@ -389,6 +390,36 @@ describe('branche de base', () => {
         spy.mockRestore()
       }
       expect(peak).toBe(1)
+    })
+
+    it('ne lance pas un processus Git par candidat : le nombre de lectures de la base ne dépend pas du nombre de dossiers', async () => {
+      const names = Array.from({ length: 30 }, (_, index) => `n${index}`)
+      for (const name of names) bigFolder(`src/${name}`)
+      commitAll()
+      git(repo, 'switch', '-q', '-c', 'locale')
+      const runGit = gitEnv.runGit
+      const calls: string[][] = []
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (readsBase(args) && args.some((arg) => arg.startsWith('src/n'))) calls.push(args)
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: [] })
+      } finally {
+        spy.mockRestore()
+      }
+      // Un groupe par profondeur (src/n*, puis src/n*/AGENTS.md), au lieu d'un processus par candidat.
+      expect(calls.length).toBeLessThanOrEqual(2)
+      expect(calls.every((args) => args.length - args.indexOf('--') - 1 <= LS_TREE_BATCH_PATHS)).toBe(true)
+    })
+
+    it('lit par groupes bornés les modes de la base, et ignore les chemins absents', async () => {
+      write('src/AGENTS.md', 'a\n')
+      write('docs', 'un fichier\n')
+      commitAll()
+      const absent = Array.from({ length: LS_TREE_BATCH_PATHS * 2 + 1 }, (_, index) => `absent/${index}`)
+      const modes = await entryModes(repo, git(repo, 'rev-parse', 'HEAD'), ['src', 'src/AGENTS.md', ...absent, 'docs', 'src/AGENTS.md/x'])
+      expect(Object.fromEntries(modes)).toEqual({ src: '040000', 'src/AGENTS.md': '100644', docs: '100644' })
     })
 
     it('traite une lecture Git en échec comme une vérification non aboutie, jamais comme un fichier absent', async () => {

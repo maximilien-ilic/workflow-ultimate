@@ -40,6 +40,36 @@ export async function entryMode(repo: string, ref: string, path: string): Promis
   return mode || null
 }
 
+// Plafond de chemins par commande ls-tree : borne la ligne de commande quand les chemins sont nombreux.
+export const LS_TREE_BATCH_PATHS = 200
+
+// ls-tree n'affiche pas un dossier quand un autre chemin demandé passe par lui : on groupe donc par profondeur
+// (deux chemins de même profondeur ne s'emboîtent jamais), puis par paquets bornés.
+function batchesByDepth(paths: string[]): string[][] {
+  const depths = new Map<number, string[]>()
+  for (const path of paths) {
+    const depth = path.split('/').length
+    const group = depths.get(depth) ?? []
+    group.push(path)
+    depths.set(depth, group)
+  }
+  return [...depths.values()].flatMap((group) =>
+    Array.from({ length: Math.ceil(group.length / LS_TREE_BATCH_PATHS) }, (_, index) =>
+      group.slice(index * LS_TREE_BATCH_PATHS, (index + 1) * LS_TREE_BATCH_PATHS)))
+}
+
+// Modes Git des chemins présents dans la révision (les absents n'ont pas d'entrée). Le nombre de commandes dépend
+// de la profondeur et du nombre de paquets, pas d'un processus par chemin. Une erreur de lecture est propagée :
+// elle ne veut jamais dire « absent ».
+export async function entryModes(repo: string, ref: string, paths: string[]): Promise<Map<string, string>> {
+  const modes = new Map<string, string>()
+  for (const batch of batchesByDepth(paths)) {
+    const listed = await gitAt(repo, ['ls-tree', '-z', ref, '--', ...batch])
+    for (const entry of listed.split('\0').filter(Boolean)) modes.set(entry.slice(entry.indexOf('\t') + 1), entry.slice(0, entry.indexOf(' ')))
+  }
+  return modes
+}
+
 export type FileContents = { text: string } | 'absent' | 'unreadable'
 type OpenFile = { handle: FileHandle } | 'absent' | 'unreadable'
 

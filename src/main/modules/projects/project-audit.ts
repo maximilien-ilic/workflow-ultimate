@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { MAX_AUDIT_FILES, structureCheckIds, type ProjectAuditItem, type ProjectBranch, type StructureCheckId } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
 import { NO_FSMONITOR, runGit } from './git-env'
-import { entryMode, MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
+import { entryModes, MAX_READ_BYTES, readRegular, refReader, resolveBaseRevision } from './project-read'
 import { AGENTS_MAX_LINES, detectTestCommand, render, templateFiles } from './project-template'
 import adr from './templates/ADR.md?raw'
 import folderAgents from './templates/FOLDER_AGENTS.md?raw'
@@ -175,17 +175,7 @@ async function checkAdr({ root }: Context): Promise<Check> {
 
 const TREE_MODE = '040000'
 
-// Un parent de la destination qui n'est pas un dossier sur la base (fichier, lien) empêche d'y écrire.
-// Lectures une à une : lancer des centaines de Git d'un coup épuise les descripteurs de fichiers.
-async function blockingParent(root: string, baseRevision: string, path: string, known: Map<string, string | null>): Promise<string | undefined> {
-  const parents = path.split('/').slice(0, -1).map((_, index, folders) => folders.slice(0, index + 1).join('/'))
-  for (const parent of parents) {
-    if (!known.has(parent)) known.set(parent, await entryMode(root, baseRevision, parent))
-    const mode = known.get(parent)
-    if (mode !== null && mode !== TREE_MODE) return parent
-  }
-  return undefined
-}
+const parentsOf = (path: string) => path.split('/').slice(0, -1).map((_, index, folders) => folders.slice(0, index + 1).join('/'))
 
 // Les fichiers s'ajoutent sur la révision de base : ceux qu'elle contient déjà, ou dont un parent y bloque, ne sont ni
 // proposés ni écrits. Le plafond du canal s'applique ensuite, sur ce qui reste à ajouter. Une lecture Git en échec
@@ -195,11 +185,12 @@ async function limitToBase(root: string, baseRevision: string | null, item: Chec
   if (!baseRevision) return unverified(item)
   const notes: string[] = []
   let templates: TemplateFile[] = []
-  const parents = new Map<string, string | null>()
+  // Un seul passage groupé sur la base : un parent qui n'y est pas un dossier (fichier, lien) empêche d'y écrire.
+  const modes = await entryModes(root, baseRevision, [...new Set(item.templates.flatMap(({ path }) => [...parentsOf(path), path]))])
   for (const file of item.templates) {
-    const blocking = await blockingParent(root, baseRevision, file.path, parents)
+    const blocking = parentsOf(file.path).find((parent) => modes.has(parent) && modes.get(parent) !== TREE_MODE)
     if (blocking) notes.push(`${blocking} n’est pas un dossier sur la branche de base : ${file.path} est à ajouter à la main.`)
-    else if ((await entryMode(root, baseRevision, file.path)) !== null)
+    else if (modes.has(file.path))
       notes.push(`${file.path} est présent sur la branche de base, absent du checkout.`)
     else templates.push(file)
   }
