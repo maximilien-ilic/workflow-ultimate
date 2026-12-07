@@ -30,9 +30,11 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
   const titles = new Map(sessions.map(([, info]) => [info.sessionId, info.title]))
   const prompts = scheduled.filter(({ kind }) => kind === 'prompt')
   // Le plafond ne vaut que pour les résultats terminés : il ne dépend pas du nombre d'envois en attente.
+  const results = prompts.filter(({ state }) => state !== 'pending')
+    .sort((a, b) => Number(b.state === 'missed') - Number(a.state === 'missed'))
   const items = [
     ...prompts.filter(({ state }) => state === 'pending'),
-    ...prompts.filter(({ state }) => state !== 'pending').slice(0, SHOWN_ITEMS),
+    ...results.slice(0, SHOWN_ITEMS),
   ]
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
