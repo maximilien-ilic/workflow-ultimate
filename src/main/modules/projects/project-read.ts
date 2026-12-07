@@ -33,10 +33,6 @@ export function refReader(repo: string, ref: string): Reader {
   }
 }
 
-export async function existsAtRef(repo: string, ref: string, path: string): Promise<boolean> {
-  return (await gitAt(repo, ['ls-tree', '--name-only', ref, '--', path]).catch(() => '')) !== ''
-}
-
 // Mode Git de l'entrée dans la révision (040000 dossier, 100644 fichier, 120000 lien), null si absente.
 // Une erreur de lecture est propagée : elle ne veut jamais dire « absente ».
 export async function entryMode(repo: string, ref: string, path: string): Promise<string | null> {

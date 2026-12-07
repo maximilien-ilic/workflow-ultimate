@@ -350,6 +350,23 @@ describe('branche de base', () => {
   describe('lectures de la base', () => {
     const readsBase = (args: string[]) => args.includes('ls-tree') && args.includes(git(repo, 'rev-parse', 'main'))
 
+    it('ne propose aucune correction lorsque la résolution de la révision de base échoue', async () => {
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (args.includes('rev-parse') && args.includes('refs/heads/main^{commit}')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const items = await auditProject(repo)
+        expect(items.every(({ files }) => files.length === 0)).toBe(true)
+        expect(items.find(({ id }) => id === 'agents')?.detail).toContain('n’a pas abouti')
+        await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/n’a pas abouti/)
+        expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     it('lit la base une commande Git à la fois, pour ne pas épuiser les descripteurs de fichiers', async () => {
       for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) bigFolder(`src/${name}`)
       commitAll()
