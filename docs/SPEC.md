@@ -93,7 +93,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Prompts programmés : un prompt est envoyé à une session ouverte (agent disponible) à l’heure choisie, seulement si l’appli est ouverte. Si la programmation est refusée, le formulaire conserve le brouillon et affiche le motif. Une confirmation efface le texte du brouillon soumis s’il n’a pas été modifié. Une heure manquée (appli fermée, heure tombée pendant la veille de la machine d’après `powerMonitor`, agent occupé) est signalée dans l’Accueil et jamais rattrapée en silence. Un seul essai. Une demande d’annulation après le début de l’envoi est refusée et le résultat de l’envoi est conservé.
   Seules les sessions dont le processus est encore actif sont proposées. Si la session choisie disparaît, le formulaire conserve le texte et l’heure et demande de choisir un destinataire.
 - Résumé d’absence : au retour de la fenêtre après au moins 5 minutes, un encart liste les questions, fins, erreurs, PR et résultats de CI survenus pendant l’absence, d’après un journal local conservé 7 jours (SQLite, migration 016).
-- L’Accueil liste tous les envois en attente et permet de les annuler, même si leur session est fermée. Il indique l’état et le motif des reprises récentes manquées ou échouées.
+- L’Accueil liste tous les envois en attente et permet de les annuler, même si leur session est fermée. Parmi les résultats récents des prompts programmés, les envois manqués et leur motif s’affichent en priorité. Il indique l’état et le motif des reprises récentes manquées ou échouées.
 
 ### review
 - Diff du worktree par rapport à sa base (éditeur Monaco en mode diff), fichier par fichier, avec un raccourci pour passer au fichier modifié suivant.

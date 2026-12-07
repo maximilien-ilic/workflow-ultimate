@@ -165,6 +165,47 @@ test('l’Accueil montre un envoi manqué avec son motif même avec huit envois 
   }
 })
 
+test('l’Accueil signale le prompt échu au redémarrage malgré huit annulations plus récentes', async () => {
+  const initial = await _electron.launch(electronOptions(dir))
+  await initial.firstWindow()
+  await initial.close()
+
+  const sessionId = 'c0a80101-0000-4000-8000-000000000004'
+  const now = Date.now()
+  {
+    using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'))
+    db.prepare(`
+      INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at)
+      VALUES (?, 'claude-code', ?, 'done', ?, ?)
+    `).run(sessionId, dir, now, now)
+    const schedule = db.prepare(`
+      INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at)
+      VALUES (?, 'prompt', ?, ?, ?, ?)
+    `)
+    const tomorrow = now + 24 * 60 * 60 * 1000
+    schedule.run(sessionId, 'Prompt échu appli fermée', now - 1000, 'pending', now - 2000)
+    for (let index = 1; index <= 8; index++)
+      schedule.run(sessionId, `Prompt annulé ${index}`, tomorrow, 'cancelled', now)
+    schedule.run(sessionId, 'Prompt encore en attente', tomorrow, 'pending', now)
+  }
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    const prompts = page.getByRole('region', { name: 'Prompts programmés' })
+    const missed = prompts.getByRole('alert')
+    await expect(missed).toContainText('Prompt échu appli fermée')
+    await expect(missed).toContainText('L’application était fermée à l’heure prévue')
+    await expect(prompts.getByRole('listitem').filter({ hasText: 'Prompt annulé' })).toHaveCount(7)
+    const pending = prompts.getByRole('listitem').filter({ hasText: 'Prompt encore en attente' })
+    await pending.getByRole('button', { name: 'Annuler' }).click()
+    await expect(prompts.getByRole('button', { name: 'Annuler' })).toHaveCount(0)
+    await expect(missed).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
 function stopQuotaFixture(pid: number): void {
   try {
     process.kill(pid, 'SIGKILL')
