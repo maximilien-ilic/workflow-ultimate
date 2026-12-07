@@ -192,13 +192,14 @@ async function blockingParent(root: string, baseRevision: string, path: string, 
 // lève une erreur : elle n'est jamais prise pour un fichier absent.
 async function limitToBase(root: string, baseRevision: string | null, item: Check): Promise<Check> {
   if (!item.templates.length) return item
+  if (!baseRevision) return unverified(item)
   const notes: string[] = []
   let templates: TemplateFile[] = []
   const parents = new Map<string, string | null>()
   for (const file of item.templates) {
-    const blocking = baseRevision ? await blockingParent(root, baseRevision, file.path, parents) : undefined
+    const blocking = await blockingParent(root, baseRevision, file.path, parents)
     if (blocking) notes.push(`${blocking} n’est pas un dossier sur la branche de base : ${file.path} est à ajouter à la main.`)
-    else if (baseRevision && (await entryMode(root, baseRevision, file.path)) !== null)
+    else if ((await entryMode(root, baseRevision, file.path)) !== null)
       notes.push(`${file.path} est présent sur la branche de base, absent du checkout.`)
     else templates.push(file)
   }
@@ -243,11 +244,9 @@ export async function auditProject(root: string): Promise<ProjectAuditItem[]> {
 // Le renderer donne un identifiant et, s'il les a, les fichiers présentés : les fichiers viennent d'un nouvel examen,
 // limité à ce point, et la correction est refusée si cette liste diffère de celle que l'utilisateur a vue.
 export async function applyAuditFix(root: string, workspaces: string, id: StructureCheckId, shown?: string[]): Promise<ProjectBranch> {
-  const baseRevision = await resolveBaseRevision(root)
+  const baseRevision = await resolveBaseRevision(root).catch(rejectUnverified)
   const found = await checks[id](await contextOf(root, baseRevision))
-  const item = await limitToBase(root, baseRevision, found).catch((cause: unknown) => {
-    throw new Error('La vérification sur la branche de base n’a pas abouti : rien n’a été écrit.', { cause })
-  })
+  const item = await limitToBase(root, baseRevision, found).catch(rejectUnverified)
   if (shown && shown.join('\0') !== item.files.join('\0'))
     throw new Error(`Le bilan est périmé : la branche de base a changé depuis son affichage. Relancez le bilan. ${item.detail}`)
   if (!item.templates.length) throw new Error(`Aucune correction automatique pour ce point. ${item.detail}`)
@@ -257,4 +256,8 @@ export async function applyAuditFix(root: string, workspaces: string, id: Struct
     message: `chore: ajouter ${item.files.join(', ')}`,
     files: item.templates,
   })
+}
+
+function rejectUnverified(cause: unknown): never {
+  throw new Error('La vérification sur la branche de base n’a pas abouti : rien n’a été écrit.', { cause })
 }
