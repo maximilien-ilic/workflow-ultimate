@@ -76,7 +76,8 @@ export function ProjectRestructure({ project, open, onClose, select, refresh }: 
       <p>L’agent lit le projet sans rien modifier et propose une carte de migration. Rien n’est supprimé : les fichiers morts vont dans <code>_archive/</code>.</p>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{busy}</p>}
-      {rows.length === 0 && !result && (
+      {/* Une carte refusée (expirée, base modifiée) reste affichée : l'erreur ouvre aussi la relance de l'analyse. */}
+      {(rows.length === 0 || error) && !result && (
         <p>
           <label>
             Agent{' '}
@@ -85,7 +86,9 @@ export function ProjectRestructure({ project, open, onClose, select, refresh }: 
               <option value="codex">{agentLabel.codex}</option>
             </select>
           </label>{' '}
-          <button type="button" disabled={!!busy || !projectId} onClick={() => void analyse()}>Analyser avec l’agent</button>
+          <button type="button" disabled={!!busy || !projectId} onClick={() => void analyse()}>
+            {rows.length ? 'Relancer l’analyse' : 'Analyser avec l’agent'}
+          </button>
         </p>
       )}
       {rows.length > 0 && !result && (
