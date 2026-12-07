@@ -11,29 +11,30 @@ const statusLabel: Record<PromptSendResult['status'], string> = {
 export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) {
   const draft = useSyncExternalStore(promptDraft.subscribe, promptDraft.get)
   const [confirming, setConfirming] = useState(false)
-  const sending = useSyncExternalStore(promptDraft.subscribe, promptDraft.isSending)
-  const [results, setResults] = useState<PromptSendResult[]>([])
-  const [error, setError] = useState('')
-  const titles = new Map(targets.map(([, info]) => [info.sessionId, info.title]))
+  const { sending, results, error } = useSyncExternalStore(promptDraft.subscribe, promptDraft.getBatch)
   const count = targets.length
 
   function send() {
+    const titles = new Map(targets.map(([, info]) => [info.sessionId, info.title]))
     setConfirming(false)
-    promptDraft.setSending(true)
-    setError('')
+    promptDraft.setBatch({ sending: true, results: [], error: '' })
     void window.wu.invoke('agentQueue:sendMany', {
-      sessionIds: targets.map(([, info]) => info.sessionId), expectedCount: count, body: draft.text,
+      sessionIds: [...titles.keys()], expectedCount: count, body: draft.text,
     }).then((sent) => {
-      setResults(sent)
       if (promptDraft.get() === draft && sent.every(({ status }) => status !== 'refused')) promptDraft.set('')
-    }, (reason: unknown) => setError(String(reason))).finally(() => promptDraft.setSending(false))
+      const results = sent.map((result) => ({ ...result, title: titles.get(result.sessionId) ?? result.sessionId }))
+      promptDraft.setBatch({ sending: false, results })
+    }, (reason: unknown) => promptDraft.setBatch({ sending: false, error: String(reason) }))
   }
 
   return (
     <section className="agent-prompt-send" aria-label="Envoyer un prompt">
       <label>
         Prompt
-        <textarea value={draft.text} rows={4} onChange={(event) => { promptDraft.set(event.target.value); setResults([]) }} />
+        <textarea value={draft.text} rows={4} onChange={(event) => {
+          promptDraft.set(event.target.value)
+          promptDraft.setBatch({ results: [] })
+        }} />
       </label>
       {confirming ? (
         <p role="alertdialog" aria-label="Confirmer l’envoi">
@@ -50,8 +51,8 @@ export function PromptSendForm({ targets }: { targets: [string, AgentInfo][] }) 
       {error && <p role="alert">{error}</p>}
       {results.length > 0 && (
         <ul aria-label="Résultat par agent">
-          {results.map(({ sessionId, status, message }) => (
-            <li key={sessionId}>{titles.get(sessionId) ?? sessionId} : {statusLabel[status]}{message ? ` — ${message}` : ''}</li>
+          {results.map(({ sessionId, title, status, message }) => (
+            <li key={sessionId}>{title} : {statusLabel[status]}{message ? ` — ${message}` : ''}</li>
           ))}
         </ul>
       )}
