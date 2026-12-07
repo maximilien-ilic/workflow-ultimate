@@ -146,6 +146,17 @@ export const ipcRequestSchemas = {
   'projects:removeChecked': z.object({ id: z.uuid(), confirmedTaskCount: z.number().int().nonnegative().optional() }).strict(),
   // Ouvre le sélecteur de dossier du système : `repo` ajoute un dépôt, `scan` ajoute tous ceux trouvés dedans.
   'projects:pick': z.object({ mode: z.enum(['repo', 'scan']) }).strict(),
+  // Création de projet (#578) : canaux additifs. `allowNested` confirme un dépôt imbriqué dans un dépôt parent.
+  'projects:inspectFolder': z.strictObject({ path: absolutePath }),
+  'projects:init': z.strictObject({ path: absolutePath, allowNested: z.boolean() }),
+  'projects:newDefaults': z.strictObject({}),
+  'projects:pickFolder': z.strictObject({}),
+  'projects:create': z.strictObject({
+    parent: absolutePath,
+    name: z.string().max(200),
+    template: z.boolean(),
+    allowNested: z.boolean(),
+  }),
   'projects:orcaPreview': z.object({ manual: z.boolean() }).strict(),
   'projects:orcaImport': z
     .object({
@@ -460,6 +471,8 @@ export type ChangedFile = {
   path: string
   oldPath?: string
 }
+// `repoRoot` : le dépôt qui contient le dossier (lui-même pour un dépôt), null s'il n'est dans aucun.
+export type FolderInspection = { kind: 'git' | 'bare' | 'plain'; repoRoot: string | null }
 export type PickResult = { added: Project[]; rejected: { path: string; reason: string }[] }
 // Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
 export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }
@@ -495,6 +508,11 @@ interface IpcResponses {
   'projects:remove': null
   'projects:removeChecked': { removed: boolean; taskCount: number }
   'projects:pick': PickResult
+  'projects:inspectFolder': FolderInspection
+  'projects:init': Project
+  'projects:newDefaults': { parent: string }
+  'projects:pickFolder': string | null
+  'projects:create': Project
   'projects:orcaPreview': OrcaImport | null
   'projects:orcaImport': PickResult & { activeWorktree: string | null }
   'projects:orcaDismiss': null

@@ -1,4 +1,4 @@
-import { Boxes, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
+import { Boxes, FolderGit2, FolderOpen, FolderPlus, GitBranchPlus, Sparkles, Terminal } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
@@ -89,7 +89,7 @@ export function ProjectSidebar({ workspace, picker }: {
   }
 
   async function report(result: PickResult) {
-    setMessages(result.rejected.map(({ path, reason }) => `${path} : ${reason}`))
+    setMessages(await picker.offerInit(result.rejected))
     await refresh()
   }
 
@@ -241,6 +241,10 @@ export function ProjectSidebar({ workspace, picker }: {
         <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Scanner un dossier…"
           title="Scanner un dossier…" onClick={() => void picker.pick('scan', 'sidebar')}>
           <FolderOpen size={iconSize.medium} aria-hidden="true" />
+        </button>
+        <button type="button" className="project-icon" disabled={busy || picker.pending} aria-label="Nouveau projet…"
+          title="Nouveau projet…" onClick={() => picker.setNewOpen(true)}>
+          <FolderGit2 size={iconSize.medium} aria-hidden="true" />
         </button>
         {selected && <button type="button" className="project-icon" disabled={busy}
           aria-expanded={creating} aria-label="Créer un worktree…" title="Créer un worktree…"

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PickResult } from '../../../shared/ipc'
 import { registerCommand } from '../palette/commands'
+
+// Un dossier qui n'est pas un dépôt : l'appli propose d'y initialiser Git au lieu d'une erreur.
+export type InitOffer = { path: string; repoRoot: string | null }
 
 export const projectPickActions = [
   { mode: 'repo', id: 'projects.add', title: 'Ajouter un dépôt…', keybinding: 'Ctrl+Alt+Shift+I' },
@@ -10,6 +14,21 @@ export function useProjectPicker(refresh: () => Promise<void>) {
   const [pending, setPending] = useState(false)
   const [messages, setMessages] = useState<string[]>([])
   const [source, setSource] = useState<'sidebar' | 'atelier'>('sidebar')
+  const [offers, setOffers] = useState<InitOffer[]>([])
+  const [newOpen, setNewOpen] = useState(false)
+
+  // Garde en messages les refus qui n'ont pas de remède ; les dossiers sans dépôt deviennent des propositions.
+  const offerInit = useCallback(async (rejected: PickResult['rejected']): Promise<string[]> => {
+    const kept: string[] = []
+    const found: InitOffer[] = []
+    for (const { path, reason } of rejected) {
+      const inspection = await window.wu.invoke('projects:inspectFolder', { path }).catch(() => null)
+      if (inspection?.kind === 'plain') found.push({ path, repoRoot: inspection.repoRoot })
+      else kept.push(`${path} : ${reason}`)
+    }
+    setOffers((current) => [...current, ...found])
+    return kept
+  }, [])
 
   const picking = useRef(false)
   const pick = useCallback(async (mode: 'repo' | 'scan', origin: 'sidebar' | 'atelier') => {
@@ -20,7 +39,7 @@ export function useProjectPicker(refresh: () => Promise<void>) {
     setPending(true)
     try {
       const result = await window.wu.invoke('projects:pick', { mode })
-      setMessages(result.rejected.map(({ path, reason }) => `${path} : ${reason}`))
+      setMessages(await offerInit(result.rejected))
       await refresh()
     } catch (cause) {
       setMessages([String(cause)])
@@ -28,7 +47,7 @@ export function useProjectPicker(refresh: () => Promise<void>) {
       picking.current = false
       setPending(false)
     }
-  }, [refresh])
+  }, [refresh, offerInit])
 
   useEffect(() => {
     const unregister = projectPickActions.map((action) => registerCommand({
@@ -38,5 +57,16 @@ export function useProjectPicker(refresh: () => Promise<void>) {
     return () => unregister.forEach((remove) => remove())
   }, [pick])
 
-  return { pending, source, messages, pick }
+  useEffect(
+    () => registerCommand({ id: 'projects.new', title: 'Nouveau projet…', run: () => setNewOpen(true) }),
+    [],
+  )
+
+  return {
+    pending, source, messages, pick, offerInit,
+    offer: offers[0],
+    dismissOffer: () => setOffers((current) => current.slice(1)),
+    newOpen,
+    setNewOpen,
+  }
 }

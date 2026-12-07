@@ -34,7 +34,7 @@ export async function ensureDirectory(root: string, directory: string): Promise<
 }
 
 // Écrit sans jamais remplacer : un fichier présent, ou un dossier parent douteux, est ignoré.
-async function writeNew(root: string, file: TemplateFile): Promise<boolean> {
+export async function writeNew(root: string, file: TemplateFile): Promise<boolean> {
   if (!(await ensureDirectory(root, dirname(file.path)))) return false
   try {
     await writeFile(join(root, file.path), file.content, { flag: 'wx' })

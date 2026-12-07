@@ -1,0 +1,90 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { _electron, expect, type ElectronApplication } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, stdio: 'pipe' }).toString().trim()
+
+// Le sélecteur de dossier du système n'est pas pilotable : il répond le dossier donné.
+const chooseFolder = (app: ElectronApplication, path: string) =>
+  app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as typeof dialog.showOpenDialog
+  }, path)
+
+test('un dossier sans dépôt propose « Initialiser un dépôt Git ici », sans rien commiter', async ({ profileDir }) => {
+  const folder = join(profileDir, 'CV_Stage')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'cv.txt'), 'mon cv')
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await chooseFolder(app, folder)
+    await page.getByRole('button', { name: 'Ajouter un dépôt…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Initialiser un dépôt Git' })
+    await expect(dialog).toContainText('Rien n’est commité')
+    await expect(page.getByText('n\'est pas un dépôt git')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Initialiser un dépôt Git ici' }).click()
+    await expect(page.getByRole('treeitem', { name: 'CV_Stage', exact: true })).toBeVisible()
+    expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
+    expect(git(folder, 'status', '--porcelain')).toBe('?? cv.txt')
+    expect(() => git(folder, 'rev-parse', '--verify', 'HEAD')).toThrow()
+  } finally {
+    await app.close()
+  }
+})
+
+test('« Nouveau projet… » crée le dossier, git init, le gabarit non commité, puis ajoute le projet', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Nouveau projet…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await expect(dialog.getByLabel('Dossier parent')).toHaveValue(join(profileDir, 'home', 'orca', 'projects'))
+    await dialog.getByLabel('Nom du projet').fill('a/b')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Nom de projet invalide')
+
+    await dialog.getByLabel('Nom du projet').fill('mon-appli')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    await expect(page.getByRole('treeitem', { name: 'mon-appli', exact: true })).toBeVisible()
+
+    const folder = join(profileDir, 'home', 'orca', 'projects', 'mon-appli')
+    expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
+    expect(readFileSync(join(folder, 'CLAUDE.md'), 'utf8')).toContain('@AGENTS.md')
+    expect(existsSync(join(folder, 'docs/SPEC.md'))).toBe(true)
+    expect(() => git(folder, 'rev-parse', '--verify', 'HEAD')).toThrow()
+
+    await page.keyboard.press('Control+Shift+p')
+    await page.getByRole('combobox', { name: 'Rechercher une commande' }).fill('Nouveau projet')
+    await page.keyboard.press('Enter')
+    await dialog.getByLabel('Nom du projet').fill('mon-appli')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('existe déjà')
+    expect(readFileSync(join(folder, 'AGENTS.md'), 'utf8')).toContain('mon-appli')
+  } finally {
+    await app.close()
+  }
+})
+
+test('un dossier parent situé dans un dépôt propose d’ajouter ce dépôt', async ({ profileDir }) => {
+  const outer = join(profileDir, 'outer')
+  mkdirSync(outer)
+  git(outer, 'init', '-qb', 'main')
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Nouveau projet…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await dialog.getByLabel('Dossier parent').fill(outer)
+    await dialog.getByLabel('Nom du projet').fill('imbrique')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    await expect(dialog.getByRole('alert')).toContainText(`dépôt ${outer}`)
+    expect(existsSync(join(outer, 'imbrique'))).toBe(false)
+    await dialog.getByRole('button', { name: 'Ajouter le dépôt parent' }).click()
+    await expect(page.getByRole('treeitem', { name: 'outer', exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})

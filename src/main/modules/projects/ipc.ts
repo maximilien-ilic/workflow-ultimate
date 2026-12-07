@@ -1,10 +1,13 @@
 import { BrowserWindow, dialog } from 'electron'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { IpcResponse, PickResult } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { readAppSettings } from '../shell/settings'
 import { gitStatus } from './git-status'
 import { registerOrcaImport } from './orca-import-ipc'
+import { createProject, initProject, inspectFolder } from './project-create'
 import { applyAuditFix, auditProject } from './project-audit'
 import { applyTemplate, previewTemplate } from './project-template'
 import { addProject, checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
@@ -18,6 +21,9 @@ import {
 } from './worktrees'
 
 export const projectWorkspaces = () => readAppSettings().orcaImport?.workspaces ?? defaultWorkspaces()
+
+// Dossier parent proposé pour un nouveau projet : les workspaces configurés, sinon ~/orca/projects.
+export const newProjectParent = () => readAppSettings().orcaImport?.workspaces ?? join(homedir(), 'orca', 'projects')
 
 // Lancer tous les sous-processus d'un coup retarde le traitement des autres IPC.
 const WORKTREE_STATUS_CONCURRENCY = 8
@@ -58,6 +64,16 @@ export function registerProjectHandlers(db: DatabaseSync): void {
   handle('projects:add', ({ path }) => addProject(db, path))
   const taskCount = db.prepare('SELECT COUNT(*) AS total FROM tasks WHERE project_id = ?')
   const countTasks = (id: string) => Number(taskCount.get(id)?.total)
+  handle('projects:inspectFolder', ({ path }) => inspectFolder(path))
+  handle('projects:init', ({ path, allowNested }) => initProject(db, path, { allowNested }))
+  handle('projects:newDefaults', () => ({ parent: newProjectParent() }))
+  handle('projects:create', (request) => createProject(db, request))
+  handle('projects:pickFolder', async () => {
+    const options: Electron.OpenDialogOptions = { title: 'Choisir le dossier parent', properties: ['openDirectory', 'createDirectory'] }
+    const parent = BrowserWindow.getFocusedWindow()
+    const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    return canceled ? null : (filePaths[0] ?? null)
+  })
   handle('projects:remove', ({ id }) => {
     if (countTasks(id) > 0) throw new Error('Il faut confirmer la suppression des tâches de ce projet.')
     removeProject(db, id)
