@@ -52,3 +52,14 @@ it('n’applique une analyse qu’une seule fois', async () => {
   await expect(call('projects:restructureApply', { projectId, planId, indexes: [0] })).rejects.toThrow(/relancez l’analyse/)
   expect(applyRestructure).toHaveBeenCalledTimes(1)
 })
+
+it('après un refus de la base, une nouvelle analyse a son propre identifiant et l’ancien reste refusé', async () => {
+  const { planId: stale } = await plan()
+  vi.mocked(applyRestructure).mockRejectedValueOnce(new Error('La branche de base a changé depuis l’analyse'))
+  await expect(call('projects:restructureApply', { projectId, planId: stale, indexes: [0] })).rejects.toThrow(/base a changé/)
+  const { planId: fresh } = await plan()
+  expect(fresh).not.toBe(stale)
+  await expect(call('projects:restructureApply', { projectId, planId: stale, indexes: [0] })).rejects.toThrow(/relancez l’analyse/)
+  await call('projects:restructureApply', { projectId, planId: fresh, indexes: [0] })
+  expect(applyRestructure).toHaveBeenCalledTimes(2)
+})
