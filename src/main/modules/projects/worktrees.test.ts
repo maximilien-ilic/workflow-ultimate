@@ -79,6 +79,26 @@ describe('worktrees', () => {
     expect(git(path, 'branch', '--show-current').trim()).toBe('existante')
   })
 
+  it('évite aussi un lien symbolique vers un autre dépôt', async () => {
+    const other = join(dir, 'autre')
+    git(dir, 'clone', repo, other)
+    mkdirSync(workspaces)
+    symlinkSync(other, join(workspaces, 'app'))
+
+    const path = await createWorktree(repo, workspaces, { branch: 'feat/sujet' })
+
+    expect(await listWorktrees(repo)).toContainEqual({ path, branch: 'feat/sujet', main: false })
+    expect(git(other, 'status', '--porcelain')).toBe('')
+  })
+
+  it('refuse un dossier de workspaces dans un dépôt avant de créer le moindre dossier', async () => {
+    const nested = join(repo, 'workspaces')
+
+    await expect(createWorktree(repo, nested, { branch: 'feat/sujet' })).rejects.toThrow(/dans un dépôt Git/)
+    expect(existsSync(nested)).toBe(false)
+    expect(await listWorktrees(repo)).toEqual([{ path: repo, branch: 'main', main: true }])
+  })
+
   it('refuse un nom de branche invalide', async () => {
     await expect(createWorktree(repo, workspaces, { branch: 'a..b', create: true })).rejects.toThrow(
       /invalide/,

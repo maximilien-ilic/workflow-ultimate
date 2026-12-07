@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { _electron, expect, test } from '@playwright/test'
 import { electronOptions } from './electron-profile'
 
@@ -18,14 +19,13 @@ const MAP = [
   { oldPath: 'notes/vieux.md', newPath: 'poubelle/vieux.md', role: 'dead', referrers: [] },
 ]
 
-// CLAUDE.md existe : la proposition automatique du gabarit (#469) ne gêne pas ce parcours.
-function makeRepo() {
+function makeRepo(withEntry = true) {
   const repo = join(dir, 'projet')
   mkdirSync(join(repo, 'notes'), { recursive: true })
   git(repo, 'init', '-qb', 'main')
   git(repo, 'config', 'user.name', 'Test')
   git(repo, 'config', 'user.email', 't@example.com')
-  writeFileSync(join(repo, 'CLAUDE.md'), '@AGENTS.md\n')
+  if (withEntry) writeFileSync(join(repo, 'CLAUDE.md'), '@AGENTS.md\n')
   writeFileSync(join(repo, 'README.md'), 'Le plan : notes/plan.md\n')
   writeFileSync(join(repo, 'notes/plan.md'), '# Plan\n')
   writeFileSync(join(repo, 'notes/vieux.md'), 'périmé\n')
@@ -34,22 +34,45 @@ function makeRepo() {
   return repo
 }
 
-test('l’agent propose, l’utilisateur coche, puis seule la ligne cochée est appliquée sur une branche dédiée', async () => {
-  const repo = makeRepo()
+test('après l’import du dossier parent depuis Orca, les trois corrections préservent le dépôt principal', async () => {
+  const repo = makeRepo(false)
+  const profile = join(dir, 'config/orca/profiles/default')
+  mkdirSync(profile, { recursive: true })
+  const fixture = new DatabaseSync(join(profile, 'profile-state.db'))
+  fixture.exec('CREATE TABLE profile_state_documents (domain TEXT PRIMARY KEY, payload TEXT)')
+  const insert = fixture.prepare('INSERT INTO profile_state_documents VALUES (?, ?)')
+  insert.run('repos', JSON.stringify([{ path: repo, id: 'projet', kind: 'git' }]))
+  insert.run('settings', JSON.stringify({ workspaceDir: dir }))
+  fixture.close()
+
   // L'agent simulé imprime la carte, comme `claude --print` le ferait.
   const agent = join(dir, 'agent')
   writeFileSync(agent, `#!/bin/sh\ncat <<'EOF'\nVoici la carte :\n${JSON.stringify(MAP)}\nEOF\n`, { mode: 0o700 })
-  const app = await _electron.launch(electronOptions(dir, { WU_CLAUDE_BIN: agent }))
+  writeFileSync(join(dir, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const app = await _electron.launch(electronOptions(dir, {
+    PATH: dir + ':' + process.env.PATH,
+    WU_CLAUDE_BIN: agent,
+    WU_CODEX_BIN: '/bin/false',
+  }))
   const page = await app.firstWindow()
   try {
-    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
-    await page.reload()
-    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    const importDialog = page.getByRole('dialog', { name: 'Importer depuis Orca' })
+    await expect(importDialog.getByRole('checkbox', { name: /Utiliser le dossier des workspaces/ })).toBeChecked()
+    await importDialog.getByRole('button', { name: 'Importer', exact: true }).click()
+    const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
+    await tree.getByRole('treeitem', { name: 'main', level: 2 }).click()
+    const template = page.getByRole('region', { name: 'Gabarit du projet' })
+    await template.getByRole('button', { name: 'Créer la branche' }).click()
+    await expect(template.getByRole('status')).toContainText('chore/structure-projet')
+
     await page.getByRole('button', { name: /^Commandes/ }).click()
     const search = page.getByRole('combobox', { name: /commande/i })
     await search.fill('Bilan de structure')
     await search.press('Enter')
-    await page.getByRole('dialog', { name: /Bilan de structure/ }).getByRole('button', { name: 'Restructurer avec un agent' }).click()
+    const audit = page.getByRole('dialog', { name: /Bilan de structure/ })
+    await audit.getByRole('button', { name: 'Corriger : Un dossier specs/ pour les specs par tâche' }).click()
+    await expect(audit.getByRole('status')).toContainText('chore/structure-task-specs')
+    await audit.getByRole('button', { name: 'Restructurer avec un agent' }).click()
 
     const dialog = page.getByRole('dialog', { name: /Restructurer/ })
     await dialog.getByRole('button', { name: 'Analyser avec l’agent' }).click()
@@ -58,7 +81,7 @@ test('l’agent propose, l’utilisateur coche, puis seule la ligne cochée est 
     await expect(rows.nth(1)).toContainText('_archive/notes/vieux.md')
     const apply = dialog.getByRole('button', { name: /^Appliquer et ouvrir la PR/ })
     await expect(apply).toBeDisabled()
-    expect(git(repo, 'branch', '--list')).toBe('* main')
+    expect(git(repo, 'branch', '--list', 'chore/restructure-icm')).toBe('')
 
     await rows.first().getByRole('checkbox').check()
     await apply.click()
