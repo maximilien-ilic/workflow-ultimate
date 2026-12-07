@@ -69,7 +69,8 @@ export async function changedFiles(repo: string) {
   return { base, mergeBase, files, head, headFiles }
 }
 
-const MAX_BYTES = 2 * 1024 * 1024
+const MAX_FILE_MIB = 2
+const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
 
 export function insideWorktree(repo: string, path: string): string {
   const full = resolve(repo, path)
@@ -79,11 +80,11 @@ export function insideWorktree(repo: string, path: string): string {
   return rel
 }
 
-const looksBinary = (b: Buffer) => b.length > MAX_BYTES || b.subarray(0, 8000).includes(0)
+const looksBinary = (b: Buffer) => b.subarray(0, 8000).includes(0)
 
-const NO_DIFF = { binary: true, before: '', after: '' }
+const NO_DIFF = { binary: true, before: '', after: '' } as const
 const GIT_SHOW_TIMEOUT_MS = 10_000
-// Marqueur « trop gros » : un tampon dépassant la limite est traité comme un binaire.
+// Marqueur « trop gros » : un tampon dépassant la limite évite de charger la version entière.
 const TOO_LARGE = Buffer.alloc(MAX_BYTES + 1)
 
 const subprojectCommit = (sha: string) => Buffer.from(`Subproject commit ${sha}\n`)
@@ -110,10 +111,10 @@ async function readBefore(repo: string, mergeBase: string, path: string): Promis
   }
 }
 
-async function readSubmodule(repo: string, path: string): Promise<Buffer> {
+async function readSubmodule(repo: string, path: string): Promise<Buffer | null> {
   const entry = await runGit(repo, [...NO_FSMONITOR, '--literal-pathspecs', 'ls-files', '--stage', '-z', '--', path])
   const indexed = /^160000 ([a-f0-9]+) 0\t/.exec(entry)?.[1]
-  if (!indexed) return TOO_LARGE
+  if (!indexed) return null
 
   // Git compare le commit extrait au gitlink indexé, même si le contenu du sous-module est sale.
   const diff = await runGit(repo, [
@@ -150,16 +151,17 @@ async function withWorktreeEntry<T>(repo: string, path: string, read: (fullPath:
 
 // Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
 // sans jamais la suivre (elle pourrait pointer hors du worktree).
-export function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer> {
+export function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer | null> {
   return withWorktreeEntry(repo, path, async (fullPath) => {
     const info = await lstat(fullPath)
     if (info.isSymbolicLink()) return Buffer.from(await readlink(fullPath))
     if (info.isDirectory()) return await readSubmodule(repo, path)
-    if (!info.isFile() || info.size > maxBytes) return Buffer.alloc(maxBytes + 1)
+    if (!info.isFile()) return null
+    if (info.size > maxBytes) return Buffer.alloc(maxBytes + 1)
 
     const file = await open(fullPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      if (!(await file.stat()).isFile()) return Buffer.alloc(maxBytes + 1)
+      if (!(await file.stat()).isFile()) return null
       const buffer = Buffer.alloc(maxBytes + 1)
       let offset = 0
       while (offset < buffer.length) {
@@ -179,7 +181,7 @@ export async function worktreeFileFingerprint(repo: string, path: string) {
     const info = await lstat(fullPath)
     if (info.isSymbolicLink()) return ['lien', await readlink(fullPath)]
     if (info.isDirectory()) {
-      const content = await readSubmodule(repo, path)
+      const content = await readSubmodule(repo, path) ?? TOO_LARGE
       return ['dossier', createHash('sha256').update(content).digest('hex')]
     }
     if (!info.isFile()) return ['autre', info.mode]
@@ -205,13 +207,18 @@ export async function fileVersions(
   repo: string,
   mergeBase: string,
   file: ChangedFile,
-): Promise<{ binary: boolean; before: string; after: string }> {
+): Promise<
+  | { binary: true; before: string; after: string; omissionReason: string }
+  | { binary: false; before: string; after: string }
+> {
   const afterPath = insideWorktree(repo, file.path)
   const beforePath = file.oldPath ?? file.path
   insideWorktree(repo, beforePath) // refuse aussi un ancien chemin qui sortirait du worktree
   const before = file.status === 'added' ? Buffer.alloc(0) : await readBefore(repo, mergeBase, beforePath)
   const after = file.status === 'deleted' ? Buffer.alloc(0) : await readAfter(repo, afterPath)
-  // Binaire ou trop gros : rien n'est envoyé à l'éditeur de diff.
-  if (looksBinary(before) || looksBinary(after)) return NO_DIFF
+  if (!after) return { ...NO_DIFF, omissionReason: 'Type de fichier non pris en charge' }
+  if (before.length > MAX_BYTES || after.length > MAX_BYTES)
+    return { ...NO_DIFF, omissionReason: `Fichier de plus de ${MAX_FILE_MIB} Mio` }
+  if (looksBinary(before) || looksBinary(after)) return { ...NO_DIFF, omissionReason: 'Fichier binaire' }
   return { binary: false, before: before.toString('utf8'), after: after.toString('utf8') }
 }

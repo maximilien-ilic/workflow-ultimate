@@ -168,6 +168,7 @@ test('transmet les constats et les commentaires utilisateur ensemble sur demande
     '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-qm', 'Base',
   ])
   writeFileSync(join(repo, 'a.txt'), 'nouvelle ligne\n')
+  writeFileSync(join(repo, 'volumineux.txt'), 'ligne de remplissage\n'.repeat(150_000))
   writeFileSync(reviewer, `#!/bin/sh
 [ "$1" = exec ] || exit 1
 [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
@@ -194,6 +195,8 @@ printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression sim
     await expect(comments.getByText('Commentaire utilisateur', { exact: false })).toBeVisible()
     await comments.getByRole('button', { name: 'Faire relire' }).click()
     await expect(comments.getByText('1 constat(s), 1 ignoré(s).', { exact: true })).toBeVisible()
+    await expect(comments.getByRole('list', { name: 'Fichiers omis de la relecture' }))
+      .toContainText('volumineux.txt — Fichier de plus de 2 Mio')
     const finding = comments.getByRole('listitem').filter({ hasText: 'Régression simulée' })
     await expect(finding).toContainText('Relecteur Codex')
     await expect(finding).toContainText('Bloquant')

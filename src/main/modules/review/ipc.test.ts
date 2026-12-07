@@ -191,6 +191,47 @@ it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserv
   expect(agents.writeReview).toHaveBeenCalledOnce()
 })
 
+it('explique l’omission d’un texte trop gros, seul puis avec un petit diff', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-omissions-'))
+  const repo = realpathSync(directory.path)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  const large = 'volumineux.txt'
+  const text = 'ligne de remplissage\n'.repeat(150_000)
+  git('init', '-qb', 'main')
+  writeFileSync(join(repo, large), `ancien\n${text}`)
+  git('add', large)
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Initial')
+  writeFileSync(join(repo, large), `nouveau\n${text}`)
+
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const { id: projectId } = await addProject(db, repo)
+  const target = { projectId, worktreePath: repo, sessionId: randomUUID() }
+  agents.reviewAuthor.mockReturnValue('codex')
+  vi.mocked(runReadOnlyAgent).mockResolvedValue('[]')
+  registerReviewHandlers(db, agents, () => false, bins)
+
+  await expect(invoke('review:requestReview', target))
+    .rejects.toThrow(/Aucun diff exploitable.*Fichier de plus de 2 Mio/)
+  expect(runReadOnlyAgent).not.toHaveBeenCalled()
+
+  const small = join(repo, 'petit.txt')
+  writeFileSync(small, 'petit changement\n')
+  await expect(invoke('review:requestReview', target)).resolves.toEqual({
+    added: 0,
+    ignored: 0,
+    omittedFiles: [{ path: large, reason: 'Fichier de plus de 2 Mio' }],
+  })
+  expect(runReadOnlyAgent).toHaveBeenCalledExactlyOnceWith(
+    'claude-code', bins['claude-code'], expect.any(Array), repo, expect.stringContaining('+petit changement'),
+  )
+  expect(vi.mocked(runReadOnlyAgent).mock.calls[0]?.[4]).not.toContain(large)
+
+  writeFileSync(small, 'x'.repeat(1_000_000))
+  await expect(invoke('review:requestReview', target)).rejects.toThrow('Le diff est trop volumineux')
+  expect(runReadOnlyAgent).toHaveBeenCalledOnce()
+})
+
 it('refuse de lancer une relecture pendant la restauration du worktree', async () => {
   using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-restoring-'))
   const repo = realpathSync(directory.path)

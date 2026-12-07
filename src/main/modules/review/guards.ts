@@ -54,7 +54,7 @@ async function newFileText(repo: string, path: string, ref?: string): Promise<st
     return text.includes('\0') ? '' : text
   }
   const bytes = await readAfter(repo, path, LARGE_FILE_BYTES)
-  if (bytes.length > LARGE_FILE_BYTES) return undefined
+  if (!bytes || bytes.length > LARGE_FILE_BYTES) return undefined
   return bytes.includes(0) ? '' : bytes.toString('utf8')
 }
 

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempDisposable, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ReviewCommentSide } from '../../../shared/ipc'
+import type { ReviewCommentSide, ReviewOmittedFile } from '../../../shared/ipc'
 import type { TaskSize } from '../../../shared/task-size'
 import { runGit } from '../projects/git-env'
 import { changedFiles, fileVersions } from './changes'
@@ -51,22 +51,29 @@ export async function readReviewDiff(repo: string) {
   const { mergeBase, head, headFiles, files } = await changedFiles(repo)
   const againstHead = new Set(headFiles)
   const diff: DiffFile[] = []
+  const omittedFiles: ReviewOmittedFile[] = []
   let bytes = 0
   let lines = 0
   await using directory = await mkdtempDisposable(join(tmpdir(), 'wu-review-diff-'))
   for (const file of files) {
     const versions = await fileVersions(repo, againstHead.has(file.path) ? head : mergeBase, file)
-    if (versions.binary || versions.before === versions.after) continue
-    const raw = await gitPatch(directory.path, versions)
+    if (versions.binary) {
+      omittedFiles.push({ path: file.path, reason: versions.omissionReason })
+      continue
+    }
+    const raw = versions.before === versions.after ? '' : await gitPatch(directory.path, versions)
     const hunks = readHunks(raw)
-    if (!hunks.length) continue
+    if (!hunks.length) {
+      omittedFiles.push({ path: file.path, reason: 'Aucune ligne modifiée' })
+      continue
+    }
     const patch = `Fichier du diff : ${JSON.stringify(file.path)}\n${raw.slice(raw.indexOf('@@'))}`
     bytes += Buffer.byteLength(patch)
     if (bytes > MAX_DIFF_BYTES) throw new Error('Le diff est trop volumineux pour la relecture.')
     lines += hunks.reduce((total, hunk) => total + hunk.before.count + hunk.after.count, 0)
     diff.push({ path: file.path, oldPath: file.oldPath, patch, hunks, signature: signature(versions) })
   }
-  return { diff, size: diffSize(diff, lines) }
+  return { diff, size: diffSize(diff, lines), omittedFiles }
 }
 
 // Un constat n’est ancré que si les versions affichées pour son fichier sont encore les mêmes.

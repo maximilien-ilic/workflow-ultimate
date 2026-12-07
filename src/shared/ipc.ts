@@ -367,6 +367,7 @@ export type ReviewComment = {
   reviewer?: z.infer<typeof agentKind>; blocking?: boolean
   id: number; path: string; line: number; side: ReviewCommentSide | null; body: string; sentAt: number | null
 }
+export type ReviewOmittedFile = { path: string; reason: string }
 export type WorktreePrState = 'none' | 'open' | 'merged' | 'closed' | 'unknown'
 export type PullRequestCheck = { name: string; bucket: 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel' }
 export type PullRequestContext =
@@ -549,7 +550,7 @@ interface IpcResponses {
   'review:comments': ReviewComment[]
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
-  'review:requestReview': { added: number; ignored: number }
+  'review:requestReview': { added: number; ignored: number; omittedFiles?: ReviewOmittedFile[] }
   'review:mergeState': MergeState
   'review:mergePr': null
   'review:createPr': { url: string }

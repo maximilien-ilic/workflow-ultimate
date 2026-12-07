@@ -49,8 +49,12 @@ function parseFindings(output: string): ReviewFinding[] {
 }
 
 export async function requestReview(repo: string, reviewer: AgentKind, bins: Record<AgentKind, string>) {
-  const { diff, size } = await readReviewDiff(repo)
-  if (!diff.length) throw new Error('Aucune ligne modifiée à faire relire.')
+  const { diff, size, omittedFiles } = await readReviewDiff(repo)
+  if (!diff.length) {
+    if (!omittedFiles.length) throw new Error('Aucune ligne modifiée à faire relire.')
+    const reasons = [...new Set(omittedFiles.map(({ reason }) => reason))]
+    throw new Error(`Aucun diff exploitable à envoyer. ${reasons.join('. ')}.`)
+  }
   for (const file of diff) assertSafeReviewPatch(file)
   const spec = await specSection(repo)
   const models = reviewer === 'codex' ? await listCodexModels(bins.codex) : []
@@ -65,8 +69,8 @@ export async function requestReview(repo: string, reviewer: AgentKind, bins: Rec
     const { start, count } = hunk[side]
     return start <= line && line < start + count
   }))
-  if (!anchored.length) return { accepted: [], ignored: findings.length }
+  if (!anchored.length) return { accepted: [], ignored: findings.length, omittedFiles }
   const unchanged = await unchangedReviewFiles(repo, diff, new Set(anchored.map(({ path }) => path)))
   const accepted = anchored.filter(({ path }) => unchanged.has(path))
-  return { accepted, ignored: findings.length - accepted.length }
+  return { accepted, ignored: findings.length - accepted.length, omittedFiles }
 }
