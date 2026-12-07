@@ -21,28 +21,36 @@ export function ProjectNew({ open, setOpen, select, refresh }: Props) {
     if (open && element && !element.open) element.showModal()
   }, [open])
 
-  // Échap et « Annuler » sont ignorés pendant une création ; la fin d'une création ferme sans cette garde.
-  const busy = useRef(false)
+  // Échap et « Annuler » sont ignorés pendant une création. Chaque création pose son propre jeton et ne libère
+  // que lui : la fin tardive d'une création précédente ne peut pas désarmer la garde de la suivante.
+  const guard = useRef<object | null>(null)
+  const begin = () => {
+    const token = {}
+    guard.current = token
+    return () => {
+      if (guard.current === token) guard.current = null
+    }
+  }
   function close() {
     dialog.current?.close()
     setOpen(false)
   }
   const cancel = () => {
-    if (!busy.current) close()
+    if (!guard.current) close()
   }
 
   return (
     <dialog ref={dialog} aria-label="Nouveau projet" onCancel={(event) => { event.preventDefault(); cancel() }}>
       <h2>Nouveau projet</h2>
-      {open && <NewProjectForm close={close} cancel={cancel} onBusy={(value) => { busy.current = value }}
+      {open && <NewProjectForm close={close} cancel={cancel} begin={begin}
         select={select} refresh={refresh} />}
     </dialog>
   )
 }
 
-type FormProps = { close: () => void; cancel: () => void; onBusy: (busy: boolean) => void } & Pick<Workspace, 'select' | 'refresh'>
+type FormProps = { close: () => void; cancel: () => void; begin: () => () => void } & Pick<Workspace, 'select' | 'refresh'>
 
-function NewProjectForm({ close, cancel, onBusy, select, refresh }: FormProps) {
+function NewProjectForm({ close, cancel, begin, select, refresh }: FormProps) {
   const [parent, setParent] = useState('')
   const [name, setName] = useState('')
   const [template, setTemplate] = useState(true)
@@ -56,25 +64,30 @@ function NewProjectForm({ close, cancel, onBusy, select, refresh }: FormProps) {
     return () => { active = false }
   }, [])
 
-  const markBusy = (value: boolean) => {
-    onBusy(value)
-    setBusy(value)
+  // La garde est libérée une seule fois, juste après l'action, avant la fermeture et le rafraîchissement.
+  async function guarded<T>(action: () => Promise<T>): Promise<T> {
+    const release = begin()
+    setBusy(true)
+    try {
+      return await action()
+    } finally {
+      release()
+      setBusy(false)
+    }
   }
 
   async function finish(action: () => Promise<{ path: string }>) {
-    markBusy(true)
     setError('')
+    let project: { path: string }
     try {
-      const project = await action()
-      onBusy(false)
-      close()
-      await refresh()
-      select(project.path)
+      project = await guarded(action)
     } catch (cause) {
       setError(ipcMessage(cause))
-    } finally {
-      markBusy(false)
+      return
     }
+    close()
+    await refresh()
+    select(project.path)
   }
 
   const create = (allowNested: boolean) =>
@@ -82,9 +95,7 @@ function NewProjectForm({ close, cancel, onBusy, select, refresh }: FormProps) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    markBusy(true)
-    const repoRoot = await enclosingRepo(parent)
-    markBusy(false)
+    const repoRoot = await guarded(() => enclosingRepo(parent))
     setNestedIn(repoRoot)
     if (!repoRoot) await create(false)
   }
