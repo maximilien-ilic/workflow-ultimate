@@ -96,7 +96,7 @@ function submitsPrompt(session: Live, data: string): boolean {
   session.pasteTail = PASTE_START.startsWith(tail) || PASTE_END.startsWith(tail) ? tail : ''
 
   // Alt+Entrée arrive dans une seule écriture. Le préfixe retenu sert uniquement à reconnaître le collage.
-  // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
+  // shortcut: une Entrée à vide ou qui valide un dialogue de Codex peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
   return !session.inPaste && data.endsWith('\r') && !data.endsWith('\x1b\r')
 }
 
@@ -227,7 +227,8 @@ export function registerAgentHandlers(
     session.lastEventAt = Date.now()
     if (!submitsPrompt(session, data)) return
     const saved = row(id)
-    if (saved?.agent === 'codex' && saved.state === 'done') apply(id, { type: 'prompt-submitted' })
+    if (saved?.agent === 'codex' && (saved.state === 'starting' || saved.state === 'done'))
+      apply(id, { type: 'prompt-submitted' })
   })
 
   terminals.onExit((terminalId, exitCode) => {
@@ -342,6 +343,9 @@ export function registerAgentHandlers(
       throw error
     }
     memory?.started()
+    // Codex n'a pas de hook de début de tour : le prompt passé en argument part dès le lancement.
+    // Un hook arrivé avant l'acquittement du PTY a déjà fait avancer l'état : on ne le recule pas.
+    if (agent === 'codex' && prompt && row(id)?.state === 'starting') apply(id, { type: 'prompt-submitted' })
     return toSession(row(id)!)
   }
 
