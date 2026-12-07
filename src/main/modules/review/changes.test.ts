@@ -158,7 +158,7 @@ describe('fileVersions', () => {
     vi.stubEnv('PATH', dir + ':' + process.env.PATH)
 
     await expect(fileVersions(repo, base, { status: 'deleted', path: oversized })).resolves.toEqual({
-      binary: true, before: '', after: '',
+      binary: true, before: '', after: '', omissionReason: 'Fichier de plus de 2 Mio',
     })
     expect(readFileSync(trace, 'utf8')).not.toContain('built-in: git show')
 
@@ -182,6 +182,7 @@ describe('fileVersions', () => {
     const { mergeBase } = await changedFiles(repo)
     await expect(fileVersions(repo, mergeBase, { status: 'added', path: 'tube' })).resolves.toMatchObject({
       binary: true,
+      omissionReason: 'Type de fichier non pris en charge',
     })
   })
 
@@ -209,6 +210,7 @@ describe('fileVersions', () => {
     const { mergeBase } = await changedFiles(repo)
     expect(await fileVersions(repo, mergeBase, { status: 'added', path: 'image.bin' })).toEqual({
       binary: true,
+      omissionReason: 'Fichier binaire',
       before: '',
       after: '',
     })

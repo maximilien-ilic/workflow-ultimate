@@ -70,12 +70,13 @@ export function registerReviewHandlers(
     const reviewer = author === 'claude-code' ? 'codex' : 'claude-code'
     reviewing.add(worktree)
     try {
-      const { accepted, ignored } = await requestReview(worktree, reviewer, bins)
+      const { accepted, ignored, omittedFiles } = await requestReview(worktree, reviewer, bins)
       if (accepted.length) {
         await checkedMutationWorktree(db, projectId, worktree)
         comments.addFindings({ projectId, worktreePath: worktree }, reviewer, accepted)
       }
-      return { added: accepted.length, ignored }
+      const result = { added: accepted.length, ignored }
+      return omittedFiles.length ? { ...result, omittedFiles } : result
     } finally {
       reviewing.delete(worktree)
     }
@@ -139,7 +140,8 @@ export function registerReviewHandlers(
   handle('review:createPr', async ({ projectId, worktreePath, branch, title, body }) =>
     createPullRequest(await checkedMutationWorktree(db, projectId, worktreePath), branch, title, body),
   )
-  handle('review:file', async ({ projectId, worktreePath, mergeBase, file }) =>
-    fileVersions(await checkedWorktree(db, projectId, worktreePath), mergeBase, file),
-  )
+  handle('review:file', async ({ projectId, worktreePath, mergeBase, file }) => {
+    const { binary, before, after } = await fileVersions(await checkedWorktree(db, projectId, worktreePath), mergeBase, file)
+    return { binary, before, after }
+  })
 }

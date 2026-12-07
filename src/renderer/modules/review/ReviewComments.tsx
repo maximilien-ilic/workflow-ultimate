@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useState, useSyncExternalStore, type FormEvent, type Ref } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useState, useSyncExternalStore, type FormEvent, type Ref } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
-import type { ReviewComment, ReviewCommentSide } from '../../../shared/ipc'
+import type { ReviewComment, ReviewCommentSide, ReviewOmittedFile } from '../../../shared/ipc'
 import { agentStore } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
 import { paneIds } from '../terminals/pane-tree'
@@ -23,6 +23,8 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
   const [selectedAgent, setSelectedAgent] = useState('')
   const [error, setError] = useState('')
   const [reviewStatus, setReviewStatus] = useState('')
+  const [omittedFiles, setOmittedFiles] = useState<ReviewOmittedFile[]>([])
+  const omissionsLabelId = useId()
   const [busy, setBusy] = useState(false)
   const { tabs } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version)
@@ -62,6 +64,7 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
     setBusy(true)
     setError('')
     setReviewStatus('')
+    setOmittedFiles([])
     try {
       setComments(await action())
     } catch (cause) {
@@ -79,9 +82,11 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
     void run(async () => {
       const target = { projectId, worktreePath }
       setReviewStatus('Relecture en cours…')
-      const { added, ignored } = await window.wu.invoke('review:requestReview', { ...target, sessionId: authorId })
+      const { added, ignored, omittedFiles } = await window.wu.invoke('review:requestReview', { ...target, sessionId: authorId })
+      const result = await window.wu.invoke('review:comments', target)
       setReviewStatus(`${added} constat(s), ${ignored} ignoré(s).`)
-      return window.wu.invoke('review:comments', target)
+      setOmittedFiles(omittedFiles ?? [])
+      return result
     })
   }
 
@@ -122,6 +127,16 @@ export function ReviewComments({ projectId, worktreePath, filePath, anchor, canR
           <span>{authorUnavailable ? AUTHOR_UNAVAILABLE : 'Aucun agent disponible dans ce worktree.'}</span>
         )}
         <span aria-live="polite">{reviewStatus}</span>
+      </div>
+      <div aria-live="polite">
+        {omittedFiles.length > 0 && (
+          <>
+            <p id={omissionsLabelId}>Fichiers omis de la relecture</p>
+            <ul aria-labelledby={omissionsLabelId}>
+              {omittedFiles.map(({ path, reason }) => <li key={path}>{path} — {reason}</li>)}
+            </ul>
+          </>
+        )}
       </div>
       {filePath && draft && (
         <form key={filePath} onSubmit={add}>
