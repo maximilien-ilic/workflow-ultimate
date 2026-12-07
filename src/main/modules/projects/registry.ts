@@ -3,9 +3,9 @@ import { access, readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Project } from '../../../shared/ipc'
-import { runGit } from './git-env'
+import { NO_FSMONITOR, runGit } from './git-env'
 
-const git = (cwd: string, ...args: string[]) => runGit(cwd, args, 5000)
+const git = (cwd: string, ...args: string[]) => runGit(cwd, [...NO_FSMONITOR, ...args], 5000)
 
 export type RepoInfo = { root: string; gitDir: string; checkoutRoot: string }
 

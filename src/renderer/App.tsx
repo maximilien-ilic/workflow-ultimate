@@ -5,6 +5,8 @@ import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
 import { ProjectAudit } from './modules/projects/ProjectAudit'
+import { ProjectInit } from './modules/projects/ProjectInit'
+import { ProjectNew } from './modules/projects/ProjectNew'
 import { ProjectTemplate } from './modules/projects/ProjectTemplate'
 import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
@@ -205,6 +207,8 @@ export function App() {
       <KnowledgeMap projectId={selection?.project.id} />
       <ProjectAudit project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
+      <ProjectInit key={picker.offer?.path} offer={picker.offer} dismiss={picker.dismissOffer} select={workspace.select} refresh={workspace.refresh} />
+      <ProjectNew open={picker.newOpen} setOpen={picker.setNewOpen} select={workspace.select} refresh={workspace.refresh} />
     </ShellLayout>
   )
 }
