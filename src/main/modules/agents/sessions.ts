@@ -94,9 +94,9 @@ function submitsPrompt(session: Live, data: string): boolean {
   const tail = escape >= 0 && input.length - escape < PASTE_START.length ? input.slice(escape) : ''
   session.pasteTail = PASTE_START.startsWith(tail) || PASTE_END.startsWith(tail) ? tail : ''
 
-  // Alt+Entrée édite le brouillon. Une Entrée à vide peut être prise pour un envoi.
-  // shortcut: remplacer cette heuristique si Codex émet un hook de début de tour.
-  return !session.inPaste && input.endsWith('\r') && !input.endsWith('\x1b\r')
+  // Alt+Entrée arrive dans une seule écriture. Le préfixe retenu sert uniquement à reconnaître le collage.
+  // shortcut: une Entrée à vide peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
+  return !session.inPaste && data.endsWith('\r') && !data.endsWith('\x1b\r')
 }
 
 export function registerAgentHandlers(
