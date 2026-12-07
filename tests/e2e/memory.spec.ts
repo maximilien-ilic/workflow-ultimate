@@ -4,6 +4,43 @@ import { join, resolve } from 'node:path'
 import { _electron, expect } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
+test('quitter la mémoire garde l’espace demandé affiché', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet')
+  execFileSync('git', ['init', '-qb', 'main', repo])
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    const context = page.getByRole('complementary', { name: 'Contexte' })
+    await expect(context).toBeVisible()
+
+    const spaces = page.getByRole('navigation', { name: 'Espaces de travail' })
+    const memory = spaces.getByRole('button', { name: 'Mémoire' })
+    const atelier = spaces.getByRole('button', { name: 'Atelier' })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    for (const name of ['Atelier', 'Diff', 'Tâches', 'Ville', 'Thèmes']) {
+      await memory.click()
+      await expect(page.getByLabel('Dossier du coffre')).toBeVisible()
+      const destination = spaces.getByRole('button', { name })
+      await destination.click()
+      await expect.soft(destination).toHaveAttribute('aria-current', 'page')
+      expect(errors).toEqual([])
+    }
+
+    await memory.click()
+    await expect(page.getByLabel('Dossier du coffre')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(atelier).toHaveAttribute('aria-current', 'page')
+    await expect(context).toBeVisible()
+    expect(errors).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
+
 test('le coffre se crée uniquement après activation explicite', async ({ profileDir }) => {
   const app = await _electron.launch(electronOptions(profileDir))
   try {
