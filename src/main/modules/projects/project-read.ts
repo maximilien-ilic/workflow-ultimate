@@ -64,7 +64,8 @@ function batchesByDepth(paths: string[]): string[][] {
 export async function entryModes(repo: string, ref: string, paths: string[]): Promise<Map<string, string>> {
   const modes = new Map<string, string>()
   for (const batch of batchesByDepth(paths)) {
-    const listed = await gitAt(repo, ['ls-tree', '-z', ref, '--', ...batch])
+    // --literal-pathspecs : un chemin qui commence par « : » est un nom de fichier, pas un pathspec magique.
+    const listed = await gitAt(repo, ['--literal-pathspecs', 'ls-tree', '-z', ref, '--', ...batch])
     for (const entry of listed.split('\0').filter(Boolean)) modes.set(entry.slice(entry.indexOf('\t') + 1), entry.slice(0, entry.indexOf(' ')))
   }
   return modes

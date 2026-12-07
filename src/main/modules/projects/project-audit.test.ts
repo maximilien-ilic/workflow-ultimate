@@ -439,6 +439,14 @@ describe('branche de base', () => {
       expect(Object.fromEntries(modes)).toEqual({ src: '040000', 'src/AGENTS.md': '100644', docs: '100644' })
     })
 
+    it('lit littéralement un chemin qui commence par « : », sans le prendre pour un pathspec', async () => {
+      write('exemples/AGENTS.md', 'a\n')
+      write(':exemples/AGENTS.md', 'b\n')
+      commitAll()
+      const modes = await entryModes(repo, git(repo, 'rev-parse', 'HEAD'), ['exemples/AGENTS.md', ':exemples/AGENTS.md'])
+      expect(Object.fromEntries(modes)).toEqual({ 'exemples/AGENTS.md': '100644', ':exemples/AGENTS.md': '100644' })
+    })
+
     it('traite une lecture Git en échec comme une vérification non aboutie, jamais comme un fichier absent', async () => {
       write('AGENTS.md', lines(3))
       commitAll()
