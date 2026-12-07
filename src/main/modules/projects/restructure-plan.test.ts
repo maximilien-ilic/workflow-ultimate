@@ -97,6 +97,25 @@ describe('planRestructure', () => {
     expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
   })
 
+  it('n’exécute aucun hook Git du dépôt pour préparer la copie', async () => {
+    const hook = join(repo, '.git/hooks/post-checkout')
+    writeFileSync(hook, `#!/bin/sh\ntouch "${repo}/marqueur-hook"\n`, { mode: 0o755 })
+    await planRestructure(repo, 'claude-code', bins, async () => JSON.stringify(MAP))
+    expect(existsSync(join(repo, 'marqueur-hook'))).toBe(false)
+  })
+
+  it('ne nettoie pas l’inscription d’un autre worktree dont le dossier est absent', async () => {
+    const other = join(tmpdir(), `wu-plan-autre-${process.pid}`)
+    git('worktree', 'add', '-q', '--detach', other)
+    rmSync(other, { recursive: true, force: true })
+    try {
+      await planRestructure(repo, 'claude-code', bins, async () => JSON.stringify(MAP))
+      expect(git('worktree', 'list', '--porcelain')).toContain(`worktree ${other}`)
+    } finally {
+      git('worktree', 'prune')
+    }
+  })
+
   it('ne laisse aucune trace dans le dépôt', async () => {
     await planRestructure(repo, 'claude-code', bins, async () => JSON.stringify(MAP))
     expect(git('status', '--porcelain')).toBe('')

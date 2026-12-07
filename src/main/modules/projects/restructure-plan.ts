@@ -49,16 +49,18 @@ export function restructurePrompt(files: string[]): string {
   ].join('\n\n')
 }
 
+const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null']
+
 // L'agent lit une copie détachée de la révision validée : le checkout courant (branche, modifications) n'est ni lu ni touché.
 async function withRevisionCopy<T>(repo: string, revision: string, use: (dir: string) => Promise<T>): Promise<T> {
   const parent = await realpath(await mkdtemp(join(tmpdir(), 'wu-restructure-')))
   const dir = join(parent, 'revision')
   try {
-    await runGit(repo, [...NO_FSMONITOR, 'worktree', 'add', '--detach', dir, revision])
+    // Aucun hook du dépôt (post-checkout…) ne doit s'exécuter pendant une analyse en lecture seule.
+    await runGit(repo, [...NO_FSMONITOR, ...NO_HOOKS, 'worktree', 'add', '--detach', dir, revision])
     return await use(dir)
   } finally {
     await runGit(repo, [...NO_FSMONITOR, 'worktree', 'remove', '--force', dir]).catch(() => {})
-    await runGit(repo, [...NO_FSMONITOR, 'worktree', 'prune']).catch(() => {})
     await rm(parent, { recursive: true, force: true })
   }
 }
