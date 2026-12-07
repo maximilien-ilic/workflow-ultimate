@@ -14,7 +14,7 @@ import { terminalStore } from './terminal-store'
 import { mountedTerminals } from './terminal-instances'
 import { RESTORED_SEPARATOR, trackTerminalHistory } from './terminal-history'
 import { ansiColors } from './ansi-colors'
-import { chunksForWrite } from './chunks'
+import { writeChunks } from './chunks'
 import { unseen } from './unseen'
 import { localLinks } from './local-links'
 
@@ -37,15 +37,11 @@ const pendingInput = new Map<string, Promise<void>>()
 
 function enqueueInput(id: string, data: string): void {
   const previous = pendingInput.get(id) ?? Promise.resolve()
-  const writing = previous.then(async () => {
-    for (const chunk of chunksForWrite(data)) {
-      try {
-        await window.wu.invoke('terminal:write', { id, data: chunk })
-      } catch (error) {
-        mountedTerminals.get(id)?.write(`\x1b[35m[✕ Saisie non transmise : ${String(error)}]\x1b[0m\r\n`)
-      }
-    }
-  })
+  const writing = previous.then(() => writeChunks(
+    data,
+    (chunk) => window.wu.invoke('terminal:write', { id, data: chunk }),
+    (error) => mountedTerminals.get(id)?.write(`\x1b[35m[✕ Saisie non transmise : ${String(error)}]\x1b[0m\r\n`),
+  ))
   pendingInput.set(id, writing)
   void writing.finally(() => {
     if (pendingInput.get(id) === writing) pendingInput.delete(id)

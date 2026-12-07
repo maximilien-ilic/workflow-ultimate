@@ -11,3 +11,17 @@ export function chunksForWrite(data: string, max = 60_000): string[] {
   }
   return chunks
 }
+
+// Envoie les morceaux d'une saisie dans l'ordre. Au premier refus, les morceaux restants sont abandonnés :
+// la retenue du main a pu se terminer entre-temps et laisserait passer la suite d'un collage déjà refusé.
+export async function writeChunks(
+  data: string, write: (chunk: string) => Promise<unknown>, onRefused: (error: unknown) => void, max?: number,
+): Promise<void> {
+  for (const chunk of chunksForWrite(data, max)) {
+    try {
+      await write(chunk)
+    } catch (error) {
+      return onRefused(error)
+    }
+  }
+}
