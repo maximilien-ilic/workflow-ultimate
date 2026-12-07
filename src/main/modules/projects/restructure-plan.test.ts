@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,7 +55,8 @@ describe('planRestructure', () => {
     const run = vi.fn(async () => `Voici :\n${JSON.stringify(MAP)}`)
     await expect(planRestructure(repo, 'claude-code', bins, run)).resolves.toEqual({ baseRevision: git('rev-parse', 'HEAD'), rows: MAP })
     const [agent, bin, args, cwd] = run.mock.calls[0]! as unknown as [string, string, string[], string]
-    expect([agent, bin, cwd]).toEqual(['claude-code', 'claude-simule', repo])
+    expect([agent, bin]).toEqual(['claude-code', 'claude-simule'])
+    expect(cwd).not.toBe(repo)
     expect(args.slice(0, 3)).toEqual(['--print', '--permission-mode', 'plan'])
     expect(args).toEqual(expect.arrayContaining(['--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}']))
     expect(args.at(-1)).toContain('notes/plan.md')
@@ -67,6 +68,33 @@ describe('planRestructure', () => {
     const args = (run.mock.calls[0] as unknown as [string, string, string[]])[2]
     expect(args.slice(0, 3)).toEqual(['exec', '--sandbox', 'read-only'])
     expect(args).toEqual(expect.arrayContaining(['approval_policy="never"', '--ephemeral']))
+  })
+
+  it('fait lire à l’agent la révision de base, pas le checkout courant, puis retire la copie', async () => {
+    writeFileSync(join(repo, 'notes/plan.md'), '# Modifié dans le checkout\n')
+    writeFileSync(join(repo, 'notes/nouveau.md'), 'absent de la base\n')
+    const seen: { plan: string; nouveau: boolean; cwd: string }[] = []
+    const run = vi.fn(async (_agent: string, _bin: string, _args: string[], cwd: string) => {
+      seen.push({ plan: readFileSync(join(cwd, 'notes/plan.md'), 'utf8'), nouveau: existsSync(join(cwd, 'notes/nouveau.md')), cwd })
+      return JSON.stringify(MAP)
+    })
+    await planRestructure(repo, 'claude-code', bins, run)
+    expect(seen).toEqual([{ plan: '# Plan\n', nouveau: false, cwd: seen[0]!.cwd }])
+    expect(existsSync(seen[0]!.cwd)).toBe(false)
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
+    expect(readFileSync(join(repo, 'notes/plan.md'), 'utf8')).toBe('# Modifié dans le checkout\n')
+    expect(git('branch', '--show-current')).toBe('main')
+  })
+
+  it('retire la copie même quand l’agent échoue', async () => {
+    let copy = ''
+    const run = async (_agent: string, _bin: string, _args: string[], cwd: string): Promise<string> => {
+      copy = cwd
+      throw new Error('échec simulé')
+    }
+    await expect(planRestructure(repo, 'claude-code', bins, run)).rejects.toThrow('échec simulé')
+    expect(existsSync(copy)).toBe(false)
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
   })
 
   it('ne laisse aucune trace dans le dépôt', async () => {

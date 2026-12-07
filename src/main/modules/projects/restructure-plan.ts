@@ -1,9 +1,13 @@
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { IpcRequest, MigrationRow } from '../../../shared/ipc'
 import type { Effort } from '../../../shared/model-routing'
 import { defaultRoute } from '../../../shared/model-routing'
 import type { TaskSize } from '../../../shared/task-size'
 import { readOnlyArgs, restrictedArgs, runReadOnlyAgent } from '../agents/read-only'
 import { checkRows, isRegular, parseMigrationMap, readTree } from './restructure-map'
+import { NO_FSMONITOR, runGit } from './git-env'
 import { resolveBaseRevision } from './project-read'
 
 type Agent = IpcRequest<'projects:restructurePlan'>['agent']
@@ -45,6 +49,20 @@ export function restructurePrompt(files: string[]): string {
   ].join('\n\n')
 }
 
+// L'agent lit une copie détachée de la révision validée : le checkout courant (branche, modifications) n'est ni lu ni touché.
+async function withRevisionCopy<T>(repo: string, revision: string, use: (dir: string) => Promise<T>): Promise<T> {
+  const parent = await realpath(await mkdtemp(join(tmpdir(), 'wu-restructure-')))
+  const dir = join(parent, 'revision')
+  try {
+    await runGit(repo, [...NO_FSMONITOR, 'worktree', 'add', '--detach', dir, revision])
+    return await use(dir)
+  } finally {
+    await runGit(repo, [...NO_FSMONITOR, 'worktree', 'remove', '--force', dir]).catch(() => {})
+    await runGit(repo, [...NO_FSMONITOR, 'worktree', 'prune']).catch(() => {})
+    await rm(parent, { recursive: true, force: true })
+  }
+}
+
 // Lecture seule (outils restreints, sans hook) : l'agent propose une carte, rien n'est déplacé. Chaque ligne est revérifiée contre la branche de base.
 export async function planRestructure(
   repo: string,
@@ -56,7 +74,7 @@ export async function planRestructure(
   const tree = await readTree(repo, revision)
   const files = [...tree].filter(([, entry]) => isRegular(entry)).map(([path]) => path).sort()
   const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), ...restrictedArgs(agent), '--', restructurePrompt(files)]
-  const rows = parseMigrationMap(await run(agent, bins[agent], args, repo))
+  const rows = parseMigrationMap(await withRevisionCopy(repo, revision, (dir) => run(agent, bins[agent], args, dir)))
   await checkRows(repo, revision, rows)
   return { baseRevision: revision, rows }
 }
