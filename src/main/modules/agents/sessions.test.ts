@@ -576,7 +576,7 @@ describe('proposition mémoire de Codex', () => {
   const propose = vi.fn<(value: string) => void>()
   const proposal = 'décision | SQLite\nActiver WAL.'
 
-  async function startCodex() {
+  async function startCodex(capture?: typeof captureCheckpoint) {
     agents = registerAgentHandlers(
       db,
       { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
@@ -585,6 +585,7 @@ describe('proposition mémoire de Codex', () => {
         socketPath: '/tmp/x.sock',
         bins: { 'claude-code': 'claude', codex: 'codex' },
         memory: async () => ({ text: '', started: () => {}, propose }),
+        captureCheckpoint: capture,
       },
     )
     spawn.mockResolvedValue(1)
@@ -598,6 +599,53 @@ describe('proposition mémoire de Codex', () => {
   }
 
   beforeEach(() => propose.mockReset())
+
+  it('isole la fin du PTY précédent après une reprise Codex', async () => {
+    const { id, externalId, exit } = await startCodex(captureCheckpoint)
+    const oldHookId = spawn.mock.lastCall?.[0].env.WU_SESSION_ID as string
+    const server = await startAgentSocket({
+      path: join(dir, 'agent.sock'), sessionAgent: agents.sessionAgent, onEvent: agents.onSocketEvent, warn: vi.fn(),
+    })
+    const notify = async (sessionId: string, fields: Partial<AgentSocketEvent> = {}) => {
+      const notice = {
+        agent: 'codex', sessionId, ts: Date.now(), externalId, event: { type: 'turn-finished' }, ...fields,
+      }
+      const client = createConnection(server.path)
+      const closed = once(client, 'close')
+      client.end(JSON.stringify(notice) + '\n')
+      await closed
+    }
+
+    vi.useFakeTimers()
+    try {
+      await notify(oldHookId)
+      await notify(oldHookId, { event: { type: 'prompt-submitted' } })
+      expect(agents.liveState(id)).toBe('working')
+      exit()
+      captureCheckpoint.mockClear()
+      const terminalId = crypto.randomUUID()
+      await expect(call('agents:resume', { sessionId: id, terminalId, ...size })).resolves.toMatchObject({ id })
+      const newHookId = spawn.mock.lastCall?.[0].env.WU_SESSION_ID as string
+
+      await notify(oldHookId, { proposal })
+      expect(propose).toHaveBeenCalledExactlyOnceWith(proposal)
+      expect(agents.liveState(id)).toBe('starting')
+      await agents.sendPrompt(id, 'Continuer', ['starting'])
+      await notify(oldHookId, { proposal })
+      expect(agents.liveState(id)).toBe('working')
+      await expect(agents.sendPrompt(id, 'Encore', ['working'])).rejects.toThrow('agent disponible')
+      expect(propose).toHaveBeenCalledTimes(1)
+      expect(captureCheckpoint).not.toHaveBeenCalled()
+
+      await notify(newHookId)
+      expect(agents.liveState(id)).toBe('done')
+      expect(captureCheckpoint).toHaveBeenCalledExactlyOnceWith(id)
+      expect(agents.promptable(id)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      await server.close()
+    }
+  })
 
   // Codex lance notify en arrière-plan : la fin de tour peut être traitée avant ou après la sortie du PTY.
   it.for([false, true])('rejoint la boîte de réception (sortie du PTY d’abord : %s)', async (exitFirst) => {
