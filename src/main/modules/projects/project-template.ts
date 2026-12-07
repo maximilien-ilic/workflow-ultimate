@@ -5,7 +5,7 @@ import settings from './templates/settings.json?raw'
 import spec from './templates/SPEC.md?raw'
 import type { ProjectBranch, TemplatePreview } from '../../../shared/ipc'
 import { exists, writeOnBranch, type TemplateFile } from './project-branch'
-import { existsAtRef, refReader, resolveBaseRevision, type Reader } from './project-read'
+import { entryMode, refReader, resolveBaseRevision, type Reader } from './project-read'
 
 // Un AGENTS.md d'entrée route vers le reste : au-delà, les agents le survolent.
 export const AGENTS_MAX_LINES = 60
@@ -55,25 +55,33 @@ async function planWithTest(root: string): Promise<{ files: TemplateFile[]; test
   const baseRevision = await resolveBaseRevision(root)
   const testCommand = await detectTestCommand(refReader(root, baseRevision))
   const files = templateFiles(basename(root), testCommand)
-  const present = await Promise.all(files.map(async (file) =>
-    (await exists(join(root, file.path))) || (await existsAtRef(root, baseRevision, file.path))))
-  return { files: files.filter((_, index) => !present[index]), testCommand, baseRevision }
+  const missing: TemplateFile[] = []
+  for (const file of files) {
+    if (!(await exists(join(root, file.path))) && (await entryMode(root, baseRevision, file.path)) === null)
+      missing.push(file)
+  }
+  return { files: missing, testCommand, baseRevision }
+}
+
+function verifiedPlan(root: string) {
+  return planWithTest(root).catch((cause: unknown) => {
+    throw new Error('La vérification sur la branche de base n’a pas abouti : création du gabarit impossible.', { cause })
+  })
 }
 
 // Les gabarits qui manquent : un fichier présent dans le dépôt ou sur la base n'est jamais proposé.
 export async function planTemplate(root: string): Promise<TemplateFile[]> {
-  return (await planWithTest(root)).files
+  return (await verifiedPlan(root)).files
 }
 
 export async function previewTemplate(root: string): Promise<TemplatePreview> {
-  const { files, testCommand, baseRevision } = await planWithTest(root)
-  const entries = await Promise.all(ENTRY_FILES.map(async (file) =>
-    (await exists(join(root, file))) || (await existsAtRef(root, baseRevision, file))))
-  return { entryMissing: !entries.some(Boolean), files: files.map((file) => file.path), testCommand }
+  const plan = await verifiedPlan(root)
+  const files = plan.files.map((file) => file.path)
+  return { entryMissing: ENTRY_FILES.every((file) => files.includes(file)), files, testCommand: plan.testCommand }
 }
 
 export async function applyTemplate(root: string, workspaces: string): Promise<ProjectBranch> {
-  const { files, baseRevision } = await planWithTest(root)
+  const { files, baseRevision } = await verifiedPlan(root)
   if (!files.length) throw new Error('Rien à ajouter : tous les fichiers du gabarit existent déjà.')
   return writeOnBranch(root, workspaces, { baseRevision, branch: TEMPLATE_BRANCH, message: TEMPLATE_COMMIT_MESSAGE, files })
 }

@@ -11,6 +11,7 @@ import {
   previewTemplate,
 } from './project-template'
 import { refReader } from './project-read'
+import * as gitEnv from './git-env'
 import * as worktrees from './worktrees'
 
 let dir: string
@@ -179,6 +180,31 @@ describe('previewTemplate', () => {
   it.each(['AGENTS.md', 'CLAUDE.md'])('ne considère pas %s comme manquant s’il existe', async (entry) => {
     write(repo, entry, 'x\n')
     expect((await previewTemplate(repo)).entryMissing).toBe(false)
+  })
+})
+
+describe('échecs de vérification du gabarit', () => {
+  it.each(['rev-parse', 'ls-tree'])('bloque l’aperçu et la création si %s échoue', async (command) => {
+    git(repo, 'switch', '-q', '-c', 'locale')
+    git(repo, 'switch', '-q', 'main')
+    write(repo, 'AGENTS.md', 'sur main\n')
+    commitAll('agents')
+    git(repo, 'switch', '-q', 'locale')
+    const runGit = gitEnv.runGit
+    const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+      if (args.includes(command) && (command === 'rev-parse' ? args.includes('refs/heads/main^{commit}') : args.includes('AGENTS.md'))) {
+        throw new Error('spawn EMFILE')
+      }
+      return runGit(cwd, args, ...rest)
+    })
+    try {
+      await expect(previewTemplate(repo)).rejects.toThrow(/vérification sur la branche de base n’a pas abouti/)
+      await expect(applyTemplate(repo, workspaces)).rejects.toThrow(/vérification sur la branche de base n’a pas abouti/)
+      expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+      expect(existsSync(workspaces)).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

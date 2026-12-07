@@ -25,7 +25,10 @@ export function startPtyHost(entry = join(__dirname, 'pty-host.js')): PtyHost {
 
   const start = () => {
     child = utilityProcess.fork(entry, [], { serviceName: 'workflow-ultimate-pty-host' })
-    child.on('message', (event: HostEvent) => events.emit('event', event))
+    // Après stop (fermeture de l'appli), des messages déjà en route arrivent encore alors que la base est fermée (#536).
+    child.on('message', (event: HostEvent) => {
+      if (!stopping) events.emit('event', event)
+    })
     // Erreur fatale signalée par Electron pour ce processus : on la journalise, l'arrêt suit sur 'exit'.
     child.on('error', (type, location) => console.error(`pty-host : erreur fatale ${type} (${location})`))
     child.on('exit', (code) => {

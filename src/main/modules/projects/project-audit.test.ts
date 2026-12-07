@@ -83,6 +83,23 @@ describe('auditProject', () => {
     expect((await audit())['nested-agents']!.ok).toBe(true)
   })
 
+  it('compte une seule fois un fichier en conflit, présent à trois étapes de l’index', async () => {
+    const conflict = () => {
+      const blob = (text: string) => execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, input: text }).toString().trim()
+      const stages = ['base', 'ours', 'theirs'].map((text, index) => `100644 ${blob(text)} ${index + 1}\tconf/c.md`)
+      execFileSync('git', ['update-index', '--index-info'], { cwd: repo, input: `${stages.join('\n')}\n` })
+    }
+    for (let index = 0; index < BIG_FOLDER_FILES - 2; index++) write(`conf/f${index}.ts`)
+    commitAll()
+    conflict()
+    expect(git(repo, 'ls-files', '-u', '--', 'conf/c.md').split('\n')).toHaveLength(3)
+    expect((await audit())['nested-agents']).toMatchObject({ ok: true, files: [] })
+    write(`conf/f${BIG_FOLDER_FILES}.ts`)
+    git(repo, 'add', `conf/f${BIG_FOLDER_FILES}.ts`)
+    expect(git(repo, 'ls-files', '-u', '--', 'conf/c.md').split('\n')).toHaveLength(3)
+    expect((await audit())['nested-agents']).toMatchObject({ ok: false, files: ['conf/AGENTS.md'] })
+  })
+
   it('distingue un inventaire Git en échec d’un inventaire vide obtenu avec succès', async () => {
     expect((await audit())['nested-agents']).toMatchObject({ ok: true, files: [] })
     writeFileSync(join(repo, '.git/index'), 'pas un index')
@@ -349,6 +366,23 @@ describe('branche de base', () => {
 
   describe('lectures de la base', () => {
     const readsBase = (args: string[]) => args.includes('ls-tree') && args.includes(git(repo, 'rev-parse', 'main'))
+
+    it('ne propose aucune correction lorsque la résolution de la révision de base échoue', async () => {
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (args.includes('rev-parse') && args.includes('refs/heads/main^{commit}')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const items = await auditProject(repo)
+        expect(items.every(({ files }) => files.length === 0)).toBe(true)
+        expect(items.find(({ id }) => id === 'agents')?.detail).toContain('n’a pas abouti')
+        await expect(applyAuditFix(repo, workspaces, 'agents')).rejects.toThrow(/n’a pas abouti/)
+        expect(git(repo, 'branch', '--list', 'chore/*')).toBe('')
+      } finally {
+        spy.mockRestore()
+      }
+    })
 
     it('lit la base une commande Git à la fois, pour ne pas épuiser les descripteurs de fichiers', async () => {
       for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) bigFolder(`src/${name}`)
