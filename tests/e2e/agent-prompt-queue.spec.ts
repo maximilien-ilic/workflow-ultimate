@@ -19,6 +19,7 @@ test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 async function launch(scenario: string, capture = join(dir, 'capture.txt')) {
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: scenario, WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
+    WU_CODEX_BIN: resolve('tests/fixtures/fake-agent'),
   }))
   const page = await app.firstWindow()
   await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
@@ -124,6 +125,61 @@ test('l’envoi groupé en attente reste verrouillé quand le formulaire est rem
     await app.close()
   }
 })
+
+for (const outcome of ['refus partiel', 'rejet IPC']) {
+  test(`le formulaire remonté affiche le résultat différé (${outcome})`, async () => {
+    const { app, page, overview } = await launch('review')
+    try {
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Codex dans proj' }).click()
+      await page.keyboard.press('Control+Shift+A')
+      const form = overview.getByRole('region', { name: 'Envoyer un prompt' })
+      const prompt = form.getByRole('textbox', { name: 'Prompt', exact: true })
+      const sessions = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+      const codexId = sessions.find(({ agent }) => agent === 'codex')!.id
+      await app.evaluate(({ ipcMain }, { codexId, outcome }) => {
+        ipcMain.removeHandler('agentQueue:sendMany')
+        ipcMain.handle('agentQueue:sendMany', async (_event, { sessionIds }: { sessionIds: string[] }) => {
+          await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-send', () => resolve()))
+          if (outcome === 'rejet IPC') throw new Error('Envoi indisponible')
+          return sessionIds.map((sessionId): PromptSendResult => sessionId === codexId
+            ? { sessionId, status: 'refused', message: 'Session fermée' }
+            : { sessionId, status: 'sent' })
+        })
+      }, { codexId, outcome })
+      await overview.getByRole('checkbox', { name: 'Choisir Claude Code · proj' }).check()
+      await overview.getByRole('checkbox', { name: 'Choisir Codex · proj' }).check()
+      await prompt.fill('Corrige la CI')
+      await form.getByRole('button', { name: 'Envoyer aux agents cochés (2)' }).click()
+      await form.getByRole('button', { name: 'Confirmer l’envoi à 2' }).click()
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-send'))).toBe(1)
+
+      await page.keyboard.press('Escape')
+      for (const agent of ['Codex', 'Claude Code'])
+        await page.getByRole('region', { name: `Agent ${agent}`, exact: true }).getByRole('button', { name: 'Fermer' }).click()
+      await page.keyboard.press('Control+Shift+A')
+      await expect(form).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+      await page.keyboard.press('Control+Shift+A')
+      await expect(prompt).toHaveValue('Corrige la CI')
+      await prompt.fill('Relis la documentation')
+      await app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-send') })
+
+      if (outcome === 'rejet IPC') {
+        await expect(form.getByRole('alert')).toContainText('Envoi indisponible')
+      } else {
+        const results = form.getByRole('list', { name: 'Résultat par agent' })
+        await expect(results.getByRole('listitem')).toHaveCount(2)
+        await expect(results).toContainText('Claude Code · proj : envoyé')
+        await expect(results).toContainText('Codex · proj : refusé — Session fermée')
+      }
+      await expect(prompt).toHaveValue('Relis la documentation')
+    } finally {
+      await app.close()
+    }
+  })
+}
 
 test('file : rien n’est envoyé pendant une demande de l’agent, le prompt reste visible et modifiable', async () => {
   const { app, overview } = await launch('question')
