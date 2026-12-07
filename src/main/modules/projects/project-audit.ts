@@ -72,7 +72,8 @@ async function checkClaude(context: Context): Promise<Check> {
 
 // Dossiers (jusqu'à BIG_FOLDER_DEPTH niveaux) qui dépassent le seuil, sans gros sous-dossier plus précis.
 async function bigFolders(root: string): Promise<string[]> {
-  const listed = await runGit(root, [...NO_FSMONITOR, 'ls-files', '-z'], LIST_FILES_TIMEOUT_MS)
+  // --deduplicate : un fichier en conflit figure à trois étapes de l'index et ne compte qu'une fois.
+  const listed = await runGit(root, [...NO_FSMONITOR, 'ls-files', '-z', '--deduplicate'], LIST_FILES_TIMEOUT_MS)
   const counts = new Map<string, number>()
   for (const file of listed.split('\0').filter(Boolean)) {
     const folders = file.split('/').slice(0, -1).slice(0, BIG_FOLDER_DEPTH)
