@@ -60,6 +60,7 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Barre latérale : projets → worktrees, avec la branche, le nombre de fichiers modifiés et les commits d'avance ou de retard.
 - Les lectures de l’état Git et des diffs du worktree désactivent `core.fsmonitor` pour la durée de la commande.
 - Créer un worktree depuis une branche ou un ticket GitHub (`#12` → branche `feat/12-slug`), et le supprimer proprement (alerte s'il reste des changements non commités).
+- Dossier des worktrees (#573) : `<workspaces>/<projet>`. Si ce dossier se trouve dans un dépôt Git (lui-même ou un parent contient `.git`, alias résolus), le repli est `<workspaces>/.workflow-ultimate-worktrees/<projet>`. Si le repli est aussi dans un dépôt, la création échoue avec une erreur qui invite à choisir un autre dossier de workspaces.
 
 - **Import Orca au premier lancement** : on lit `~/.config/orca/profiles/*/profile-state.db` (SQLite, **lecture seule**, table `profile_state_documents`, domaines `repos`, `worktreeMeta` et `settings.workspaceDir`), on affiche un aperçu (repos, worktrees, dossier de workspaces) et l'utilisateur coche ce qu'il importe. Les worktrees sont revérifiés avec `git worktree list` : ceux qui n'existent plus sont ignorés. On ne touche jamais aux fichiers d'Orca. L'import peut se relancer depuis la palette.
 

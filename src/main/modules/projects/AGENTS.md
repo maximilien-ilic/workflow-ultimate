@@ -5,3 +5,4 @@
 - `restructure-*.ts` : `-plan` lance l’agent en lecture seule dans une copie détachée de la révision de base (jamais dans le checkout), `-map` valide la carte et réécrit les référents, `-apply` écrit sur une branche neuve. Chaque ligne est revérifiée contre la révision de base ; jamais de `rm`, `_archive/` à la place.
 - Tests ciblés depuis la racine avec `npm test -- src/main/modules/projects`.
 - Le bilan (`project-audit.ts`) lit la base par groupes bornés (`entryModes`), jamais un processus Git par candidat.
+- `createWorktree` (`worktrees.ts`) place les worktrees dans `<workspaces>/<projet>`, sinon dans `<workspaces>/.workflow-ultimate-worktrees/<projet>` si ce dossier est dans un dépôt (`insideCheckout`). Si le repli y est aussi, il lève une erreur : ne jamais créer de worktree dans un dépôt.
