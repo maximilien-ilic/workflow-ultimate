@@ -11,8 +11,9 @@ type Agent = IpcRequest<'projects:restructurePlan'>['agent']
 // Seuils de taille du projet (fichiers suivis) pour choisir le modèle.
 const SMALL_PROJECT_FILES = 100
 const LARGE_PROJECT_FILES = 1000
-// La liste passe dans l'argument de l'agent : au-delà, il explore lui-même (limite d'un argument : 128 Kio).
-const MAX_PROMPT_FILES = 2000
+// La liste passe dans l'argument de l'agent, limité à 128 Kio (MAX_ARG_STRLEN) : au-delà de ce budget en octets UTF-8,
+// l'agent explore lui-même. Les instructions (< 4 Kio) tiennent dans la marge.
+export const MAX_LIST_BYTES = 100_000
 
 const sizeOf = (files: number): TaskSize => (files <= SMALL_PROJECT_FILES ? 'small' : files <= LARGE_PROJECT_FILES ? 'medium' : 'large')
 
@@ -22,9 +23,18 @@ export function restructureChoice(agent: Agent, files: number): { model?: string
   return { ...(model && { model }), effort }
 }
 
+const fileLine = (file: string) => `- ${file}`
+
+// Garde les premiers chemins dont les lignes (avec leur retour à la ligne) tiennent dans MAX_LIST_BYTES.
+function fitInBudget(files: string[]): string[] {
+  let bytes = 0
+  const fitting = files.findIndex((file) => (bytes += Buffer.byteLength(fileLine(file)) + 1) > MAX_LIST_BYTES)
+  return fitting === -1 ? files : files.slice(0, fitting)
+}
+
 // La méthode ICM (mode Restructure) est reprise ici ; les scripts du skill ne sont jamais lancés.
 export function restructurePrompt(files: string[]): string {
-  const listed = files.slice(0, MAX_PROMPT_FILES)
+  const listed = fitInBudget(files)
   const truncated = files.length > listed.length ? `\n(liste tronquée : ${files.length - listed.length} fichiers de plus)` : ''
   return [
     'Tu restructures ce dépôt avec la méthode ICM (mode Restructure), en lecture seule. Ne modifie aucun fichier, ' +
@@ -41,7 +51,7 @@ export function restructurePrompt(files: string[]): string {
     'Réponds uniquement par un tableau JSON, sans autre texte. Chaque élément a quatre champs : "oldPath" et "newPath" ' +
       '(chemins relatifs à la racine du dépôt, jamais absolus ni avec `..`), "role" (catalog, contract, factory, product ou dead) ' +
       'et "referrers" (chemins des fichiers du dépôt qui pointent vers oldPath, [] s’il n’y en a pas). Les chemins sont ceux de la branche par défaut.',
-    `Fichiers :\n${listed.map((file) => `- ${file}`).join('\n')}${truncated}`,
+    `Fichiers :\n${listed.map(fileLine).join('\n')}${truncated}`,
   ].join('\n\n')
 }
 

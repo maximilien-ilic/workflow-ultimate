@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { planRestructure, restructureChoice, restructurePrompt } from './restructure-plan'
+import { MAX_LIST_BYTES, planRestructure, restructureChoice, restructurePrompt } from './restructure-plan'
 
+// Limite d'un argument de commande sous Linux (MAX_ARG_STRLEN).
+const MAX_ARG_BYTES = 128 * 1024
 let repo: string
 const git = (...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: repo }).toString().trim()
 const bins = { 'claude-code': 'claude-simule', codex: 'codex-simule' }
@@ -44,9 +46,20 @@ describe('restructurePrompt', () => {
     expect(prompt).toMatch(/jamais de script du skill/i)
   })
 
-  it('signale une liste tronquée', () => {
-    const files = Array.from({ length: 5000 }, (_, index) => `f${index}.md`)
-    expect(restructurePrompt(files)).toContain('liste tronquée')
+  it('borne en octets UTF-8 le prompt, signale le nombre de chemins omis et garde les instructions', () => {
+    const files = Array.from({ length: 2000 }, (_, index) => `${'é'.repeat(65)}${index}.md`)
+    const prompt = restructurePrompt(files)
+    const listed = prompt.split('\n').filter((line) => line.startsWith('- ')).length
+    expect(Buffer.byteLength(prompt)).toBeLessThan(MAX_ARG_BYTES)
+    expect(listed).toBeLessThan(files.length)
+    expect(prompt).toContain(`(liste tronquée : ${files.length - listed} fichiers de plus)`)
+    for (const word of ['catalog', '_archive/', 'JSON', 'Ne modifie aucun fichier']) expect(prompt).toContain(word)
+  })
+
+  it('transmet tout un inventaire qui tient dans le budget', () => {
+    const files = Array.from({ length: 3000 }, (_, index) => `f${index}.md`)
+    expect(restructurePrompt(files)).not.toContain('liste tronquée')
+    expect(MAX_LIST_BYTES).toBeLessThan(MAX_ARG_BYTES)
   })
 })
 
