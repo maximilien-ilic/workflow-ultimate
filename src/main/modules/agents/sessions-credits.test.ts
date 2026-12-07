@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chunksForWrite } from '../../../renderer/modules/terminals/chunks'
 import { whileRestoring } from '../projects/worktree-busy'
 import type { AgentSessions } from './sessions'
 
@@ -256,6 +257,26 @@ describe('reprise après un arrêt sur limite', () => {
     codexEvent(id, 'turn-finished')
     await expect(agents.sendPrompt(id, 'Suite suivante', ['done'])).resolves.toBeUndefined()
     expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['un collage long', '\x1b[200~' + 'a'.repeat(59_993) + '\rsuite du brouillon\x1b[201~', undefined],
+    ['des délimiteurs fragmentés', '\x1b[200~ab\rsuite\x1b[201~', 3],
+  ])('attend une Entrée après %s', async (_label, paste, max) => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    codexEvent(id, 'turn-finished')
+    const chunks = chunksForWrite(paste, max)
+    expect(chunks.some((chunk) => chunk.endsWith('\r'))).toBe(true)
+    for (const chunk of chunks) {
+      typing()(terminalId, chunk)
+      expect(agents.liveState(id)).toBe('done')
+    }
+
+    typing()(terminalId, '\x1b\r')
+    expect(agents.liveState(id)).toBe('done')
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('working')
   })
 
   it('refuse une session qui travaille', async () => {
