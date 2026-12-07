@@ -21,15 +21,80 @@ export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: C
   return [...readOnlyArgs(agent, choice), '--', plannerPrompt(goal)]
 }
 
-// L'agent peut entourer son JSON de texte ou d'un bloc de code : on prend du premier crochet ou accolade au dernier.
-function extractJson(output: string): unknown {
-  const start = output.search(/[[{]/)
-  const end = Math.max(output.lastIndexOf(']'), output.lastIndexOf('}'))
-  if (start === -1 || end < start) throw new Error('Plan invalide : aucune liste JSON dans la réponse de l’agent.')
+type Frame = {
+  start: number
+  close: ']' | '}'
+  next: 'first' | 'key' | 'colon' | 'value' | 'separator'
+}
+
+// Une chaîne peut s'arrêter sans guillemet à la fin de la ligne. JSON.parse valide
+// ensuite sa fermeture et ses échappements, sans rescanner la ligne pour chaque guillemet.
+const scalarToken = /"(?:[^"\\\r\n]|\\[^\r\n])*"?|true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+
+function readScalar(text: string, start: number): { end: number; valid: boolean } {
+  scalarToken.lastIndex = start
+  const token = scalarToken.exec(text)?.[0]
+  if (!token) return { end: start + 1, valid: false }
+  const end = scalarToken.lastIndex
+  if (token[0] !== '"') return { end, valid: true }
   try {
-    return JSON.parse(output.slice(start, end + 1))
+    JSON.parse(token)
+    return { end, valid: true }
   } catch {
-    throw new Error('Plan invalide : la réponse de l’agent n’est pas du JSON valide.')
+    return { end, valid: false }
+  }
+}
+
+// Indexe seulement les conteneurs JSON valides. Une erreur de syntaxe écarte les
+// conteneurs encore ouverts, sans effacer ceux déjà lus ni relire leur contenu.
+function jsonBlockEnds(text: string): Int32Array {
+  const ends = new Int32Array(text.length)
+  const stack: Frame[] = []
+  for (let index = 0; index < text.length; index++) {
+    const char = text.charAt(index)
+    if (' \t\r\n'.includes(char)) continue
+    const frame = stack.at(-1)
+    if (frame) {
+      if (char === frame.close && (frame.next === 'first' || frame.next === 'separator')) {
+        ends[frame.start] = index + 1
+        stack.pop()
+        continue
+      }
+      if (frame.next === 'first') frame.next = frame.close === ']' ? 'value' : 'key'
+      if (frame.next === 'separator' && char === ',') {
+        frame.next = frame.close === ']' ? 'value' : 'key'
+        continue
+      }
+      if (frame.next === 'colon' && char === ':') {
+        frame.next = 'value'
+        continue
+      }
+      if (frame.next === 'value' && (char === '[' || char === '{')) {
+        frame.next = 'separator'
+      } else if (frame.next === 'value' || (frame.next === 'key' && char === '"')) {
+        const { end, valid } = readScalar(text, index)
+        index = end - 1
+        if (valid) frame.next = frame.next === 'key' ? 'colon' : 'separator'
+        else stack.length = 0
+        continue
+      } else {
+        stack.length = 0
+      }
+    }
+    if (char === '[' || char === '{')
+      stack.push({ start: index, close: char === '[' ? ']' : '}', next: 'first' })
+  }
+  return ends
+}
+
+// Les blocs JSON sont lus entiers, sans chercher de plan à l'intérieur d'une autre structure.
+export function* jsonBlocks(output: string): Generator<unknown> {
+  const ends = jsonBlockEnds(output)
+  for (let start = 0; start < output.length; start++) {
+    const end = ends[start]!
+    if (!end) continue
+    yield JSON.parse(output.slice(start, end))
+    start = end - 1
   }
 }
 
@@ -44,10 +109,16 @@ function toTasks(value: unknown): unknown {
   })
 }
 
+// Le premier bloc JSON qui respecte le schéma gagne ; sinon on rend l'erreur du premier bloc JSON trouvé.
 export function parsePlan(output: string): PlannedTask[] {
-  const parsed = planSchema.safeParse(toTasks(extractJson(output)))
-  if (!parsed.success) throw new Error(`Plan invalide : ${z.prettifyError(parsed.error)}`)
-  return parsed.data
+  let firstError: z.ZodError | undefined
+  for (const block of jsonBlocks(output)) {
+    const parsed = planSchema.safeParse(toTasks(block))
+    if (parsed.success) return parsed.data
+    firstError ??= parsed.error
+  }
+  if (firstError) throw new Error(`Plan invalide : ${z.prettifyError(firstError)}`)
+  throw new Error('Plan invalide : aucune liste JSON valide dans la réponse de l’agent.')
 }
 
 export async function planTasks(

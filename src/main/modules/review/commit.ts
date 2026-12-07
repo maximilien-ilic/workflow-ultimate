@@ -5,6 +5,8 @@ import { gitEnv, remoteGitEnv, runGit } from '../projects/git-env'
 
 const exec = promisify(execFile)
 const LOCAL_TIMEOUT_MS = 10_000
+const COMMIT_TIMEOUT_MS = 5 * 60_000
+const MAX_HOOK_OUTPUT = 8_192
 const PUSH_TIMEOUT_MS = 60_000
 
 // Lance git et, en cas d'échec, remonte son propre message (stderr, ou stdout pour « rien à commiter »).
@@ -14,9 +16,20 @@ async function git(
   env: NodeJS.ProcessEnv,
   timeout: number,
   input?: string,
+  onOutput?: (output: string) => void,
 ): Promise<string> {
   try {
     const command = exec('git', ['-C', repo, ...args], { env, timeout, maxBuffer: 16 * 1024 * 1024 })
+    if (onOutput) {
+      let output = ''
+      const report = (chunk: string) => {
+        output = (output + chunk).slice(-MAX_HOOK_OUTPUT)
+        onOutput(output)
+      }
+      command.child.stdout?.on('data', report)
+      command.child.stderr?.on('data', report)
+      onOutput('')
+    }
     if (input !== undefined) {
       // Git peut quitter avant d'avoir lu stdin. Son code de sortie donne l'erreur utile.
       command.child.stdin?.on('error', () => {})
@@ -30,7 +43,9 @@ async function git(
   }
 }
 
-async function commitSelection(repo: string, message: string, paths: string[], env: NodeJS.ProcessEnv) {
+async function commitSelection(
+  repo: string, message: string, paths: string[], env: NodeJS.ProcessEnv, onOutput?: (output: string) => void,
+) {
   // Le diff inclut aussi les commits de la branche. L'état Git distingue les chemins
   // encore modifiés, y compris l'ancien nom d'un fichier déjà renommé dans l'index.
   const pending = await git(
@@ -44,7 +59,7 @@ async function commitSelection(repo: string, message: string, paths: string[], e
   await git(
     repo,
     ['--literal-pathspecs', 'commit', '--only', '--message', message, '--pathspec-from-file=-', '--pathspec-file-nul'],
-    env, LOCAL_TIMEOUT_MS, input,
+    env, COMMIT_TIMEOUT_MS, input, onOutput,
   )
 }
 
@@ -56,7 +71,9 @@ async function copyIndex(index: string, copy: string) {
   await utimes(copy, atime, mtime)
 }
 
-async function commitWithLockedIndex(repo: string, message: string, paths?: string[]) {
+async function commitWithLockedIndex(
+  repo: string, message: string, paths?: string[], onOutput?: (output: string) => void,
+) {
   const index = await runGit(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
   const lockPath = index + '.lock'
   const lock = await open(lockPath, 'wx')
@@ -70,10 +87,10 @@ async function commitWithLockedIndex(repo: string, message: string, paths?: stri
     // Git travaille sur sa copie dans index.lock. Les autres commandes voient le verrou
     // ordinaire de Git et l'index réel n'est remplacé qu'après le commit.
     if (paths) {
-      await commitSelection(repo, message, paths, env)
+      await commitSelection(repo, message, paths, env, onOutput)
     } else {
       await git(repo, ['add', '--all'], env, LOCAL_TIMEOUT_MS)
-      await git(repo, ['commit', '--message', message], env, LOCAL_TIMEOUT_MS)
+      await git(repo, ['commit', '--message', message], env, COMMIT_TIMEOUT_MS, undefined, onOutput)
     }
     await rename(lockPath, index)
   } catch (error) {
@@ -83,8 +100,10 @@ async function commitWithLockedIndex(repo: string, message: string, paths?: stri
 }
 
 // Indexe les fichiers choisis (tous si aucune liste) puis commite ; renvoie le sha du commit.
-export async function commitChanges(repo: string, message: string, paths?: string[]): Promise<string> {
-  await commitWithLockedIndex(repo, message, paths)
+export async function commitChanges(
+  repo: string, message: string, paths?: string[], onOutput?: (output: string) => void,
+): Promise<string> {
+  await commitWithLockedIndex(repo, message, paths, onOutput)
   return (await git(repo, ['rev-parse', 'HEAD'], gitEnv(), LOCAL_TIMEOUT_MS)).trim()
 }
 
@@ -129,10 +148,12 @@ export async function pushBranch(repo: string, expectedBranch?: string, testedRe
     else if (!env.GIT_SSH) env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes'
   }
   const output = await git(repo, args, env, PUSH_TIMEOUT_MS)
-  // Git ne configure pas l’upstream avec un SHA comme source du refspec.
+  // Git ne configure pas l’upstream avec un SHA comme source du refspec. Enregistrer le même suivi
+  // que push --set-upstream, même si le refspec de fetch ne crée pas de référence distante locale.
   if (needsUpstream && testedRevision) {
-    await runGit(repo, ['branch', `--set-upstream-to=${remote}/${destination.slice('refs/heads/'.length)}`,
-      branch.slice('refs/heads/'.length)])
+    const config = `branch.${branch.slice('refs/heads/'.length)}`
+    await runGit(repo, ['config', '--local', '--replace-all', '--', `${config}.merge`, destination])
+    await runGit(repo, ['config', '--local', '--replace-all', '--', `${config}.remote`, remote])
   }
   return output.trim()
 }

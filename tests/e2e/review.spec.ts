@@ -320,6 +320,52 @@ ForegroundNormal=${foreground}
   }
 })
 
+test('demande confirmation avant de commiter ou pousser un patch trop volumineux à analyser', async () => {
+  const repo = join(dir, 'rapport')
+  const remote = join(dir, 'distant.git')
+  mkdirSync(repo)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo }).toString().trim()
+  git('init', '-qb', 'main')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  const report = join(repo, 'rapport.txt')
+  writeFileSync(report, 'Rapport initial\n')
+  git('add', 'rapport.txt')
+  git('commit', '-qm', 'base')
+  execFileSync('git', ['init', '-q', '--bare', remote])
+  git('remote', 'add', 'origin', remote)
+  git('push', '-qu', 'origin', 'main')
+  const base = git('rev-parse', 'HEAD')
+  writeFileSync(report, 'x'.repeat(17 * 1024 * 1024) + '\n')
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+G')
+    const form = page.getByRole('form', { name: 'Commit' })
+    const warning = /rapport\.txt.*Analyse partielle.*16 Mio/
+    await form.getByRole('textbox', { name: 'Message de commit' }).fill('chore: mettre à jour le rapport')
+    await form.getByRole('button', { name: 'Commiter', exact: true }).click()
+    await expect(form.getByRole('alert')).toContainText(warning)
+    expect(git('rev-parse', 'HEAD')).toBe(base)
+    await form.getByRole('button', { name: 'Commiter quand même' }).click()
+    await expect(form.getByRole('status')).toContainText('créé')
+
+    await form.getByRole('button', { name: 'Pousser', exact: true }).click()
+    await expect(form.getByRole('alert')).toContainText(warning)
+    expect(git('rev-parse', 'origin/main')).toBe(base)
+    await form.getByRole('button', { name: 'Pousser quand même' }).click()
+    await expect(form.getByRole('status')).toHaveText('Branche poussée.')
+    expect(execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/main']).toString().trim())
+      .toBe(git('rev-parse', 'HEAD'))
+  } finally {
+    await app.close()
+  }
+})
+
 test('demande une nouvelle confirmation si le contenu, la tête ou la destination change', async () => {
   const repo = join(dir, 'garde-fous')
   const remote = join(dir, 'distant.git')
@@ -379,6 +425,45 @@ test('demande une nouvelle confirmation si le contenu, la tête ou la destinatio
     expect(execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/main']).toString().trim()).toBe(base)
     expect(execFileSync('git', ['--git-dir', secondRemote, 'rev-parse', 'refs/heads/main']).toString().trim())
       .toBe(git('rev-parse', 'HEAD'))
+  } finally {
+    await app.close()
+  }
+})
+
+test('affiche la sortie d’un hook pendant un commit qui dépasse dix secondes', async () => {
+  const repo = join(dir, 'hook-lent')
+  mkdirSync(repo)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo }).toString().trim()
+  git('init', '-qb', 'main')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  git('config', 'core.hooksPath', '.git/hooks')
+  git('commit', '--allow-empty', '-qm', 'base')
+  writeFileSync(join(repo, 'exemple.txt'), 'nouveau\n')
+  const hook = join(repo, '.git', 'hooks', 'pre-commit')
+  writeFileSync(hook, '#!/bin/sh\necho "Vérifications en échec" >&2\nexit 1\n', { mode: 0o755 })
+
+  const app = await _electron.launch(electronOptions(dir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { selected: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+G')
+    const form = page.getByRole('form', { name: 'Commit' })
+    const commit = form.getByRole('button', { name: 'Commiter', exact: true })
+    await form.getByRole('textbox', { name: 'Message de commit' }).fill('chore: hook lent')
+    await commit.click()
+    await expect(form.getByRole('alert')).toContainText('Vérifications en échec')
+    expect(git('log', '-1', '--format=%s')).toBe('base')
+
+    writeFileSync(hook, '#!/bin/sh\necho « Vérifications du hook »\nsleep 11\n')
+    await commit.click()
+    await expect(form.getByRole('status')).toContainText('Hook en cours')
+    await expect(form.getByText('« Vérifications du hook »', { exact: true })).toBeVisible()
+    expect(git('log', '-1', '--format=%s')).toBe('base')
+    await expect(form.getByRole('status')).toContainText('créé', { timeout: 15_000 })
+    expect(git('log', '-1', '--format=%s')).toBe('chore: hook lent')
   } finally {
     await app.close()
   }

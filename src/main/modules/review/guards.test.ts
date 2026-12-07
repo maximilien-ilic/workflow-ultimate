@@ -62,6 +62,22 @@ describe('garde-fous de revue', () => {
     },
   )
 
+  it('ne bloque pas les fichiers d’exemple .env mais bloque un .env réel', async () => {
+    const names = ['.env.example', '.env.sample', '.env.template']
+    for (const name of names) write(name, 'VARIABLE=exemple\n')
+    write('.env', 'VARIABLE=exemple\n')
+    expect(await reviewGuards(repo, [...names, '.env'])).toEqual([
+      { path: '.env', reason: expect.stringContaining('.env') },
+    ])
+  })
+
+  it('analyse toujours le contenu d’un .env.example', async () => {
+    write('.env.example', 'TOKEN=ghp' + '_' + 'a'.repeat(36) + '\n')
+    expect(await reviewGuards(repo, ['.env.example'])).toEqual([
+      { path: '.env.example', reason: expect.stringContaining('GitHub') },
+    ])
+  })
+
   it('limite le commit aux fichiers cochés et aux lignes ajoutées', async () => {
     write('.env.local', 'VARIABLE=exemple\n')
     write('normal.ts', 'test.skip("ancien", () => {})\nconst ok = true\n')
@@ -85,6 +101,16 @@ describe('garde-fous de revue', () => {
     expect(await reviewGuards(repo, ['normal.ts'])).toEqual([
       { path: 'normal.ts', reason: expect.stringContaining('test') },
     ])
+  })
+
+  it('signale un patch suivi de plus de 16 Mio avant le commit puis le push', async () => {
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    write('normal.ts', 'x'.repeat(17 * 1024 * 1024) + '\n')
+    const alerts = [{ path: 'normal.ts', reason: expect.stringMatching(/Analyse partielle.*16 Mio/) }]
+
+    expect((await guardAnalysis(repo, ['normal.ts'])).alerts).toEqual(alerts)
+    await commit()
+    expect((await guardAnalysis(repo)).alerts).toEqual(alerts)
   })
 
   it('identifie le contenu coché même sans alerte et ignore les fichiers décochés', async () => {

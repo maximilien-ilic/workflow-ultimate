@@ -118,6 +118,12 @@ it.each([
   await expect(invoke('review:addComment', {
     projectId: project.id, worktreePath: target, path: 'fichier.ts', side: 'after', line: 1, body: 'À vérifier',
   })).rejects.toThrow(error)
+  vi.mocked(listWorktreeRecords).mockResolvedValueOnce([
+    { path: target, main: false, branch: 'topic', head: null },
+  ])
+  await expect(invoke('review:mergePr', {
+    projectId: project.id, worktreePath: target, sha: 'a'.repeat(40), fingerprint: 'b'.repeat(64),
+  })).rejects.toThrow(error)
 })
 
 it.each(['claude-code', 'codex'] as const)('fait relire le diff de %s et conserve les constats en attendant l’envoi groupé', async (author) => {
@@ -299,3 +305,15 @@ it.each(['.env.local', 'secret supprimé', 'secret dans le chemin'])(
     )
   },
 )
+
+it('limite la fusion à un SHA complet', async () => {
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  registerReviewHandlers(db, agents, () => false, bins)
+  const target = { projectId: crypto.randomUUID(), worktreePath: '/tmp/x' }
+  const request = { ...target, sha: 'a'.repeat(40), fingerprint: 'b'.repeat(64) }
+  await expect(invoke('review:mergePr', { ...request, sha: 'abc' })).rejects.toThrow(/Requête IPC invalide/)
+  await expect(invoke('review:mergePr', { ...request, fingerprint: '' })).rejects.toThrow(/Requête IPC invalide/)
+  await expect(invoke('review:mergePr', { ...request, url: 'https://github.com/autre/projet/pull/9' }))
+    .rejects.toThrow(/Requête IPC invalide/)
+})

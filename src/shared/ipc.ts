@@ -13,6 +13,8 @@ import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 const absolutePath = z.string().startsWith('/', 'chemin absolu attendu').max(4096)
 export const maxAgentPromptLength = 20_000
 export const maxWorktreeBranchLength = 200
+// Points du bilan de structure d'un projet (#470).
+export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
 const dimension = z.number().int().min(1).max(1000)
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
@@ -74,6 +76,26 @@ export const plannedTaskSizes = ['small', 'medium', 'large'] as const
 export const plannedTaskSchema = z.object({ ...taskDraft, size: z.enum(plannedTaskSizes) })
 export type PlannedTask = z.infer<typeof plannedTaskSchema>
 
+// Restructuration d'un projet (#472) : chemins relatifs au dépôt, sans « .. », sans chemin absolu ni dossier Git.
+export const migrationRoles = ['catalog', 'contract', 'factory', 'product', 'dead'] as const
+export const MAX_MIGRATION_ROWS = 200
+// Fichiers qu'une correction du bilan de structure peut annoncer.
+export const MAX_AUDIT_FILES = 500
+export const ARCHIVE_FOLDER = '_archive'
+const MAX_REPO_PATH_LENGTH = 512
+const MAX_REFERRERS = 100
+const UNSAFE_PATH = /^\/|\\|\0|(^|\/)(\.|\.\.|)(\/|$)|(^|\/)\.git(\/|$)/
+export const repoPath = z.string().min(1).max(MAX_REPO_PATH_LENGTH).refine((path) => !UNSAFE_PATH.test(path), 'chemin hors du dépôt ou invalide')
+export const migrationRowSchema = z.strictObject({
+  oldPath: repoPath,
+  newPath: repoPath,
+  role: z.enum(migrationRoles),
+  referrers: z.array(repoPath).max(MAX_REFERRERS),
+}).refine((row) => row.oldPath !== row.newPath, 'ancien et nouveau chemin identiques')
+export type MigrationRow = z.infer<typeof migrationRowSchema>
+// Le main garde la carte analysée (et son SHA) sous `planId` ; l'application ne reçoit que cet identifiant et des index de lignes.
+export type RestructurePlan = { planId: string; rows: MigrationRow[] }
+
 export const MAX_MULTI_SEND_AGENTS = 20
 export const recipeSteps = ['worktree', 'agent', 'tests', 'pr'] as const
 const queuedPromptId = z.number().int().positive()
@@ -133,6 +155,15 @@ export const ipcRequestSchemas = {
     })
     .strict(),
   'projects:orcaDismiss': z.object({}).strict(),
+  'projects:templatePreview': z.strictObject({ projectId: z.uuid() }),
+  'projects:templateApply': z.strictObject({ projectId: z.uuid() }),
+  'projects:structureAudit': z.strictObject({ projectId: z.uuid() }),
+  // `files` : la liste affichée par le bilan ; la correction est refusée si elle a changé depuis.
+  'projects:structureFix': z.strictObject({ projectId: z.uuid(), id: z.enum(structureCheckIds), files: z.array(z.string()).max(MAX_AUDIT_FILES).optional() }),
+  'projects:restructurePlan': z.strictObject({ projectId: z.uuid(), agent: agentKind }),
+  'projects:restructureApply': z.strictObject({
+    projectId: z.uuid(), planId: z.uuid(), indexes: z.array(z.number().int().min(0)).min(1).max(MAX_MIGRATION_ROWS),
+  }),
   'diagnostics:report': z.object({}).strict(),
   'settings:get': z.object({}).strict(),
   'settings:set': settingsSchema,
@@ -230,6 +261,11 @@ export const ipcRequestSchemas = {
   }).strict(),
   'review:requestReview': z.object({
     projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid(),
+  }).strict(),
+  'review:mergeState': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:mergePr': z.object({
+    projectId: z.uuid(), worktreePath: absolutePath, sha: z.string().regex(/^[0-9a-f]{40}$/),
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   }).strict(),
   'review:createPr': z.object({
     projectId: z.uuid(),
@@ -345,6 +381,17 @@ export type PullRequestContext =
       checks: PullRequestCheck[]
     }
 
+// Tête et branche de destination affichées de la PR, et aptitude à fusionner (CI verte et PR fusionnable).
+export type MergeState = {
+  sha: string
+  base: string
+  fingerprint: string
+  ready: boolean
+  number: number
+  url: string
+  checks: PullRequestCheck[]
+}
+
 export type AppInfo = { name: string; version: string; electron: string; node: string }
 export type Project = { id: string; path: string; name: string; addedAt: number }
 // Résultat d'un ajout par sélecteur : projets ajoutés et chemins refusés (avec la raison).
@@ -413,6 +460,14 @@ export type ChangedFile = {
   oldPath?: string
 }
 export type PickResult = { added: Project[]; rejected: { path: string; reason: string }[] }
+// Gabarit de structure : fichiers proposés, et branche (dans son worktree) qui les reçoit.
+export type TemplatePreview = { entryMissing: boolean; files: string[]; testCommand: string | null }
+export type ProjectBranch = { worktreePath: string; branch: string; files: string[] }
+// Restructuration : la branche, puis la PR si le push et `gh` ont réussi (sinon la raison, la branche reste à relire).
+export type RestructureResult = ProjectBranch & { pullRequestUrl: string | null; pullRequestError: string | null }
+// Bilan de structure : un point par bonne pratique ; `files` = fichiers du gabarit qui le corrigeraient (vide : pas de correction automatique).
+export type StructureCheckId = (typeof structureCheckIds)[number]
+export type ProjectAuditItem = { id: StructureCheckId; label: string; ok: boolean; detail: string; files: string[] }
 export type OrcaImport = {
   repos: { path: string; name: string; color: string | null }[]
   worktrees: { repoPath: string; path: string; name: string }[]
@@ -442,6 +497,12 @@ interface IpcResponses {
   'projects:orcaPreview': OrcaImport | null
   'projects:orcaImport': PickResult & { activeWorktree: string | null }
   'projects:orcaDismiss': null
+  'projects:templatePreview': TemplatePreview
+  'projects:templateApply': ProjectBranch
+  'projects:structureAudit': ProjectAuditItem[]
+  'projects:structureFix': ProjectBranch
+  'projects:restructurePlan': RestructurePlan
+  'projects:restructureApply': RestructureResult
   'worktrees:list': Worktree[]
   'worktrees:status': { path: string; status: GitStatus | null }[]
   'worktrees:snapshot': (Worktree & { status: GitStatus | null })[]
@@ -489,9 +550,11 @@ interface IpcResponses {
   'review:addComment': ReviewComment[]
   'review:sendComments': ReviewComment[]
   'review:requestReview': { added: number; ignored: number }
+  'review:mergeState': MergeState
+  'review:mergePr': null
   'review:createPr': { url: string }
   'checkpoints:list': { points: Checkpoint[]; unsaved: boolean }
-  'checkpoints:diff': { files: ChangedFile[]; patch: string }
+  'checkpoints:diff': { files: ChangedFile[]; patch: string; truncated?: boolean }
   'checkpoints:prepareRestore': { expectedTree: string; unsaved: boolean }
   'checkpoints:restore': null
   'agentQueue:list': QueuedPrompt[]
@@ -545,3 +608,4 @@ export type TerminalEvent =
   | { type: 'host-restarted' }
 
 export type ReviewGuardAlert = { path: string; reason: string }
+export type CommitProgress = { projectId: string; worktreePath: string; output: string }

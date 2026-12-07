@@ -164,13 +164,29 @@ describe('checkpointDiff', () => {
     const point = await createCheckpoint(repo, session)
     write('suivi.txt', 'v3\n')
     write('apres.txt', 'après\n')
-    const { files, patch } = await checkpointDiff(repo, session, point!.id)
+    const { files, patch, truncated } = await checkpointDiff(repo, session, point!.id)
     expect(files).toEqual([
       { status: 'deleted', path: 'apres.txt' },
       { status: 'modified', path: 'suivi.txt' },
     ])
     expect(patch).toContain('-v3')
     expect(patch).toContain('+v2')
+    expect(truncated).toBe(false)
+  })
+
+  it('rend un aperçu borné et tous les fichiers quand le patch dépasse 16 Mio', async () => {
+    const point = await createCheckpoint(repo, session)
+    write('a.txt', 'x'.repeat(17 * 1024 * 1024) + '\n')
+    write('suivi.txt', 'changé\n')
+
+    const { files, patch, truncated } = await checkpointDiff(repo, session, point!.id)
+    expect(files).toEqual([
+      { status: 'deleted', path: 'a.txt' },
+      { status: 'modified', path: 'suivi.txt' },
+    ])
+    expect(truncated).toBe(true)
+    expect(patch).toContain('-xxxx')
+    expect(patch).toHaveLength(200_000)
   })
 
   it('refuse un identifiant qui n’est pas un point de la session', async () => {

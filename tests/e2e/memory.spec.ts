@@ -38,7 +38,10 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
     binary,
     [
       '#!/usr/bin/env node',
-      `require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)))`,
+      // Écriture atomique : le test relit ce fichier pendant que l'agent suivant le remplace (#452).
+      `const temporary = ${JSON.stringify(capture)} + '.' + process.pid`,
+      "require('node:fs').writeFileSync(temporary, JSON.stringify(process.argv.slice(2)))",
+      `require('node:fs').renameSync(temporary, ${JSON.stringify(capture)})`,
       `require('node:child_process').execFileSync(${JSON.stringify(resolve('resources/wu-notify'))}, ['codex','turn-finished', JSON.stringify({`,
       "type:'agent-turn-complete','last-assistant-message':'Message privé\\n```wu-memory\\ndécision | SQLite\\nActiver WAL.\\n```'})])",
     ].join('\n'),

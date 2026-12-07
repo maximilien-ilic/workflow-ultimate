@@ -134,8 +134,8 @@ export async function createWorktree(
   }
   const create = opts.create ?? !(await branchExists(repo, opts.branch))
   const args = create
-    ? ['worktree', 'add', '-b', opts.branch, path, ...(opts.base ? [opts.base] : [])]
-    : ['worktree', 'add', path, opts.branch]
+    ? [...NO_FSMONITOR, 'worktree', 'add', '-b', opts.branch, path, ...(opts.base ? [opts.base] : [])]
+    : [...NO_FSMONITOR, 'worktree', 'add', path, opts.branch]
   try {
     await runGit(repo, args, 60_000)
   } catch (error) {

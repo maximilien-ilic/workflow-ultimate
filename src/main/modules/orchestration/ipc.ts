@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
-import type { AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import type { AgentSession, AgentState, TaskPullRequest } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { getProject } from '../projects/registry'
 import { handle } from '../shell/ipc'
 import { syncIssues } from './github-sync'
 import { registerTaskQueue } from './queue-ipc'
-import { createTaskDispatch, readDispatchTask } from './task-dispatch'
+import { createTaskDispatch, readDispatchTask, type DispatchRequest } from './task-dispatch'
 import { readTaskProgress } from './task-progress'
 import { createTaskTransitions, TASK_PR_POLL_INTERVAL_MS, type PullRequestChange } from './task-transitions'
 import { createTasks } from './tasks'
@@ -39,7 +39,8 @@ export function registerTaskHandlers(
   handle('tasks:cardDetails', async ({ projectId }) => {
     const { path } = getProject(db, projectId)
     const rows = db.prepare(`
-      SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state, model
+      SELECT tasks.id, agent_branch AS branch, agent_sessions.id AS sessionId, agent AS kind, state, model,
+             tasks.status AS taskStatus, pr_number AS prNumber, pr_ci AS prCi
       FROM tasks LEFT JOIN agent_sessions ON agent_sessions.id = tasks.agent_session_id
       WHERE project_id = ? AND (agent_branch IS NOT NULL OR agent_sessions.id IS NOT NULL)
     `).all(projectId) as {
@@ -49,13 +50,17 @@ export function registerTaskHandlers(
       kind: AgentSession['agent'] | null
       state: AgentState | null
       model: string | null
+      taskStatus: string
+      prNumber: number | null
+      prCi: TaskPullRequest['ci']
     }[]
     const progress = await readTaskProgress(path, rows.flatMap(({ branch }) => (branch ? [branch] : [])))
-    return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state, model }) => [id, {
+    return Object.fromEntries(rows.map(({ id, branch, sessionId, kind, state, model, taskStatus, prNumber, prCi }) => [id, {
       branch,
       ...(branch && progress.has(branch) && { progress: progress.get(branch) }),
       agent: sessionId && kind && state ? { id: sessionId, kind, state, ...(model && { model }) } : null,
-      pullRequest: transitions.pullRequest(id, branch, sessionId),
+      pullRequest: transitions.pullRequest(id, branch, sessionId) ??
+        (taskStatus === 'done' && prNumber !== null ? { number: prNumber, state: 'MERGED', ci: prCi } : null),
     }]))
   })
   handle('tasks:list', ({ projectId }) => listOf(projectId))
@@ -69,7 +74,7 @@ export function registerTaskHandlers(
     return listOf(projectId)
   })
   // Même file pour « Envoyer à un agent » et pour l'étape agent d'une recette : la limite d'agents s'applique.
-  function enqueueDispatch(request: IpcRequest<'tasks:dispatch'>, sender: WebContents): void {
+  function enqueueDispatch(request: DispatchRequest, sender: WebContents): void {
     const { id, projectId, agent } = request
     const { title } = readDispatchTask(db, request, agents.isOpen)
     queue.enqueue({ id, projectId, title, agent }, async (hasSlot) => {

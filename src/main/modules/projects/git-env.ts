@@ -11,19 +11,34 @@ export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv 
 }
 
 const exec = promisify(execFile)
+const GIT_TIMEOUT_MS = 10_000
 
 // Une lecture de l'index peut lancer le programme fsmonitor configuré dans le dépôt.
 export const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'] as const
+export const GIT_MAX_OUTPUT_MIB = 16
 
 // Lance git sans shell, avec l'environnement nettoyé et un délai. Renvoie stdout sans le \n final
 // (un seul \n retiré : un chemin qui contient un retour à la ligne reste intact).
-export async function runGit(cwd: string, args: string[], timeout = 10_000): Promise<string> {
+export async function runGit(cwd: string, args: string[], timeout = GIT_TIMEOUT_MS): Promise<string> {
   const { stdout } = await exec('git', ['-C', cwd, ...args], {
     timeout,
     env: gitEnv(),
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: GIT_MAX_OUTPUT_MIB * 1024 * 1024,
   })
   return stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout
+}
+
+// execFile arrête Git au plafond et fournit le préfixe déjà capturé.
+export function readGitPrefix(cwd: string, args: string[], maxBuffer: number) {
+  return new Promise<{ patch: string; truncated: boolean }>((resolve, reject) => {
+    execFile('git', ['-C', cwd, ...args], { env: gitEnv(), encoding: 'buffer', timeout: GIT_TIMEOUT_MS, maxBuffer },
+      (error, stdout) => {
+        const truncated = error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && error.message.startsWith('stdout ')
+        if (error && !truncated) return reject(error)
+        resolve({ patch: stdout.toString('utf8'), truncated })
+      },
+    )
+  })
 }
 
 // Variables qui feraient lire ou configurer un autre dépôt que celui du dossier courant.

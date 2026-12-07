@@ -16,8 +16,20 @@ describe('parsePlan', () => {
     ['du JSON nu', JSON.stringify(plan)],
     ['un bloc de code entouré de texte', fenced(plan)],
     ['un objet { tasks }', JSON.stringify({ tasks: plan })],
+    ['un bloc Markdown après une ligne entre crochets', `[Plan proposé]\n\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``],
+    ['des crochets et accolades avant et après le bloc', `Voir [1] et {note}.\n${JSON.stringify(plan)}\nSource : [2] {fin}`],
+    ['un objet { tasks } entouré de crochets', `[Plan]\n${JSON.stringify({ tasks: plan })}\n[fin]`],
+    ['un plan à l’intérieur de crochets de prose', `[Plan : ${JSON.stringify(plan)} ]`],
+    ['un plan après un guillemet orphelin dans la prose', `[Plan "partiel
+${JSON.stringify(plan)}`],
+    ['un bloc après un crochet non fermé', `[Plan proposé\n${fenced(plan)}`],
     ['des descriptions', JSON.stringify(plan.map(({ body: description, ...task }) => ({ ...task, description })))],
   ])('accepte %s', (_, output) => expect(parsePlan(output)).toEqual(plan))
+
+  it('ignore les délimiteurs et les guillemets échappés dans les chaînes JSON', () => {
+    const tasks = [{ ...plan[0], body: 'Exemple : "a[b]{c}"\\fin\nSuite.' }]
+    expect(parsePlan(fenced(tasks))).toEqual(tasks)
+  })
 
   it('retire les espaces autour des titres', () => {
     expect(parsePlan(JSON.stringify([{ title: '  Titre  ', body: '', size: 'small' }]))[0]?.title).toBe('Titre')
@@ -27,12 +39,27 @@ describe('parsePlan', () => {
     ['du texte sans JSON', 'Je ne peux pas.'],
     ['du JSON cassé', '[{"title": '],
     ['une liste vide', '[]'],
+    ['un tableau qui imbrique la liste de tâches', JSON.stringify([plan])],
     ['un titre vide', JSON.stringify([{ title: ' ', body: '', size: 'small' }])],
     ['une taille inconnue', JSON.stringify([{ title: 'A', body: '', size: 'enorme' }])],
     ['un champ manquant', JSON.stringify([{ title: 'A', size: 'small' }])],
+    ['du texte entouré de crochets sans plan', '[Plan proposé] puis {rien}'],
     ['trop de tâches', JSON.stringify(Array.from({ length: MAX_PLANNED_TASKS + 1 }, () => plan[0]))],
   ])('refuse %s avec un message clair', (_, output) => {
     expect(() => parsePlan(output)).toThrow(/^Plan invalide/)
+  })
+
+  it('retrouve rapidement le plan sous une longue série de blocs invalides imbriqués', () => {
+    const started = performance.now()
+    const output = '[1,'.repeat(40_000) + 'Plan : ' + JSON.stringify(plan) + ']'.repeat(40_000)
+    expect(parsePlan(output)).toEqual(plan)
+    expect(performance.now() - started).toBeLessThan(2_000)
+  })
+
+  it('refuse rapidement une longue série de crochets non fermés', () => {
+    const started = performance.now()
+    expect(() => parsePlan('['.repeat(40_000))).toThrow(/^Plan invalide/)
+    expect(performance.now() - started).toBeLessThan(2_000)
   })
 })
 

@@ -30,6 +30,7 @@ type Live = {
 }
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
+const CODEX_NOTIFY_GRACE_MS = 2500
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -96,6 +97,8 @@ export function registerAgentHandlers(
   const live = new Map<string, Live>()
   const byTerminal = new Map<string, string>() // terminal → session
   const pendingCodexIds = new Set<string>()
+  // Une proposition du dernier tour peut arriver après la sortie, même si le thread est déjà connu.
+  const lateCodexProposals = new Map<string, NonNullable<Live['propose']>>()
   const slotListeners = new Set<() => void>()
   const notifyAvailable = () => slotListeners.forEach((listener) => listener())
 
@@ -208,12 +211,19 @@ export function registerAgentHandlers(
   terminals.onExit((terminalId, exitCode) => {
     const sessionId = byTerminal.get(terminalId)
     if (!sessionId) return
+    const propose = live.get(sessionId)?.propose
+    if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(sessionId, propose)
     apply(sessionId, { type: 'pty-exit', code: exitCode })
     // Processus fini : la session n'est plus « ouverte » et peut être reprise (--resume).
     live.delete(sessionId)
     byTerminal.delete(terminalId)
-    // Codex lance notify en arrière-plan : son dernier identifiant peut arriver après la sortie du PTY.
-    if (pendingCodexIds.has(sessionId)) setTimeout(() => pendingCodexIds.delete(sessionId), 2500).unref()
+    // Codex lance notify en arrière-plan : les données tardives expirent avec la même fenêtre.
+    if (pendingCodexIds.has(sessionId) || lateCodexProposals.has(sessionId)) {
+      setTimeout(() => {
+        pendingCodexIds.delete(sessionId)
+        lateCodexProposals.delete(sessionId)
+      }, CODEX_NOTIFY_GRACE_MS).unref()
+    }
   })
 
   // Notre barre d'état (qui lit le quota) seulement si l'utilisateur n'en a pas ; sinon la sienne reste intacte.
@@ -422,7 +432,10 @@ export function registerAgentHandlers(
     writePrompt,
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
-    sessionAgent: (id) => (pendingCodexIds.has(id) ? 'codex' : live.has(id) ? row(id)?.agent : undefined),
+    sessionAgent: (id) => {
+      if (pendingCodexIds.has(id) || lateCodexProposals.has(id)) return 'codex'
+      return live.has(id) ? row(id)?.agent : undefined
+    },
     onSocketEvent({ agent, sessionId, event, externalId, ts, proposal }) {
       const session = live.get(sessionId)
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
@@ -431,7 +444,10 @@ export function registerAgentHandlers(
         return
       }
       if (event.type === 'turn-finished' && proposal) {
-        try { session?.propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
+        const late = agent === 'codex' ? lateCodexProposals.get(sessionId) : undefined
+        if (late) lateCodexProposals.delete(sessionId)
+        const propose = session?.propose ?? late
+        try { propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
       }
       if (event.type === 'activity') {
         if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)

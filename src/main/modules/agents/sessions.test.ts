@@ -1,8 +1,11 @@
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentSessions } from './sessions'
+import { startAgentSocket, type AgentSocketEvent } from './socket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { whileRestoring } from '../projects/worktree-busy'
 
@@ -540,4 +543,86 @@ it('refuse de lancer ou de reprendre un agent pendant la restauration de son wor
     ).rejects.toThrow('restauré')
   })
   expect(spawn).not.toHaveBeenCalled()
+})
+
+describe('proposition mémoire de Codex', () => {
+  const propose = vi.fn<(value: string) => void>()
+  const proposal = 'décision | SQLite\nActiver WAL.'
+
+  async function startCodex() {
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {} },
+      {
+        notify: { node: '/n', script: '/s' },
+        socketPath: '/tmp/x.sock',
+        bins: { 'claude-code': 'claude', codex: 'codex' },
+        memory: async () => ({ text: '', started: () => {}, propose }),
+      },
+    )
+    spawn.mockResolvedValue(1)
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', prompt: 'Configurer SQLite', ...size })) as { id: string }
+    const externalId = crypto.randomUUID()
+    const finish = () => agents.onSocketEvent({
+      agent: 'codex', sessionId: id, ts: Date.now(), externalId, proposal, event: { type: 'turn-finished' },
+    })
+    return { id, externalId, finish, exit: () => terminalExited(terminalId, 0) }
+  }
+
+  beforeEach(() => propose.mockReset())
+
+  // Codex lance notify en arrière-plan : la fin de tour peut être traitée avant ou après la sortie du PTY.
+  it.for([false, true])('rejoint la boîte de réception (sortie du PTY d’abord : %s)', async (exitFirst) => {
+    const { finish, exit } = await startCodex()
+    if (exitFirst) exit()
+    finish()
+    if (!exitFirst) exit()
+    expect(propose).toHaveBeenCalledExactlyOnceWith(proposal)
+  })
+
+  it.for([
+    { delay: 2499, delivered: true },
+    { delay: 2500, delivered: false },
+  ])('traite la proposition du deuxième tour $delay ms après la sortie via le socket', async ({ delay, delivered }) => {
+    const { id, externalId, exit } = await startCodex()
+    const warn = vi.fn()
+    const server = await startAgentSocket({
+      path: join(dir, 'agent.sock'), sessionAgent: agents.sessionAgent, onEvent: agents.onSocketEvent, warn,
+    })
+    const notify = async (fields: Partial<AgentSocketEvent> = {}) => {
+      const notice = {
+        agent: 'codex', sessionId: id, ts: Date.now(), externalId, proposal, event: { type: 'turn-finished' },
+        ...fields,
+      }
+      const client = createConnection(server.path)
+      const closed = once(client, 'close')
+      client.end(JSON.stringify(notice) + '\n')
+      await closed
+    }
+
+    vi.useFakeTimers()
+    try {
+      await notify({ proposal: undefined })
+      expect(db.prepare('SELECT external_id FROM agent_sessions WHERE id = ?').get(id)).toEqual({ external_id: externalId })
+      await notify({ event: { type: 'prompt-submitted' }, proposal: undefined })
+      expect(agents.liveState(id)).toBe('working')
+      exit()
+      vi.advanceTimersByTime(delay)
+
+      await notify({ sessionId: crypto.randomUUID() })
+      await notify({ agent: 'claude-code' })
+      expect(warn).toHaveBeenCalledTimes(2)
+      expect(propose).not.toHaveBeenCalled()
+
+      await notify()
+      await notify()
+      if (delivered) expect(propose).toHaveBeenCalledExactlyOnceWith(proposal)
+      else expect(propose).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledTimes(delivered ? 3 : 4)
+    } finally {
+      vi.useRealTimers()
+      await server.close()
+    }
+  })
 })

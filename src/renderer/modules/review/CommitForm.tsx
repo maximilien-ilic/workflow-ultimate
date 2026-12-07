@@ -18,15 +18,24 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [hookOutput, setHookOutput] = useState<string | null>(null)
   const [warning, setWarning] = useState<Warning | null>(null)
   const worktree = { projectId, worktreePath }
   const selection = JSON.stringify(checkedPaths)
   const confirmation = warning?.operation === 'push' || warning?.selection === selection ? warning : null
 
   const commit = async () => {
-    const { sha } = await window.wu.invoke('review:commit', { ...worktree, message, paths: checkedPaths })
-    setMessage('')
-    setStatus(`Commit ${sha.slice(0, 7)} créé.`)
+    const unsubscribe = window.wu.onCommitProgress((event) => {
+      if (event.projectId === projectId && event.worktreePath === worktreePath) setHookOutput(event.output)
+    })
+    try {
+      const { sha } = await window.wu.invoke('review:commit', { ...worktree, message, paths: checkedPaths })
+      setMessage('')
+      setStatus(`Commit ${sha.slice(0, 7)} créé.`)
+    } finally {
+      unsubscribe()
+      setHookOutput(null)
+    }
     await onCommitted()
   }
   const push = async () => {
@@ -111,6 +120,12 @@ export function CommitForm({ projectId, worktreePath, checkedPaths, onCommitted,
         </div>
       )}
       {error && <p role="alert">{error}</p>}
+      {hookOutput !== null && (
+        <div className="commit-hook">
+          <p role="status">Hook en cours…</p>
+          {hookOutput && <pre>{hookOutput}</pre>}
+        </div>
+      )}
       {status && <p role="status">{status}</p>}
     </form>
   )

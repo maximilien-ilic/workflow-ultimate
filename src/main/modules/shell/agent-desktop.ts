@@ -19,6 +19,7 @@ const appTitle = 'Workflow Ultimate'
 const notificationLabels = {
   waiting: { symbol: '◐', text: 'attend une réponse' },
   done: { symbol: '✓', text: 'a terminé' },
+  error: { symbol: '✕', text: 'est en erreur' },
 }
 const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
@@ -120,7 +121,7 @@ export function registerAgentDesktop(
     if (wasWaiting !== hasWaiting) tray.setImage(hasWaiting ? waitingIcon : appIcon)
     if (window.isDestroyed() || window.isFocused()) return
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
-    if (state !== 'waiting' && state !== 'done') return
+    if (state !== 'waiting' && state !== 'done' && state !== 'error') return
     const { symbol, text } = notificationLabels[state]
     notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, soundEnabled)
   }

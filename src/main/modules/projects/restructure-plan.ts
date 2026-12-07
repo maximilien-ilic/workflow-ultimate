@@ -1,0 +1,62 @@
+import type { IpcRequest, MigrationRow } from '../../../shared/ipc'
+import type { Effort } from '../../../shared/model-routing'
+import { defaultRoute } from '../../../shared/model-routing'
+import type { TaskSize } from '../../../shared/task-size'
+import { readOnlyArgs, restrictedArgs, runReadOnlyAgent } from '../agents/read-only'
+import { checkRows, isRegular, parseMigrationMap, readTree } from './restructure-map'
+import { resolveBaseRevision } from './project-read'
+
+type Agent = IpcRequest<'projects:restructurePlan'>['agent']
+
+// Seuils de taille du projet (fichiers suivis) pour choisir le modèle.
+const SMALL_PROJECT_FILES = 100
+const LARGE_PROJECT_FILES = 1000
+// La liste passe dans l'argument de l'agent : au-delà, il explore lui-même (limite d'un argument : 128 Kio).
+const MAX_PROMPT_FILES = 2000
+
+const sizeOf = (files: number): TaskSize => (files <= SMALL_PROJECT_FILES ? 'small' : files <= LARGE_PROJECT_FILES ? 'medium' : 'large')
+
+// Le modèle suit la taille du projet ; Codex garde le sien tant que son catalogue n'est pas lu.
+export function restructureChoice(agent: Agent, files: number): { model?: string; effort: Effort } {
+  const { model, effort } = defaultRoute(agent, sizeOf(files), [])
+  return { ...(model && { model }), effort }
+}
+
+// La méthode ICM (mode Restructure) est reprise ici ; les scripts du skill ne sont jamais lancés.
+export function restructurePrompt(files: string[]): string {
+  const listed = files.slice(0, MAX_PROMPT_FILES)
+  const truncated = files.length > listed.length ? `\n(liste tronquée : ${files.length - listed.length} fichiers de plus)` : ''
+  return [
+    'Tu restructures ce dépôt avec la méthode ICM (mode Restructure), en lecture seule. Ne modifie aucun fichier, ' +
+      'et ne lance jamais de script du skill icm-architect ni aucune commande qui écrit.',
+    '1. Inventaire : lis l’arborescence ci-dessous sans rien toucher ; pour chaque zone, vois ce que c’est et ce qui y renvoie.',
+    '2. Classe chaque fichier à déplacer : "catalog" (identité et routage : AGENTS.md, index), "contract" (comment une étape ' +
+      'travaille : un CONTEXT.md), "factory" (référence stable : règles, schémas, gabarits), "product" (artefact propre à une exécution) ' +
+      'ou "dead" (périmé, dupliqué ou remplacé).',
+    '3. Pour chaque fichier, cherche ses référents, c’est-à-dire ce qui pointe vers lui : liens, chemins `../`, scripts, configurations, CI. ' +
+      'Une absence d’usage apparent n’est pas une preuve : ne propose "dead" que si rien ne le référence.',
+    '4. Propose une carte de migration minimale : ne liste que les fichiers à déplacer, jamais ceux qui restent en place. ' +
+      'Un fichier "dead" va dans `_archive/` sous son chemin d’origine : rien n’est jamais supprimé. Un dossier = un rôle ; ' +
+      'les noms d’étape sont numérotés (`01_`, `02_`) seulement quand l’ordre compte.',
+    'Réponds uniquement par un tableau JSON, sans autre texte. Chaque élément a quatre champs : "oldPath" et "newPath" ' +
+      '(chemins relatifs à la racine du dépôt, jamais absolus ni avec `..`), "role" (catalog, contract, factory, product ou dead) ' +
+      'et "referrers" (chemins des fichiers du dépôt qui pointent vers oldPath, [] s’il n’y en a pas). Les chemins sont ceux de la branche par défaut.',
+    `Fichiers :\n${listed.map((file) => `- ${file}`).join('\n')}${truncated}`,
+  ].join('\n\n')
+}
+
+// Lecture seule (outils restreints, sans hook) : l'agent propose une carte, rien n'est déplacé. Chaque ligne est revérifiée contre la branche de base.
+export async function planRestructure(
+  repo: string,
+  agent: Agent,
+  bins: Record<Agent, string>,
+  run = runReadOnlyAgent,
+): Promise<{ baseRevision: string; rows: MigrationRow[] }> {
+  const revision = await resolveBaseRevision(repo)
+  const tree = await readTree(repo, revision)
+  const files = [...tree].filter(([, entry]) => isRegular(entry)).map(([path]) => path).sort()
+  const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), ...restrictedArgs(agent), '--', restructurePrompt(files)]
+  const rows = parseMigrationMap(await run(agent, bins[agent], args, repo))
+  await checkRows(repo, revision, rows)
+  return { baseRevision: revision, rows }
+}

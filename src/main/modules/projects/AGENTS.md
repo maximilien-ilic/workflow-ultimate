@@ -2,4 +2,5 @@
 
 - `git-env.ts` centralise l’environnement Git et la désactivation ponctuelle de `core.fsmonitor` pour les lectures locales. Testez les opérations Git avec de vrais dépôts temporaires.
 - `orca-import.ts` découvre les profils sans modifier les fichiers Orca. `orca-import-ipc.ts` revérifie les chemins auprès de Git avant de les proposer.
+- `restructure-*.ts` : `-plan` lance l’agent en lecture seule, `-map` valide la carte et réécrit les référents, `-apply` écrit sur une branche neuve. Chaque ligne est revérifiée contre la révision de base ; jamais de `rm`, `_archive/` à la place.
 - Tests ciblés depuis la racine avec `npm test -- src/main/modules/projects`.

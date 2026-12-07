@@ -34,12 +34,14 @@ test('ouvre le lanceur, annule avec Échap et lance dans le worktree choisi avec
   const release = join(output, 'continuer')
   mkdirSync(bin)
   writeFileSync(join(bin, 'git'), `#!/bin/sh
-if [ "$1" = '-C' ] && [ "$3 $4 $5 $6" = 'worktree add -b feat/nouveau' ]; then
+case " $* " in
+*' worktree add -b feat/nouveau '*)
   "$WU_REAL_GIT" "$@" || exit $?
   touch "$WU_WORKTREE_CREATED"
   while [ ! -f "$WU_WORKTREE_RELEASE" ]; do sleep 0.02; done
   exit 0
-fi
+  ;;
+esac
 exec "$WU_REAL_GIT" "$@"
 `, { mode: 0o700 })
   mkdirSync(repo, { recursive: true })

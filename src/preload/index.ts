@@ -4,6 +4,7 @@ import type { AutomationChanged } from '../shared/schedule'
 import type {
   AgentDesktopEvent,
   AgentEvent,
+  CommitProgress,
   OrchestrationChanged,
   QuickAgentStarted,
   IpcChannel,
@@ -57,6 +58,11 @@ const api = {
     ipcRenderer.on('tasks:changed', wrapped)
     return () => ipcRenderer.removeListener('tasks:changed', wrapped)
   },
+  onCheckpointsChanged: (listener: (worktreePath: string) => void): (() => void) => {
+    const wrapped = (_: unknown, worktreePath: string) => listener(worktreePath)
+    ipcRenderer.on('checkpoints:changed', wrapped)
+    return () => ipcRenderer.removeListener('checkpoints:changed', wrapped)
+  },
   onAutomationChanged: (listener: (event: AutomationChanged) => void): (() => void) => {
     const wrapped = (_: unknown, event: AutomationChanged) => listener(event)
     ipcRenderer.on('automation:changed', wrapped)
@@ -80,6 +86,11 @@ const api = {
     const wrapped = (_: unknown, event: AgentEvent) => listener(event)
     ipcRenderer.on('agent:event', wrapped)
     return () => ipcRenderer.removeListener('agent:event', wrapped)
+  },
+  onCommitProgress: (listener: (event: CommitProgress) => void): (() => void) => {
+    const wrapped = (_: unknown, event: CommitProgress) => listener(event)
+    ipcRenderer.on('review:commitProgress', wrapped)
+    return () => ipcRenderer.removeListener('review:commitProgress', wrapped)
   },
 }
 export type WuApi = typeof api
