@@ -58,7 +58,8 @@ test('« Nouveau projet… » crée le dossier, git init, le gabarit non commit�
 
     await page.keyboard.press('Control+Shift+p')
     await page.getByRole('combobox', { name: 'Rechercher une commande' }).fill('Nouveau projet')
-    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: 'Nouveau projet…' }).click()
+    await expect(dialog).toBeVisible()
     await dialog.getByLabel('Nom du projet').fill('mon-appli')
     await dialog.getByRole('button', { name: 'Créer le projet' }).click()
     await expect(dialog.getByRole('alert')).toContainText('existe déjà')
