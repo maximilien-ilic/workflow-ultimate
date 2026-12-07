@@ -279,3 +279,4 @@ lexical sinon. Le budget inclut l’enveloppe du contexte, mesurée en octets UT
 du nombre de jetons. Les notes sont des citations non fiables subordonnées aux instructions du projet.
 Les propositions des agents attendent une validation dans `.propositions` et restent exclues de la recherche.
 Après la sortie du PTY de Codex, une proposition du dernier tour peut être reçue une fois dans les 2,5 secondes suivantes, même si l’identifiant du thread est déjà connu.
+Si la session a repris entre-temps, ce signal tardif peut livrer la proposition sans agir sur le nouveau PTY, sa file de prompts ou ses points de reprise.

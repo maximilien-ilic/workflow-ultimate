@@ -19,6 +19,7 @@ type Identity = { id: string; agent: AgentKind; cwd: string; external_id: string
 type Row = Identity & { state: AgentState; updated_at: number; model: string | null; effort: string | null }
 type Live = {
   terminalId: string
+  hookId: string
   owner: WebContents
   propose?: (value: string) => void
   activitySince?: number
@@ -115,9 +116,10 @@ export function registerAgentHandlers(
 ): AgentSessions {
   const live = new Map<string, Live>()
   const byTerminal = new Map<string, string>() // terminal → session
+  const byHook = new Map<string, Identity>()
   const pendingCodexIds = new Set<string>()
   // Une proposition du dernier tour peut arriver après la sortie, même si le thread est déjà connu.
-  const lateCodexProposals = new Map<string, NonNullable<Live['propose']>>()
+  const lateCodexProposals = new Map<string, { sessionId: string; propose: NonNullable<Live['propose']> }>()
   const slotListeners = new Set<() => void>()
   const notifyAvailable = () => slotListeners.forEach((listener) => listener())
 
@@ -231,17 +233,20 @@ export function registerAgentHandlers(
   terminals.onExit((terminalId, exitCode) => {
     const sessionId = byTerminal.get(terminalId)
     if (!sessionId) return
-    const propose = live.get(sessionId)?.propose
-    if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(sessionId, propose)
+    const session = live.get(sessionId)
+    if (!session) return
+    const { hookId, propose } = session
+    if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(hookId, { sessionId, propose })
     apply(sessionId, { type: 'pty-exit', code: exitCode })
     // Processus fini : la session n'est plus « ouverte » et peut être reprise (--resume).
     live.delete(sessionId)
     byTerminal.delete(terminalId)
+    byHook.delete(hookId)
     // Codex lance notify en arrière-plan : les données tardives expirent avec la même fenêtre.
-    if (pendingCodexIds.has(sessionId) || lateCodexProposals.has(sessionId)) {
+    if (pendingCodexIds.has(hookId) || lateCodexProposals.has(hookId)) {
       setTimeout(() => {
-        pendingCodexIds.delete(sessionId)
-        lateCodexProposals.delete(sessionId)
+        pendingCodexIds.delete(hookId)
+        lateCodexProposals.delete(hookId)
       }, CODEX_NOTIFY_GRACE_MS).unref()
     }
   })
@@ -296,8 +301,11 @@ export function registerAgentHandlers(
         `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model, effort, size)
          VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
       ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
-    if (agent === 'codex' && !externalId) pendingCodexIds.add(id)
-    live.set(id, { terminalId: req.terminalId, owner, propose: memory?.propose, checkpointsPending: 0 })
+    // Codex peut encore signaler la fin d'un tour du PTY précédent après une reprise.
+    const hookId = agent === 'codex' && resume ? randomUUID() : id
+    if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
+    live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, checkpointsPending: 0 })
+    byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
     try {
       await terminals.spawn({
@@ -309,7 +317,7 @@ export function registerAgentHandlers(
         env: {
           ...agentEnv(agent, process.env, !app.isPackaged && process.env['WU_E2E'] === '1'),
           ...(memory && { WU_MEMORY_PROPOSALS: '1' }),
-          WU_SESSION_ID: id,
+          WU_SESSION_ID: hookId,
           WU_AGENT_SOCKET: opts.socketPath,
         },
         cols: req.cols,
@@ -320,7 +328,8 @@ export function registerAgentHandlers(
       if (active) clearActivity(active)
       live.delete(id)
       byTerminal.delete(req.terminalId)
-      pendingCodexIds.delete(id)
+      pendingCodexIds.delete(hookId)
+      byHook.delete(hookId)
       // Aucun processus n'a démarré : une nouvelle session disparaît, une reprise retrouve son dernier état.
       if (before)
         db.prepare('UPDATE agent_sessions SET state = ?, updated_at = ? WHERE id = ?').run(
@@ -454,40 +463,44 @@ export function registerAgentHandlers(
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
     sessionAgent: (id) => {
       if (pendingCodexIds.has(id) || lateCodexProposals.has(id)) return 'codex'
-      return live.has(id) ? row(id)?.agent : undefined
+      return byHook.get(id)?.agent
     },
-    onSocketEvent({ agent, sessionId, event, externalId, ts, proposal }) {
-      const session = live.get(sessionId)
+    onSocketEvent({ agent, sessionId: hookId, event, externalId, ts, proposal }) {
+      const activeId = byHook.get(hookId)?.id
+      const pendingId = pendingCodexIds.has(hookId) ? hookId : undefined
+      const late = lateCodexProposals.get(hookId)
+      const sessionId = activeId ?? late?.sessionId ?? pendingId
+      if (!sessionId) return
+      const session = activeId ? live.get(activeId) : undefined
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
         if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
         return
       }
       if (event.type === 'turn-finished' && proposal) {
-        const late = agent === 'codex' ? lateCodexProposals.get(sessionId) : undefined
-        if (late) lateCodexProposals.delete(sessionId)
-        const propose = session?.propose ?? late
+        if (late) lateCodexProposals.delete(hookId)
+        const propose = session?.propose ?? late?.propose
         try { propose?.(proposal) } catch { console.warn('Proposition mémoire refusée') }
       }
       if (event.type === 'activity') {
-        if (agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
+        if (session && agent === 'claude-code') reportActivity(sessionId, event.activity, ts)
         return
       }
       if (
         agent === 'codex' &&
         event.type === 'turn-finished' &&
         externalId &&
-        pendingCodexIds.has(sessionId)
+        pendingId
       ) {
         db.prepare('UPDATE agent_sessions SET external_id = ? WHERE id = ? AND external_id IS NULL').run(
           externalId,
           sessionId,
         )
-        pendingCodexIds.delete(sessionId)
+        pendingCodexIds.delete(hookId)
       }
-      if (event.type === 'turn-finished' && opts.captureCheckpoint)
+      if (event.type === 'turn-finished' && opts.captureCheckpoint && (session || !live.has(sessionId)))
         void saveCheckpoint(opts.captureCheckpoint, sessionId, session)
-      apply(sessionId, event)
+      if (session) apply(sessionId, event)
     },
   }
 }
