@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import {
-  backgroundLabels, effectLabels, maxEffectIntensity, maxOpacity, minEffectIntensity,
+  backgroundLabels, densityLabels, effectLabels, maxEffectIntensity, maxOpacity, minEffectIntensity,
   minPanelOpacity, minTerminalOpacity, snowModes, themeChoice, themeChoiceLabel, type Appearance,
 } from '../../../shared/appearance-settings'
 import { getThemeBackground, subscribeTheme } from './app-theme'
@@ -31,6 +31,20 @@ export function AppearanceControls({ appearance, onChange }: {
           <input type="checkbox" checked={appearance.liveBackground}
             onChange={(event) => onChange({ liveBackground: event.currentTarget.checked })} />
           Fond vivant
+        </label>
+        <label>
+          <input type="checkbox" checked={appearance.ligatures}
+            onChange={(event) => onChange({ ligatures: event.currentTarget.checked })} />
+          Ligatures du terminal
+        </label>
+        <label>
+          Densité
+          <select value={appearance.density} onChange={(event) => {
+            const density = event.currentTarget.value as Required<Appearance>['density']
+            onChange({ density })
+          }}>
+            {Object.entries(densityLabels).map(([density, label]) => <option key={density} value={density}>{label}</option>)}
+          </select>
         </label>
         <label>
           Effet

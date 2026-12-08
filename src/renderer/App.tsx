@@ -190,7 +190,8 @@ export function App() {
       {homeOpen && home}
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
-          opacity={shellSettings.appearance.terminalOpacity} visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
+          opacity={shellSettings.appearance.terminalOpacity}
+          ligatures={shellSettings.appearance.ligatures} visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
