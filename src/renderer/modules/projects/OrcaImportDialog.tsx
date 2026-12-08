@@ -67,6 +67,7 @@ export function OrcaImportDialog({ select, refresh }: Pick<Workspace, 'select' |
         repos: form.getAll('repo').map(String),
         worktrees: form.getAll('worktree').map(String),
         useWorkspace: form.has('workspace'),
+        resetWorkspace: form.has('reset-workspace'),
       })
       if (result.activeWorktree) select(result.activeWorktree)
       await refresh()
@@ -141,6 +142,11 @@ export function OrcaImportDialog({ select, refresh }: Pick<Workspace, 'select' |
               </label>
             </p>
           )}
+          <p>
+            <label>
+              <input name="reset-workspace" type="checkbox" /> Revenir au dossier des workspaces par défaut
+            </label>
+          </p>
           {preview.warnings.length > 0 && (
             <ul aria-label="Avertissements Orca">
               {preview.warnings.map((warning) => (

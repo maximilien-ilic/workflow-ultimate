@@ -163,6 +163,8 @@ export const ipcRequestSchemas = {
       repos: z.array(absolutePath).max(2000),
       worktrees: z.array(absolutePath).max(2000),
       useWorkspace: z.boolean(),
+      // Revient au dossier de workspaces par défaut (prioritaire sur useWorkspace).
+      resetWorkspace: z.boolean().optional(),
     })
     .strict(),
   'projects:orcaDismiss': z.object({}).strict(),

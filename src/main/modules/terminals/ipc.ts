@@ -29,6 +29,7 @@ export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, s
 export const MAX_HELD_INPUT_CHARS = 512 * 1024
 export const MAX_HOLD_MS = 30_000
 const INPUT_REFUSED = 'Le point de reprise du tour précédent est en cours d’enregistrement : saisie refusée, réessayez dans un instant.'
+const INPUT_EXPIRED = 'La saisie retenue pendant le point de reprise a dépassé la durée maximale : elle a été écartée.'
 
 export type SpawnSpec = {
   id: string
@@ -166,6 +167,11 @@ export function registerTerminalHandlers(host: PtyHost) {
     return () => {
       if (held.get(id) !== hold) return
       held.delete(id)
+      // Une retenue périmée est écartée même sans nouvelle frappe : une Entrée tardive lancerait un tour imprévu.
+      if (Date.now() - hold.since > MAX_HOLD_MS) {
+        if (hold.chunks.length) sendTo(id, { type: 'error', id, message: INPUT_EXPIRED })
+        return
+      }
       if (owners.has(id)) for (const data of hold.chunks) writeUserInput(id, data)
     }
   }
