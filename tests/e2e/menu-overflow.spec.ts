@@ -93,7 +93,7 @@ test('les menus et popovers n’affichent pas de barre de défilement inutile', 
       const tools = review.locator('.review-tools:not([hidden])')
       await expect(tools.first()).toBeVisible()
       for (const tool of await tools.all())
-        expect(await scrollbars(tool, ['.review-tools']), `outils de revue · ${theme}`).toEqual([])
+        expect(await scrollbars(tool), `outils de revue · ${theme}`).toEqual([])
       await spaces.getByRole('button', { name: /Atelier/ }).click()
     }
   } finally {
