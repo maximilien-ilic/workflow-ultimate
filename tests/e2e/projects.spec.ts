@@ -125,13 +125,23 @@ exec "$WU_REAL_GIT" "$@"
     const now = Date.now()
     await page.clock.install({ time: now })
     await page.clock.pauseAt(now + 1_000)
-    writeFileSync(log, '')
-    await page.reload()
-    await page.clock.runFor(500)
     const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
-    await expect(tree.getByRole('treeitem', { name: 'projet-alpha', exact: true })).toBeVisible()
-    await expect(tree.getByRole('treeitem', { name: 'projet-beta', exact: true })).toBeVisible()
-    await expect(tree.getByRole('treeitem', { name: /main/ })).toHaveCount(2)
+    // Le panneau de PR du projet sélectionné énumère aussi les worktrees (review:pr), selon que son
+    // minuteur tombe pendant l'avance de l'horloge ou non : on le masque, ce test ne vise que le rafraîchissement.
+    await page.getByRole('button', { name: 'Contexte' }).click()
+    async function reloadUntilListed() {
+      await page.reload()
+      await page.clock.runFor(500)
+      await expect(tree.getByRole('treeitem', { name: 'projet-alpha', exact: true })).toBeVisible()
+      await expect(tree.getByRole('treeitem', { name: 'projet-beta', exact: true })).toBeVisible()
+      await expect(tree.getByRole('treeitem', { name: /main/ })).toHaveCount(2)
+      await expect(page.getByRole('region', { name: 'Pull request' })).toHaveCount(0)
+    }
+    // Le rafraîchissement de la page d'origine peut encore énumérer : on attend qu'une page neuve
+    // (horloge figée, donc sans sondage) ait fini le sien avant de vider le journal.
+    await reloadUntilListed()
+    writeFileSync(log, '')
+    await reloadUntilListed()
     expect(readFileSync(log, 'utf8').trim().split('\n').sort()).toEqual(repos)
   } finally {
     await app.close()
