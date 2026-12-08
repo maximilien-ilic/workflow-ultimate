@@ -252,6 +252,24 @@ describe('reprise après un arrêt sur limite', () => {
     expect(agents.liveState(id)).toBe('working')
   })
 
+  it('garde « starting » après une Entrée à vide, puis passe à « working » avec un prompt tapé', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('starting')
+    typing()(terminalId, 'Un prompt')
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('working')
+  })
+
+  it.each(['\x1b[I', '\x1b[O', '\x1b[?1;2c', '\x1bOP'])('ne compte pas la séquence %j comme du texte saisi', async (sequence) => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    typing()(terminalId, sequence)
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('starting')
+  })
+
   it('passe à « working » dès le lancement quand le prompt est passé en argument', async () => {
     const { id } = (await call('agents:start', {
       terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,
@@ -311,6 +329,16 @@ describe('reprise après un arrêt sur limite', () => {
 
     typing()(terminalId, '\x1b\r')
     expect(agents.liveState(id)).toBe('done')
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('working')
+  })
+
+  it('revalide l’Entrée après un collage interrompu puis refermé par le main', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    codexEvent(id, 'turn-finished')
+    typing()(terminalId, '\x1b[200~début')
+    typing()(terminalId, '\x1b[201~')
     typing()(terminalId, '\r')
     expect(agents.liveState(id)).toBe('working')
   })

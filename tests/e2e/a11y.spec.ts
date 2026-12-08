@@ -151,6 +151,13 @@ for (const theme of themes) {
       await page.evaluate((projectId) => window.wu.invoke('tasks:create', { projectId, title: 'Relire le diff', body: '' }), project.id)
       await checkWorkspace('Tableau de tâches', press('Control+Shift+K'), () =>
         expect(page.getByText('Relire le diff', { exact: true })).toBeVisible())
+      const spaces = page.getByRole('navigation', { name: 'Espaces de travail' })
+      mkdirSync(join(repo, 'docs'))
+      writeFileSync(join(repo, 'docs', 'MISSION.md'), '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz.\n\n## Mission\nLa v1.\n\n## Boss\nJalon absent\n')
+      await spaces.getByRole('button', { name: /Mission/ }).click()
+      await expect(page.getByRole('region', { name: 'Mission du projet' }).getByText('Un atelier clair.')).toBeVisible()
+      await audit(page, 'Mission du projet', 'main')
+      await spaces.getByRole('button', { name: /Atelier/ }).click()
       await page.getByRole('button', { name: 'Plus d’actions pour projet' }).click()
       await audit(page, 'Menu du projet')
       await checkDialog('Retirer le projet projet', () =>

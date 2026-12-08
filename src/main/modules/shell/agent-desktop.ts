@@ -7,6 +7,7 @@ import appIconPath from '../../../../build/icons/512x512.png?asset'
 import trayIconPath from '../../../../build/icons/32x32.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
 import { notificationSound, setNotificationSound } from './settings'
+import type { Reminder } from './reminders'
 import { showMainWindow } from './single-instance'
 
 const portraits = import.meta.glob<string>('../../../renderer/modules/agents/portraits/*.png', {
@@ -36,14 +37,14 @@ function openAgent(window: BrowserWindow, terminalId: string): void {
   else selectTerminal()
 }
 
-function notify(window: BrowserWindow, session: AgentSession, title: string, project: string, soundEnabled: () => boolean): void {
-  const { terminalId } = session
-  if (!terminalId || !Notification.isSupported()) return
-  const portrait = agentPortraitFile(session.id, session.agent)
+type Presented = { title: string; body: string; icon: string; onClick: () => void }
+
+function present(window: BrowserWindow, { title, body, icon, onClick }: Presented): void {
+  if (!Notification.isSupported()) return
   const notification = new Notification({
     title,
-    body: project.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-    icon: portraits[`../../../renderer/modules/agents/portraits/${portrait}`] ?? appIconPath,
+    body: body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    icon,
     silent: true,
     // Boutons affichés seulement si le serveur de notifications annonce « actions » (Plasma) ; sinon le clic suffit.
     actions: notificationActions.map((text) => ({ type: 'button', text })),
@@ -61,12 +62,12 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, pro
   notification.once('failed', release)
   notification.once('click', () => {
     release()
-    openAgent(window, terminalId)
+    onClick()
   })
   notification.on('action', ({ actionIndex }) => {
     if (actionIndex === OPEN_ACTION) {
       release()
-      openAgent(window, terminalId)
+      onClick()
     } else notification.close()
   })
   // Libnotify ne transmet pas l'option de son d'Electron. On joue le son depuis l'appli.
@@ -79,6 +80,47 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, pro
   notification.show()
 }
 
+const sessionIcon = (session: AgentSession) =>
+  portraits[`../../../renderer/modules/agents/portraits/${agentPortraitFile(session.id, session.agent)}`] ?? appIconPath
+
+function notify(window: BrowserWindow, session: AgentSession, title: string, project: string): void {
+  const { terminalId } = session
+  if (!terminalId) return
+  present(window, { title, body: project, icon: sessionIcon(session), onClick: () => openAgent(window, terminalId) })
+}
+
+// Rappel rare (voir reminders.ts) : l'agent attendu s'ouvre au clic, les quêtes ramènent la fenêtre.
+export function presentReminder(window: BrowserWindow, reminder: Reminder): void {
+  if (reminder.kind === 'stalled') {
+    const { quests, minutes } = reminder
+    present(window, {
+      title: 'Rappel : rien n’avance',
+      body: `${quests} ${quests > 1 ? 'quêtes' : 'quête'} en cours, sans avancée depuis ${minutes} min.`,
+      icon: appIconPath,
+      onClick: () => showMainWindow(window),
+    })
+    return
+  }
+  const { session, minutes } = reminder
+  const { terminalId } = session
+  present(window, {
+    title: `${notificationLabels.waiting.symbol} ${agentLabel[session.agent]} attend une réponse`,
+    body: `${basename(session.cwd)} · en attente depuis ${minutes} min`,
+    icon: sessionIcon(session),
+    onClick: () => (terminalId ? openAgent(window, terminalId) : showMainWindow(window)),
+  })
+}
+
+let sound = false
+function soundEnabled(): boolean {
+  try {
+    sound = notificationSound()
+  } catch (error) {
+    console.warn('Impossible de lire le réglage sonore des notifications :', error)
+  }
+  return sound
+}
+
 export function registerAgentDesktop(
   window: BrowserWindow,
   publishNtfy: (session: AgentSession, state: 'waiting' | 'error') => Promise<void>,
@@ -89,16 +131,6 @@ export function registerAgentDesktop(
   const tray = new Tray(appIcon)
   tray.setToolTip(appTitle)
   tray.on('click', () => showMainWindow(window))
-  let sound = false
-  function soundEnabled(): boolean {
-    try {
-      sound = notificationSound()
-    } catch (error) {
-      console.warn('Impossible de lire le réglage sonore des notifications :', error)
-    }
-    return sound
-  }
-
   function updateMenu(): void {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Afficher Workflow Ultimate', click: () => showMainWindow(window) },
@@ -136,6 +168,6 @@ export function registerAgentDesktop(
     const { symbol, text } = notificationLabels[state]
     // Le corps nomme le projet, comme l'alerte ntfy, et non le dossier du worktree.
     void projectName(session.cwd).catch(() => basename(session.cwd)).then((project) =>
-      notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, project, soundEnabled))
+      notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, project))
   }
 }

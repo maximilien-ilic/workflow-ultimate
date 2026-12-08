@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings } from '../../../shared/layout-defaults'
+import { ipcRequestSchemas } from '../../../shared/ipc'
+import { defaultReminders } from '../../../shared/reminders'
 import { ntfySettingsSchema, settingsSchema } from '../../../shared/settings'
 import { builtInThemes, defaultThemeId } from '../../../shared/theme-settings'
 import { readSettings, registerSettings, writeSettings } from './settings'
@@ -135,6 +137,29 @@ describe('settings', () => {
     writeSettings(file, { ...defaultSettings, notificationSound: false })
     expect(readSettings(file)).toEqual({ ...defaultSettings, notificationSound: false })
     expect(settingsSchema.safeParse(readSettings(file)).success).toBe(false)
+  })
+
+  it('lit les rappels réglés, et les valeurs par défaut sinon ou si elles sont invalides', () => {
+    writeFileSync(file, JSON.stringify({ layout: defaultSettings.layout }))
+    expect(readSettings(file).reminders).toBeUndefined()
+    writeFileSync(file, JSON.stringify({ layout: defaultSettings.layout, reminders: { enabled: false, stallMinutes: 30, waitingMinutes: 5 } }))
+    expect(readSettings(file).reminders).toEqual({ enabled: false, stallMinutes: 30, waitingMinutes: 5 })
+    writeFileSync(file, JSON.stringify({ layout: defaultSettings.layout, reminders: { enabled: true, stallMinutes: 0, waitingMinutes: 5 } }))
+    expect(readSettings(file).reminders).toBeUndefined()
+  })
+
+  it('settings:getReminders renvoie les valeurs par défaut puis celles enregistrées', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', directory)
+    try {
+      registerSettings()
+      expect(handlers.get('settings:getReminders')?.({})).toEqual(defaultReminders)
+      const reminders = { enabled: false, stallMinutes: 90, waitingMinutes: 3 }
+      expect(handlers.get('settings:setReminders')?.(reminders)).toBeNull()
+      expect(handlers.get('settings:getReminders')?.({})).toEqual(reminders)
+      expect(ipcRequestSchemas['settings:setReminders'].safeParse({ ...reminders, waitingMinutes: 0 }).success).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('lit un settings.json sans champ ntfy comme une alerte désactivée', () => {

@@ -76,6 +76,18 @@ test("l'accueil affiche le quota Codex et laisse Claude inconnu sans barre d'ét
     await expect(credits.getByText('Épuisés')).toBeVisible()
     await expect(credits.getByText(/5 h : 100 %/)).toBeVisible()
     await expect(credits.getByText(/Inconnus : Aucune limite reçue/)).toBeVisible()
+    // Le composeur reprend le niveau mesuré et propose l'autre agent, sans rien appliquer.
+    const project = join(dir, 'projet-quota')
+    execFileSync('git', ['init', '-q', project])
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), project)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'projet-quota', exact: true }).click()
+    await page.keyboard.press('Control+Alt+Shift+k')
+    const composer = page.getByRole('dialog', { name: 'Composer un prompt' })
+    await composer.getByLabel('Destinataire').selectOption('codex')
+    await expect(composer.getByLabel('Crédits Codex')).toHaveValue('out')
+    await expect(composer.getByText(/Codex est à court de crédits, Claude Code est proposé/)).toBeVisible()
+    await page.keyboard.press('Escape')
     // Sans session ouverte, rien à programmer ni à reprendre.
     await expect(page.getByRole('region', { name: 'Prompts programmés' }).getByRole('button', { name: 'Programmer' })).toHaveCount(0)
   } finally {

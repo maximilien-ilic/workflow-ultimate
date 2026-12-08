@@ -11,6 +11,7 @@ import {
   realpathSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,6 +21,9 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 const maxNotes = 250
 const maxNoteBytes = 16_384
 const inbox = '.propositions'
+// Hors du dossier des notes : le bilan écrit par l'appli n'est jamais injecté dans le contexte d'un agent.
+const journal = 'Journal'
+const journalDate = /^\d{4}-\d{2}-\d{2}$/
 const safeName = /^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,120}\.md$/u
 const sensitive =
   /-----BEGIN [^-]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA|xox[baprs]-)[\w-]{8,}|\bBearer\s+[\w.+/-]{6,}|(?:password|passwd|secret|token|api[_-]?key|mot de passe)\s*[:=]\s*\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:\+33|\b0)[1-9](?:[ .-]?\d{2}){4}\b|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/i
@@ -103,8 +107,8 @@ export function notes(dir: string): MemoryNote[] {
   return result
 }
 
-function withInbox<T>(dir: string, create: boolean, action: (pending: string) => T) {
-  const path = join(dir, inbox)
+function withFolder<T>(dir: string, name: string, create: boolean, action: (folder: string) => T) {
+  const path = join(dir, name)
   if (create) {
     try {
       mkdirSync(path, { mode: 0o700 })
@@ -119,6 +123,9 @@ function withInbox<T>(dir: string, create: boolean, action: (pending: string) =>
     closeSync(fd)
   }
 }
+
+const withInbox = <T>(dir: string, create: boolean, action: (pending: string) => T) =>
+  withFolder(dir, inbox, create, action)
 
 export function proposals(dir: string) {
   try {
@@ -151,6 +158,26 @@ export function propose(dir: string, proposal: string) {
       unlinkSync(temp)
     }
     return id
+  })
+}
+
+// Ajoute `text` à la note du jour, une fois : renvoie false si sa première ligne y figure déjà.
+export function writeJournal(dir: string, date: string, text: string): boolean {
+  if (!journalDate.test(date) || sensitive.test(text) || controls(text)) throw new Error('Bilan refusé')
+  const [heading = ''] = text.split('\n')
+  return withFolder(dir, journal, true, (folder) => {
+    const fd = openSync(join(folder, date + '.md'), constants.O_RDWR | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600)
+    try {
+      const stat = fstatSync(fd)
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxNoteBytes) throw new Error('Note du jour non admise')
+      const buffer = Buffer.alloc(stat.size)
+      readSync(fd, buffer, 0, stat.size, 0)
+      if (buffer.toString('utf8').includes(heading)) return false
+      writeSync(fd, text + '\n')
+      return true
+    } finally {
+      closeSync(fd)
+    }
   })
 }
 
