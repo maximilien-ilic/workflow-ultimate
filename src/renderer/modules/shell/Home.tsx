@@ -115,10 +115,10 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
           <p>{tabs.length > 0
             ? `${tabs.length} ${tabs.length === 1 ? 'onglet de terminal ouvert' : 'onglets de terminal ouverts'}.`
             : 'Aucun terminal ouvert.'}</p>
-          <div className="home-hero-actions">
-            {tabs.length > 0 && <button type="button" className="primary-action" onClick={onAtelier}>Ouvrir l’Atelier</button>}
-            <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={iconSize.small} /> Voir la ville</button>
-          </div>
+        </div>
+        <div className="home-hero-actions">
+          {tabs.length > 0 && <button type="button" className="primary-action" onClick={onAtelier}>Ouvrir l’Atelier</button>}
+          <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={iconSize.small} /> Voir la ville</button>
         </div>
       </header>
       <div className="home-tile shell-tile">

@@ -10,6 +10,14 @@ const REVIEW_WINDOW = { width: 1280, height: 600 }
 const MIN_DIFF_HEIGHT = 240
 const FILLED_COMMENTS = 35
 const GUARDED_FILES = 12
+const MAIN_VIEWS = ['Atelier', 'Diff', 'Tâches', 'Ville', 'Mémoire', 'Thèmes']
+// Avec un projet, le panneau de PR resserre l’accueil sur une colonne qui défile à juste titre : seule la vue Atelier sans projet est testée.
+const VIEWS_WITH_PROJECT = MAIN_VIEWS.slice(1)
+const MAIN_THEMES = ['Lac Rouge, nuit', 'Lac Rouge, jour', 'Verre', 'Néon']
+const MAIN_WINDOW = { width: 1280, height: 800 }
+const TALL_WINDOW = { width: 1280, height: 1000 }
+// La liste des thèmes est longue par nature : elle défile, les autres vues tiennent dans la fenêtre.
+const LONG_VIEWS = ['.theme-workspace']
 const SMALL_WINDOWS = [{ width: 1280, height: 600, template: true }, { width: 1000, height: 450, template: false }]
 
 // Éléments qui affichent une barre de défilement alors que leur contenu tient ou déborde de quelques pixels.
@@ -180,3 +188,37 @@ test('la revue d’une petite fenêtre garde son diff et ses confirmations de co
     await app.close()
   }
 })
+
+for (const withProject of [false, true]) {
+  test(`les vues principales ne défilent pas quand leur contenu tient (${withProject ? 'avec' : 'sans'} projet)`, async ({ profileDir }) => {
+    const repo = join(profileDir, 'projet')
+    execFileSync('git', ['init', '-q', '-b', 'main', repo])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
+    const config = join(profileDir, 'config', 'workflow-ultimate')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true } }))
+    const app = await _electron.launch(electronOptions(profileDir))
+    try {
+      const page = await app.firstWindow()
+      if (withProject) {
+        await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+        await page.reload()
+        await page.getByRole('treeitem').first().click()
+      }
+      const { width, height } = withProject ? TALL_WINDOW : MAIN_WINDOW
+      await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size.width, size.height), { width, height })
+      await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThanOrEqual(height)
+      const spaces = page.getByRole('navigation', { name: 'Espaces de travail' })
+      for (const theme of MAIN_THEMES) {
+        await chooseTheme(page, theme)
+        for (const view of withProject ? VIEWS_WITH_PROJECT : MAIN_VIEWS) {
+          await spaces.getByRole('button', { name: new RegExp(view) }).click()
+          expect(await scrollbars(page.locator('.shell-center'), LONG_VIEWS), `${view} · ${theme}`).toEqual([])
+        }
+        await spaces.getByRole('button', { name: /Atelier/ }).click()
+      }
+    } finally {
+      await app.close()
+    }
+  })
+}
