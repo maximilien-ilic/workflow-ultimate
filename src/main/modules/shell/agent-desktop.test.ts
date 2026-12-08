@@ -46,6 +46,8 @@ vi.mock('./settings', () => ({ notificationSound: mocks.sound, setNotificationSo
 
 const { registerAgentDesktop, presentReminder } = await import('./agent-desktop')
 const publishNtfy = vi.fn(async () => {})
+const projectName = vi.fn(async () => 'alpha')
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 const session: AgentSession = {
   id: 'session',
   agent: 'claude-code',
@@ -73,7 +75,7 @@ afterEach(() => {
 })
 
 it('garde le badge tant qu’au moins une session attend, même si la fenêtre a le focus', () => {
-  const change = registerAgentDesktop(window(true), publishNtfy)
+  const change = registerAgentDesktop(window(true), publishNtfy, projectName)
   const second = { ...session, id: 'second' }
   change(session)
   change(second)
@@ -86,18 +88,20 @@ it('garde le badge tant qu’au moins une session attend, même si la fenêtre a
   expect(publishNtfy).not.toHaveBeenCalled()
 })
 
-it('notifie les attentes et les fins en arrière-plan et sélectionne le terminal au clic', () => {
+it('notifie les attentes et les fins en arrière-plan et sélectionne le terminal au clic', async () => {
   const retain = vi.spyOn(Set.prototype, 'add')
   const release = vi.spyOn(Set.prototype, 'delete')
   const mainWindow = window(false)
-  const change = registerAgentDesktop(mainWindow, publishNtfy)
+  const change = registerAgentDesktop(mainWindow, publishNtfy, projectName)
   change({ ...session, state: 'working' })
   change(session)
   change({ ...session, state: 'done' })
+  await flush()
   expect(mocks.notifications).toHaveBeenCalledTimes(2)
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
     icon: expect.stringContaining(`${speciesFor(session.id).replace('é', 'e')}-claude`),
     title: '◐ Claude Code attend une réponse',
+    body: 'alpha',
   })
   expect(mocks.send.mock.calls).toEqual([
     ['agents:desktop', { type: 'play-sound' }],
@@ -118,10 +122,11 @@ it('notifie les attentes et les fins en arrière-plan et sélectionne le termina
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })
 
-it('notifie une erreur en arrière-plan, joue le son et sélectionne le terminal au clic', () => {
+it('notifie une erreur en arrière-plan, joue le son et sélectionne le terminal au clic', async () => {
   const mainWindow = window(false)
-  const change = registerAgentDesktop(mainWindow, publishNtfy)
+  const change = registerAgentDesktop(mainWindow, publishNtfy, projectName)
   change({ ...session, state: 'error' })
+  await flush()
   expect(mocks.notifications).toHaveBeenCalledTimes(1)
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✕ Claude Code est en erreur' })
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'play-sound' })
@@ -130,12 +135,12 @@ it('notifie une erreur en arrière-plan, joue le son et sélectionne le terminal
 })
 
 it('ne notifie pas une erreur quand la fenêtre a le focus', () => {
-  registerAgentDesktop(window(true), publishNtfy)({ ...session, state: 'error' })
+  registerAgentDesktop(window(true), publishNtfy, projectName)({ ...session, state: 'error' })
   expect(mocks.notifications).not.toHaveBeenCalled()
 })
 
 it('publie les attentes et erreurs en arrière-plan via ntfy', () => {
-  const change = registerAgentDesktop(window(false), publishNtfy)
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
   const failed = { ...session, state: 'error' } as const
   change(session)
   change({ ...session, state: 'done' })
@@ -143,11 +148,11 @@ it('publie les attentes et erreurs en arrière-plan via ntfy', () => {
   expect(publishNtfy.mock.calls).toEqual([[session, 'waiting'], [failed, 'error']])
 })
 
-it('ferme les plus anciennes notifications si le bureau ne signale aucune fermeture', () => {
+it('ferme les plus anciennes notifications si le bureau ne signale aucune fermeture', async () => {
   const mainWindow = window(false)
-  const change = registerAgentDesktop(mainWindow, publishNtfy)
+  const change = registerAgentDesktop(mainWindow, publishNtfy, projectName)
   for (let i = 0; i < 65; i++) change({ ...session, terminalId: `terminal-${i}` })
-
+  await flush()
   expect(mocks.shown).toHaveBeenCalledTimes(65)
   expect(mocks.closed.mock.calls).toEqual([[mocks.notifications.mock.calls[0]?.[1]]])
   const latest = mocks.notifications.mock.lastCall?.[1] as EventEmitter
@@ -156,19 +161,21 @@ it('ferme les plus anciennes notifications si le bureau ne signale aucune fermet
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal-64' })
 })
 
-it('conserve la notification visuelle quand le son est coupé', () => {
+it('conserve la notification visuelle quand le son est coupé', async () => {
   mocks.sound.mockReturnValue(false)
-  registerAgentDesktop(window(false), publishNtfy)(session)
+  registerAgentDesktop(window(false), publishNtfy, projectName)(session)
+  await flush()
   expect(mocks.notifications).toHaveBeenCalledOnce()
   expect(mocks.send).not.toHaveBeenCalled()
 })
 
 
-it('affiche le tray et la notification même si le réglage sonore est illisible', () => {
+it('affiche le tray et la notification même si le réglage sonore est illisible', async () => {
   mocks.sound.mockImplementation(() => { throw new Error('EACCES') })
   const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const change = registerAgentDesktop(window(false), publishNtfy)
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
   change(session)
+  await flush()
   expect(mocks.menu).toHaveBeenCalledOnce()
   expect(mocks.shown).toHaveBeenCalledOnce()
   expect(mocks.send).not.toHaveBeenCalled()
@@ -178,13 +185,39 @@ it('affiche le tray et la notification même si le réglage sonore est illisible
 it('signale un refus d’écriture et remet le menu à sa dernière valeur effective', () => {
   mocks.setSound.mockImplementation(() => { throw new Error('EACCES') })
   const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  registerAgentDesktop(window(false), publishNtfy)
+  registerAgentDesktop(window(false), publishNtfy, projectName)
   const checkbox = () => mocks.menu.mock.lastCall?.[0].find(({ type }) => type === 'checkbox')
   expect(checkbox()?.checked).toBe(true)
   checkbox()?.click?.({ checked: false } as MenuItem, undefined, {} as Electron.KeyboardEvent)
   expect(mocks.menu).toHaveBeenCalledTimes(2)
   expect(checkbox()?.checked).toBe(true)
   expect(log).toHaveBeenCalled()
+})
+
+it('nomme le dossier du worktree quand le projet est introuvable', async () => {
+  projectName.mockRejectedValueOnce(new Error('pas un dépôt'))
+  registerAgentDesktop(window(false), publishNtfy, projectName)({ ...session, cwd: '/tmp/alpha-wt-export' })
+  await flush()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ body: 'alpha-wt-export' })
+})
+
+it('propose « Ouvrir » et « Répondre plus tard » : Ouvrir affiche le terminal, Répondre plus tard ferme sans l’ouvrir', async () => {
+  const mainWindow = window(false)
+  const change = registerAgentDesktop(mainWindow, publishNtfy, projectName)
+  change(session)
+  change({ ...session, state: 'done' })
+  await flush()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    actions: [{ type: 'button', text: 'Ouvrir' }, { type: 'button', text: 'Répondre plus tard' }],
+  })
+  const later = mocks.notifications.mock.calls[0]?.[1] as EventEmitter
+  later.emit('action', { actionIndex: 1 })
+  expect(mocks.closed).toHaveBeenCalledWith(later)
+  expect(mocks.showWindow).not.toHaveBeenCalled()
+  const open = mocks.notifications.mock.calls[1]?.[1] as EventEmitter
+  open.emit('action', { actionIndex: 0 })
+  expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })
 
 it("présente les rappels : l'agent attendu s'ouvre au clic, les quêtes ramènent la fenêtre", () => {
