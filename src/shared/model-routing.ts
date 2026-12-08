@@ -24,6 +24,11 @@ export function measuredCredits(measured: readonly AgentCredits[]): Credits {
   return levels
 }
 
+// Niveau effectif : le choix fait dans le panneau, sinon la mesure quand elle est connue, sinon la déclaration enregistrée.
+// Une ancienne déclaration ne masque jamais une mesure ; la mesure ne remplace pas un choix explicite en cours.
+export const effectiveCredits = (declared: Credits, measured: Credits, chosen: Credits): Credits =>
+  ({ ...declared, ...measured, ...chosen })
+
 export type CreditSuggestion = { agent: RoutedAgent; size: TaskSize; reason: string }
 
 // Alias acceptés par `claude --model` (voir `claude --help`).

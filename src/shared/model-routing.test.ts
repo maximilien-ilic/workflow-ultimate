@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creditSuggestion, defaultRoute, measuredCredits, routeFor, staleModel, toLaunchChoice, type CodexModel } from './model-routing'
+import { creditSuggestion, defaultRoute, effectiveCredits, measuredCredits, routeFor, staleModel, toLaunchChoice, type CodexModel } from './model-routing'
 
 const listed = (...names: string[]): CodexModel[] =>
   names.map((model, index) => ({ model, isDefault: index === 0 }))
@@ -122,5 +122,14 @@ describe('measuredCredits', () => {
     ])).toEqual({ codex: 'out' })
     expect(measuredCredits([{ agent: 'codex', status: 'known', windows: [window(85)], checkedAt: 1 }])).toEqual({ codex: 'low' })
     expect(measuredCredits([{ agent: 'codex', status: 'known', windows: [], checkedAt: 1 }])).toEqual({})
+  })
+})
+
+describe('effectiveCredits', () => {
+  it('laisse la mesure l’emporter sur une ancienne déclaration, et le choix du panneau sur les deux', () => {
+    expect(effectiveCredits({ codex: 'ok' }, { codex: 'out' }, {})).toEqual({ codex: 'out' })
+    expect(effectiveCredits({ codex: 'out' }, { codex: 'ok' }, {})).toEqual({ codex: 'ok' })
+    expect(effectiveCredits({ codex: 'out' }, {}, {})).toEqual({ codex: 'out' })
+    expect(effectiveCredits({}, { codex: 'out' }, { codex: 'low' })).toEqual({ codex: 'low' })
   })
 })
