@@ -1,40 +1,21 @@
 import type { Effect } from '../../../shared/appearance-settings'
 import { advanceParticle, advanceRain, createParticles, particleCount, particleLook, type Particle } from './effect-model'
 import { createSprites, type SpriteEffect } from './effect-sprites'
-import { advanceFlake, capDepth, drawStar, flakeAlpha, flakeRadius, growCap, isDrawnFlake } from './snow-model'
+import { advanceFlake, drawStar, flakeAlpha, flakeRadius, isDrawnFlake } from './snow-model'
 
 export const effectWidth = 768
 export const effectHeight = 480
 const fullCircle = 2 * Math.PI
-const capStep = 7
-const capMargin = 12
-const capAlpha = 0.93
 const starAlpha = 0.8
 const starSkyFraction = 0.75
 const splashStart = 0.9
 const splashDepth = 0.6
 
-export type TileTop = { left: number; right: number; top: number }
-export type Frame = { elapsed: number; seconds: number; wind: number; tiles: readonly TileTop[] }
+export type Frame = { elapsed: number; seconds: number; wind: number }
 export type Painter = (ctx: CanvasRenderingContext2D, frame: Frame) => void
 
-function paintCaps(ctx: CanvasRenderingContext2D, tiles: readonly TileTop[], growth: number) {
-  ctx.globalAlpha = capAlpha
-  for (const { left, right, top } of tiles) {
-    const from = left + capMargin
-    const to = right - capMargin
-    ctx.beginPath()
-    ctx.moveTo(from - 6, top + 2)
-    for (let x = from; x <= to; x += capStep) ctx.lineTo(x, top + 1 - capDepth(x, from, to, growth))
-    ctx.lineTo(to + 6, top + 2)
-    ctx.fill()
-  }
-}
-
 function snowPainter(flakes: readonly Particle[]): Painter {
-  let growth = 0
-  return (ctx, { elapsed, wind, tiles }) => {
-    growth = growCap(growth, elapsed)
+  return (ctx, { elapsed, wind }) => {
     ctx.fillStyle = '#fff'
     ctx.strokeStyle = '#fff'
     ctx.lineWidth = 0.6
@@ -51,7 +32,6 @@ function snowPainter(flakes: readonly Particle[]): Painter {
         ctx.fill()
       }
     }
-    paintCaps(ctx, tiles, growth)
   }
 }
 
