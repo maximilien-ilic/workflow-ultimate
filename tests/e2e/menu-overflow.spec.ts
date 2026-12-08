@@ -11,7 +11,7 @@ const MIN_DIFF_HEIGHT = 240
 const FILLED_COMMENTS = 35
 const GUARDED_FILES = 12
 const DENSITIES = ['compact', 'comfortable'] as const
-const MAIN_VIEWS = ['Atelier', 'Diff', 'Tâches', 'Ville', 'Mémoire', 'Thèmes']
+const MAIN_VIEWS = ['Atelier', 'Diff', 'Tâches', 'Mission', 'Ville', 'Mémoire', 'Thèmes']
 // Avec un projet, le panneau de PR resserre l’accueil sur une colonne qui défile à juste titre : seule la vue Atelier sans projet est testée.
 const VIEWS_WITH_PROJECT = MAIN_VIEWS.slice(1)
 const MAIN_THEMES = ['Lac Rouge, nuit', 'Lac Rouge, jour', 'Verre', 'Néon']

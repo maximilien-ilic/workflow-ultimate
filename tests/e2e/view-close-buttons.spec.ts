@@ -5,7 +5,7 @@ import { _electron, expect, type Page } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
 const THEMES = ['Lac Rouge, nuit', 'Verre', 'Néon']
-const VIEWS = ['Atelier', 'Diff', 'Tâches', 'Ville', 'Mémoire', 'Thèmes']
+const VIEWS = ['Atelier', 'Diff', 'Tâches', 'Mission', 'Ville', 'Mémoire', 'Thèmes']
 const WINDOWS = [{ width: 1280, height: 800 }, { width: 1000, height: 600 }]
 
 async function chooseTheme(page: Page, theme: string) {

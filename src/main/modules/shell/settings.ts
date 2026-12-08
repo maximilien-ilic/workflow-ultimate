@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
+import { defaultReminders, type RemindersSettings } from '../../../shared/reminders'
 import { emptyModelRouting, mergeModelRouting, type ModelRouting, type ModelRoutingPatch } from '../../../shared/routing-settings'
 import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type NtfySettings, type Settings, type StoredSettings } from '../../../shared/settings'
 import { handle } from './ipc'
@@ -45,6 +46,10 @@ export function readAppSettings(): Settings {
 
 export function readNtfySettings(): NtfySettings | undefined {
   return readSettings(settingsFile()).ntfy
+}
+
+export function readReminders(): RemindersSettings {
+  return readSettings(settingsFile()).reminders ?? defaultReminders
 }
 
 export function notificationSound(): boolean {
@@ -142,6 +147,13 @@ export function registerSettings(onNtfyChange: () => void = () => {}): void {
     const ntfy = next ? { url: next.url, token: next.token ?? (next.clearToken ? undefined : previous) } : undefined
     writeSettings(file, { ...saved, ntfy })
     if (saved.ntfy?.url !== ntfy?.url || saved.ntfy?.token !== ntfy?.token) onNtfyChange()
+    return null
+  })
+
+  handle('settings:getReminders', readReminders)
+  handle('settings:setReminders', (reminders) => {
+    const file = settingsFile()
+    writeSettings(file, { ...readSettings(file), reminders })
     return null
   })
 

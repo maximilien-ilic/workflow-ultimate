@@ -7,7 +7,7 @@ import { electronOptions, test } from './electron-profile'
 
 const COMPACT = { space: '4px', gap: '10px' }
 const COMFORTABLE = { space: '5px', gap: '14px' }
-const VIEWS = ['Atelier', 'Diff', 'Tâches', 'Ville', 'Mémoire', 'Thèmes']
+const VIEWS = ['Atelier', 'Diff', 'Tâches', 'Mission', 'Ville', 'Mémoire', 'Thèmes']
 
 const tokens = (page: Page) => page.evaluate(() => {
   const style = getComputedStyle(document.documentElement)

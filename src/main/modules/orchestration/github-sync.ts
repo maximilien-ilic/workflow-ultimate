@@ -45,7 +45,7 @@ async function runGh(path: string, args: string[]): Promise<unknown> {
 
 // Les issues sont lues sur l'API de github.com : un dépôt GitHub Enterprise est refusé plutôt que
 // confondu avec un homonyme de github.com.
-async function readGithubRepo(path: string): Promise<string> {
+export async function readGithubRepo(path: string): Promise<string> {
   const { nameWithOwner, url } = githubRepo.parse(await runGh(path, ['repo', 'view', '--json', 'nameWithOwner,url']))
   const host = new URL(url).hostname
   if (host !== GITHUB_HOST)

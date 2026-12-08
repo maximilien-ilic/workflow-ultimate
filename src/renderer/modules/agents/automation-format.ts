@@ -1,5 +1,5 @@
 import type { QuotaWindow } from '../../../shared/credits'
-import type { AwayItem, ScheduledPrompt } from '../../../shared/schedule'
+import type { AwayItem, AwaySummary, ScheduledPrompt } from '../../../shared/schedule'
 
 const MINUTES_PER_HOUR = 60
 const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
@@ -35,4 +35,9 @@ export const parseLocalDateTime = (value: string): number => (value ? new Date(v
 
 export function automationErrorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause)
+}
+
+export function awayCountsLabel({ question, done, error, pr, ci }: AwaySummary['counts']): string {
+  return `${question} ${question > 1 ? 'questions' : 'question'} · ${done} ${done > 1 ? 'terminés' : 'terminé'} · `
+    + `${error} ${error > 1 ? 'erreurs' : 'erreur'} · ${pr} PR · ${ci} CI`
 }

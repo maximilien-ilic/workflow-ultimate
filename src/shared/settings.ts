@@ -3,6 +3,7 @@ import { appearanceSchema } from './appearance-settings'
 import { normalizeKeybinding, paletteKeybinding, panelCommandBindings } from './keybindings'
 import { decodeStoredTheme, themeSettingsSchema } from './theme-settings'
 import { defaultSettings, maxPanelWidth, minPanelWidth } from './layout-defaults'
+import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelRoutingSchema, type ModelRouting } from './routing-settings'
 
 const width = z.number().int().min(minPanelWidth).max(maxPanelWidth)
@@ -82,6 +83,7 @@ export type StoredSettings = Settings & {
   maxConcurrentAgents?: number
   modelRouting?: ModelRouting
   ntfy?: NtfySettings
+  reminders?: RemindersSettings
 }
 
 function storedPanel(defaults: Settings['layout']['left']) {
@@ -106,6 +108,7 @@ const storedSettings = z
     maxConcurrentAgents: agentConcurrency.optional().catch(undefined),
     modelRouting: modelRoutingSchema.optional().catch(undefined),
     ntfy: ntfySettingsSchema.optional().catch(undefined),
+    reminders: remindersSchema.optional().catch(undefined),
   })
   .catch(defaultSettings)
 

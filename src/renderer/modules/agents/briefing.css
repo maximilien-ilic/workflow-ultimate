@@ -1,0 +1,13 @@
+.briefing {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  justify-items: start;
+}
+.briefing h3, .briefing h4, .briefing p { margin: 0; }
+.briefing h3 { font-size: 12px; letter-spacing: 0.055em; text-transform: uppercase; color: var(--muted); }
+.briefing h4 { font-size: 13px; }
+.briefing h3:focus { outline: none; }
+.briefing ul, .briefing ol { margin: 0; padding-inline-start: 20px; }
+.briefing progress { margin-inline-start: 8px; vertical-align: middle; }

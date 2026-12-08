@@ -9,7 +9,7 @@ import { getProject, repoInfo } from '../projects/registry'
 import { handle } from '../shell/ipc'
 import { appDirectory } from '../shell/paths'
 import { writeAtomicJson } from '../shell/settings'
-import { context, decide, notes, proposals, propose, tokenBound, withDirectory } from './vault'
+import { context, decide, notes, proposals, propose, tokenBound, withDirectory, writeJournal } from './vault'
 
 const proposalGuide =
   'Proposition facultative en fin de réponse :\n```wu-memory\ntype | titre\ntexte de la note\n```'
@@ -27,6 +27,24 @@ function directory(settings: MemoryConfig, project: Project) {
   if (!settings.enabled) throw new Error('Mémoire désactivée')
   const slug = project.name.replace(/[^\p{L}\p{N}_-]/gu, '-').slice(0, 64)
   return join(settings.vault, 'Projets', slug + '-' + project.id)
+}
+
+const journalFile = (path: string, date: string) => join(path, 'Journal', date + '.md')
+
+// Note du jour du projet où le bilan peut s'écrire, ou null si la mémoire est désactivée.
+export function dailyNotePath(db: DatabaseSync, projectId: string, date: string): string | null {
+  const settings = config()
+  return settings.enabled ? journalFile(directory(settings, getProject(db, projectId)), date) : null
+}
+
+// Ajoute le bilan à la note du jour du projet. Renvoie le chemin de la note, ou null si la mémoire est désactivée.
+export function writeDailyNote(db: DatabaseSync, projectId: string, date: string, text: string): string | null {
+  const settings = config()
+  if (!settings.enabled) return null
+  const path = directory(settings, getProject(db, projectId))
+  const written = withDirectory(path, true, (dir) => writeJournal(dir, date, text))
+  if (!written) throw new Error('Le bilan du soir est déjà dans la note du jour.')
+  return journalFile(path, date)
 }
 
 export function registerMemory(db: DatabaseSync) {

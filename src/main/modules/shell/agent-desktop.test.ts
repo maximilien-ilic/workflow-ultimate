@@ -44,7 +44,7 @@ vi.mock('electron', () => ({
 vi.mock('./single-instance', () => ({ showMainWindow: mocks.showWindow }))
 vi.mock('./settings', () => ({ notificationSound: mocks.sound, setNotificationSound: mocks.setSound }))
 
-const { registerAgentDesktop } = await import('./agent-desktop')
+const { registerAgentDesktop, presentReminder } = await import('./agent-desktop')
 const publishNtfy = vi.fn(async () => {})
 const session: AgentSession = {
   id: 'session',
@@ -185,4 +185,18 @@ it('signale un refus d’écriture et remet le menu à sa dernière valeur effec
   expect(mocks.menu).toHaveBeenCalledTimes(2)
   expect(checkbox()?.checked).toBe(true)
   expect(log).toHaveBeenCalled()
+})
+
+it("présente les rappels : l'agent attendu s'ouvre au clic, les quêtes ramènent la fenêtre", () => {
+  const target = window(false)
+  presentReminder(target, { kind: 'waiting', session, minutes: 12 })
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: expect.stringContaining('Claude Code') as string, body: 'projet · en attente depuis 12 min', silent: true })
+  ;(mocks.notifications.mock.calls[0]?.[1] as EventEmitter).emit('click')
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
+
+  presentReminder(target, { kind: 'stalled', quests: 2, minutes: 50 })
+  expect(mocks.notifications.mock.calls[1]?.[0]).toMatchObject({ title: 'Rappel : rien n’avance', body: '2 quêtes en cours, sans avancée depuis 50 min.' })
+  ;(mocks.notifications.mock.calls[1]?.[1] as EventEmitter).emit('click')
+  expect(mocks.showWindow).toHaveBeenCalledWith(target)
+  expect(mocks.shown).toHaveBeenCalledTimes(2)
 })

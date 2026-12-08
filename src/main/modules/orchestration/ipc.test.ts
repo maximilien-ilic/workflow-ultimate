@@ -18,8 +18,10 @@ vi.mock('../shell/ipc', async (importOriginal) => {
   }
 })
 vi.mock('./github-sync', () => ({ syncIssues: vi.fn() }))
+vi.mock('./mission', () => ({ readMission: vi.fn(async () => null) }))
 vi.mock('./task-progress', () => ({ readTaskProgress: vi.fn(async () => new Map([['feat/x', 'En cours : tests écrits']])) }))
 const { syncIssues } = await import('./github-sync')
+const { readMission } = await import('./mission')
 const registry = await import('../projects/registry')
 const pullRequests = await import('../review/pull-request')
 const { migrate } = await import('../shell/db')
@@ -156,4 +158,12 @@ it('ajoute la ligne d’avancement du dossier de tâche aux détails de carte qu
   const details = (await invoke('tasks:cardDetails', { projectId })) as Record<number, { progress?: string }>
   expect(details[first!.id]!.progress).toBe('En cours : tests écrits')
   expect(details[second!.id]).not.toHaveProperty('progress')
+})
+
+it('lit docs/MISSION.md à la racine du projet enregistré et refuse un projet inconnu', async () => {
+  const mission = { vision: 'V', antiVision: 'A', mission: 'M', bossTitle: '', boss: null }
+  vi.mocked(readMission).mockResolvedValueOnce(mission)
+  expect(await invoke('mission:read', { projectId })).toEqual(mission)
+  expect(readMission).toHaveBeenCalledWith('/repo')
+  await expect(invoke('mission:read', { projectId: randomUUID() })).rejects.toThrow()
 })
