@@ -155,7 +155,7 @@ function ComposerDialog({ selection, groups, close }: { selection?: WorktreeSele
       <aside><h3>Modèles</h3>{catalog?.templates.map(t => <button key={t.id} onClick={() =>
         replace(t.body, templateFields(t.body))}>{t.title}</button>)}</aside>
       <section>
-        <textarea ref={editor} aria-label="Prompt" placeholder="Décris l’objectif…" rows={8} value={body} maxLength={maxAgentPromptLength}
+        <textarea ref={editor} aria-label="Prompt" placeholder="Décris l’objectif…" rows={6} value={body} maxLength={maxAgentPromptLength}
           onChange={event => edit(event.target.value, event.target.selectionStart)} onKeyDown={event => {
             if (event.key === 'Enter' && event.ctrlKey) {
               event.preventDefault()

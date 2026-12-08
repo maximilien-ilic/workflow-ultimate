@@ -75,8 +75,10 @@
     linear-gradient(var(--panel), var(--panel)) padding-box,
     var(--tile-outline) border-box;
 }
+/* Un seul défilement pour les deux sections : sinon chacune se réduit à quelques lignes avec sa propre barre. */
 .review-tools {
   max-height: 42%;
+  overflow: auto;
   margin-block-start: var(--gap);
   margin-inline-start: calc(var(--review-files) + var(--gap));
   border-top: 1px solid var(--line);
@@ -121,7 +123,6 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.review-comments { overflow: auto; }
 .review-comments h3 { margin: 8px 0; }
 .review-comments label { display: inline-flex; gap: 6px; align-items: center; }
 .review-comments .review-comment-body {
@@ -149,7 +150,6 @@
   .review-tools { margin-inline-start: 0; }
 }
 
-.review-checkpoints { overflow: auto; }
 .review-checkpoints h3 { margin: 8px 0; }
 .review-checkpoints pre {
   max-height: 12em;

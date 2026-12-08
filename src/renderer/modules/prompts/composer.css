@@ -6,6 +6,8 @@
 .composer aside, .composer-grid > section, .composer details[open] { display: flex; flex-direction: column; align-items: stretch; gap: .5rem; }
 .composer aside { border-inline-end: 1px solid var(--border); padding-inline-end: .75rem; }
 .composer textarea { resize: vertical; font: inherit; }
+/* Une option longue (nom de branche) ne doit pas élargir la liste au-delà du dialogue. */
+.composer select { max-inline-size: 100%; }
 .composer summary { cursor: pointer; }
 .composer .composer-send { justify-self: end; align-self: end; }
 @media (max-width: 600px) {
