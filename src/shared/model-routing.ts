@@ -1,5 +1,6 @@
 // Table de correspondance taille → modèle et effort, par agent. Fonctions pures, partagées par le main et le renderer.
 import { agentLabel } from './agent-label'
+import { creditLevel, type AgentCredits, type CreditLevel as MeasuredLevel } from './credits'
 import { taskSizes, type TaskSize } from './task-size'
 
 export type RoutedAgent = keyof typeof agentLabel
@@ -13,6 +14,16 @@ export type RouteOverrides = Partial<Record<RoutedAgent, Partial<Record<TaskSize
 export const creditLevels = ['ok', 'low', 'out'] as const
 export type CreditLevel = (typeof creditLevels)[number]
 export type Credits = Partial<Record<RoutedAgent, CreditLevel>>
+const fromMeasured: Record<MeasuredLevel, CreditLevel> = { sufficient: 'ok', low: 'low', exhausted: 'out' }
+
+// Niveau mesuré par l'appli, par agent ; absent quand la mesure est inconnue. Une déclaration de l'utilisateur prime.
+export function measuredCredits(measured: readonly AgentCredits[]): Credits {
+  const levels: Credits = {}
+  for (const credits of measured)
+    if (credits.status === 'known' && credits.windows.length) levels[credits.agent] = fromMeasured[creditLevel(credits.windows)]
+  return levels
+}
+
 export type CreditSuggestion = { agent: RoutedAgent; size: TaskSize; reason: string }
 
 // Alias acceptés par `claude --model` (voir `claude --help`).

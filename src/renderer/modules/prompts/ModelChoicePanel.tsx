@@ -42,7 +42,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
   onAgentChange?: (agent: RoutedAgent) => void
   onChange: (choice: LaunchChoice | undefined) => void
 }) {
-  const { models, routing, save, error } = useRouting()
+  const { models, routing, measured, save, error } = useRouting()
   const [forced, setForced] = useState<TaskSize | null>(null)
   // Une modification manuelle ne vaut que pour l'agent et la taille où elle a été faite.
   const [edit, setEdit] = useState<{ key: string; changes: Partial<ModelChoice> } | null>(null)
@@ -54,7 +54,9 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
   const stale = size ? staleModel(agent, size, routing.routes, models) : null
   const model = route ? route.model : undefined
   const effort = route ? route.effort : undefined
-  const suggestion = size ? creditSuggestion(agent, size, routing.credits) : null
+  // Le niveau mesuré sert de valeur initiale ; la déclaration enregistrée par l'utilisateur la remplace.
+  const credits = { ...measured, ...routing.credits }
+  const suggestion = size ? creditSuggestion(agent, size, credits) : null
   const modelNames = agent === 'codex' ? models.map(({ model }) => model) : [...claudeModels]
   if (route?.model && !modelNames.includes(route.model)) modelNames.push(route.model)
 
@@ -113,7 +115,7 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
       <div className="model-choice-row">
         <label>
           Crédits {agentLabel[agent]}
-          <select value={routing.credits[agent] ?? 'ok'}
+          <select value={credits[agent] ?? 'ok'}
             onChange={(event) => void save({ routes: {}, credits: { [agent]: event.target.value as CreditLevel } })}>
             {creditLevels.map((level) => <option key={level} value={level}>{creditLabel[level]}</option>)}
           </select>
