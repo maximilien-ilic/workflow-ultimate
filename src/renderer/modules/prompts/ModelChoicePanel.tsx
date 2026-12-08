@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import {
-  claudeModels, creditLevels, creditSuggestion, efforts, routeFor, staleModel, toLaunchChoice,
-  type CreditLevel, type Effort, type LaunchChoice, type ModelChoice, type RoutedAgent,
+  claudeModels, creditLevels, creditSuggestion, effectiveCredits, efforts, routeFor, staleModel, toLaunchChoice,
+  type CreditLevel, type Credits, type Effort, type LaunchChoice, type ModelChoice, type RoutedAgent,
 } from '../../../shared/model-routing'
 import type { RoutePatch } from '../../../shared/routing-settings'
 import { evaluateTask, taskSizeLabel, taskSizes, type TaskSize } from '../../../shared/task-size'
@@ -42,7 +42,8 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
   onAgentChange?: (agent: RoutedAgent) => void
   onChange: (choice: LaunchChoice | undefined) => void
 }) {
-  const { models, routing, save, error } = useRouting()
+  const { models, routing, measured, save, error } = useRouting()
+  const [chosenCredits, setChosenCredits] = useState<Credits>({})
   const [forced, setForced] = useState<TaskSize | null>(null)
   // Une modification manuelle ne vaut que pour l'agent et la taille où elle a été faite.
   const [edit, setEdit] = useState<{ key: string; changes: Partial<ModelChoice> } | null>(null)
@@ -54,7 +55,9 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
   const stale = size ? staleModel(agent, size, routing.routes, models) : null
   const model = route ? route.model : undefined
   const effort = route ? route.effort : undefined
-  const suggestion = size ? creditSuggestion(agent, size, routing.credits) : null
+  // La mesure prime sur une déclaration enregistrée ; le choix fait dans ce panneau prime sur les deux.
+  const credits = effectiveCredits(routing.credits, measured, chosenCredits)
+  const suggestion = size ? creditSuggestion(agent, size, credits) : null
   const modelNames = agent === 'codex' ? models.map(({ model }) => model) : [...claudeModels]
   if (route?.model && !modelNames.includes(route.model)) modelNames.push(route.model)
 
@@ -113,8 +116,12 @@ export function ModelChoicePanel({ agent, text, labels, onAgentChange, onChange 
       <div className="model-choice-row">
         <label>
           Crédits {agentLabel[agent]}
-          <select value={routing.credits[agent] ?? 'ok'}
-            onChange={(event) => void save({ routes: {}, credits: { [agent]: event.target.value as CreditLevel } })}>
+          <select value={credits[agent] ?? 'ok'}
+            onChange={(event) => {
+              const level = event.target.value as CreditLevel
+              setChosenCredits((previous) => ({ ...previous, [agent]: level }))
+              void save({ routes: {}, credits: { [agent]: level } })
+            }}>
             {creditLevels.map((level) => <option key={level} value={level}>{creditLabel[level]}</option>)}
           </select>
         </label>
