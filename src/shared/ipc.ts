@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
+import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
@@ -180,6 +181,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'settings:getReminders': z.strictObject({}),
+  'settings:setReminders': remindersSchema,
   'knowledge:build': z.strictObject({ projectId: z.uuid() }),
   'knowledge:open': z.strictObject({ projectId: z.uuid() }),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
@@ -610,6 +613,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'settings:getReminders': RemindersSettings
+  'settings:setReminders': null
   'knowledge:build': null
   'knowledge:open': null
 }

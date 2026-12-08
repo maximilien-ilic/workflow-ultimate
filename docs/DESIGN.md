@@ -34,7 +34,7 @@ Le logo de Lac Rouge dans la barre du haut ouvre l’Accueil. La barre affiche l
 |---|---|---|---|
 | démarrage | `Circle` | `--fg-muted` | — |
 | travaille | `CircleDot` (deux pulsations lentes à l’entrée dans cet état) | `--accent` | — |
-| attend une réponse | `CircleHelp` | `--warn` | badge dans le tray + notification + tête de liste |
+| attend une réponse | `CircleHelp` | `--warn` | badge dans le tray + notification + tête de liste ; un seul rappel s’il attend trop longtemps (commande « Rappels intelligents ») |
 | terminé | `Check` | `--ok` | notification si la fenêtre n'a pas le focus |
 | erreur | `X` | `--danger` | notification native si la fenêtre n'a pas le focus ; un clic affiche le terminal |
 

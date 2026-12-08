@@ -9,6 +9,7 @@ import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
 import { NtfySettings } from './NtfySettings'
+import { ReminderSettings } from './ReminderSettings'
 import { AgentCounts } from '../agents/AgentSidebar'
 import { worktreeLabel, type WorktreeSelection } from '../projects/workspace'
 import type { useSettings } from './use-settings'
@@ -340,6 +341,7 @@ export function ShellLayout({
       </main>
       <Diagnostics />
       <NtfySettings />
+      <ReminderSettings />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}
     </div>
   )
