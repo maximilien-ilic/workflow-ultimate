@@ -34,13 +34,13 @@ function openAgent(window: BrowserWindow, terminalId: string): void {
   else selectTerminal()
 }
 
-function notify(window: BrowserWindow, session: AgentSession, title: string, soundEnabled: () => boolean): void {
+function notify(window: BrowserWindow, session: AgentSession, title: string, project: string, soundEnabled: () => boolean): void {
   const { terminalId } = session
   if (!terminalId || !Notification.isSupported()) return
   const portrait = agentPortraitFile(session.id, session.agent)
   const notification = new Notification({
     title,
-    body: basename(session.cwd).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    body: project.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     icon: portraits[`../../../renderer/modules/agents/portraits/${portrait}`] ?? appIconPath,
     silent: true,
   })
@@ -72,6 +72,7 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, sou
 export function registerAgentDesktop(
   window: BrowserWindow,
   publishNtfy: (session: AgentSession, state: 'waiting' | 'error') => Promise<void>,
+  projectName: (cwd: string) => Promise<string>,
 ): (session: AgentSession) => void {
   const appIcon = nativeImage.createFromPath(trayIconPath)
   const waitingIcon = nativeImage.createFromPath(waitingIconPath)
@@ -123,6 +124,8 @@ export function registerAgentDesktop(
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
     const { symbol, text } = notificationLabels[state]
-    notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, soundEnabled)
+    // Le corps nomme le projet, comme l'alerte ntfy, et non le dossier du worktree.
+    void projectName(session.cwd).catch(() => basename(session.cwd)).then((project) =>
+      notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, project, soundEnabled))
   }
 }

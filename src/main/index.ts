@@ -42,8 +42,8 @@ import { createMainWindow } from './modules/shell/window'
 const QUIT_WAIT_MS = 4_000
 
 // Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
-const publishNtfy = createNtfyPublisher(readNtfySettings, async (cwd) =>
-  basename(await repoRoot(cwd).catch(() => cwd)))
+const projectName = async (cwd: string) => basename(await repoRoot(cwd).catch(() => cwd))
+const publishNtfy = createNtfyPublisher(readNtfySettings, projectName)
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
 if (sandboxError) {
   console.error(sandboxError)
@@ -182,7 +182,7 @@ async function startWhenReady(): Promise<void> {
     })
   })
   const window = createMainWindow()
-  const onAgentStateChange = registerAgentDesktop(window, publishNtfy)
+  const onAgentStateChange = registerAgentDesktop(window, publishNtfy, projectName)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
 }

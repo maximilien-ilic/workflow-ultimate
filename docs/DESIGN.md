@@ -111,7 +111,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 
 - Fichier `.desktop` + icône. Le menu du lanceur propose « Afficher », « Nouvel agent » et « Vue d'ensemble » (`--action <id>`, envoyé à l’instance unique). Le paquet pacman installe ce lanceur. La commande `--install-desktop` de l’AppImage enregistre son chemin réel pour les trois actions dans le menu utilisateur.
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
-- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). Une erreur d'agent notifie aussi, et un clic affiche son terminal.
+- Notifications freedesktop : le corps nomme le projet (comme l'alerte ntfy), pas le dossier du worktree. Pas de boutons d'action : Electron ne les gère pas sous Linux (#565), le clic affiche le terminal de l'agent. Une erreur d'agent notifie aussi.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.
 
 ## 8. Ville des agents
