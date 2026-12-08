@@ -163,6 +163,20 @@ describe('saisie retenue pendant un point de reprise', () => {
     }
   })
 
+  it('ferme un collage déjà commencé quand la retenue refuse la suite, puis la saisie ordinaire passe', async () => {
+    const { host, terminals, typed, id, type } = await setup()
+    await type(id, '\x1b[200~début')
+    const release = terminals.holdInput(id)
+    const rest = 'x'.repeat(MAX_HELD_INPUT_CHARS + 1024) + '\x1b[201~'
+    for (const chunk of chunksForWrite(rest)) await type(id, chunk).catch(() => {})
+    release()
+    const writes = host.send.mock.calls.map(([message]) => message.data).join('')
+    expect(writes).toBe('\x1b[200~début\x1b[201~')
+    expect(typed).toHaveBeenLastCalledWith(id, '\x1b[201~')
+    await type(id, 'après\r')
+    expect(host.send).toHaveBeenLastCalledWith({ type: 'write', id, data: 'après\r' })
+  })
+
   it('écarte une retenue déjà remplie dont la durée est dépassée, sans nouvelle frappe, et prévient le terminal', async () => {
     const { host, terminals, typed, id, type, sender } = await setup()
     const clock = vi.spyOn(Date, 'now')
@@ -179,5 +193,21 @@ describe('saisie retenue pendant un point de reprise', () => {
     expect(sender.send).toHaveBeenCalledWith('terminal:event', expect.objectContaining({ type: 'error', id }))
     await type(id, 'après')
     expect(host.send.mock.calls).toEqual([[{ type: 'write', id, data: 'après' }]])
+  })
+
+  it('ferme aussi un collage déjà commencé quand la retenue expirée est écartée au relâchement', async () => {
+    const { host, terminals, typed, id, type } = await setup()
+    await type(id, '\x1b[200~début')
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      const release = terminals.holdInput(id)
+      await type(id, 'suite')
+      clock.mockReturnValue(Date.now() + MAX_HOLD_MS + 1)
+      release()
+    } finally {
+      clock.mockRestore()
+    }
+    expect(host.send.mock.calls.map(([message]) => message.data)).toEqual(['\x1b[200~début', '\x1b[201~'])
+    expect(typed).toHaveBeenLastCalledWith(id, '\x1b[201~')
   })
 })
