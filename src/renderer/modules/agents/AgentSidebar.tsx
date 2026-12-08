@@ -5,6 +5,8 @@ import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
 import { sortForOverview } from './overview'
 
+const launchTime = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+
 export function AgentSidebar() {
   useSyncExternalStore(agentStore.subscribe, agentStore.version)
   useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
@@ -20,7 +22,7 @@ export function AgentSidebar() {
             <button type="button" className="agent-sidebar-entry" onClick={() => terminalStore.showPane(id)}>
               <AgentPortrait {...info} size={30} />
               <strong><AgentStateIcon state={info.state} /> {info.title}</strong>
-              <small>{stateLabel[info.state].text}</small>
+              <small>{stateLabel[info.state].text} · {launchTime(info.startedAt)}</small>
             </button>
           </li>
         ))}

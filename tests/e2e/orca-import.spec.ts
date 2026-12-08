@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { _electron, expect } from '@playwright/test'
+import { _electron, expect, type Page } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
 test('propose la sélection Orca au premier lancement et réutilise le dossier des workspaces', async ({ profileDir }) => {
@@ -102,6 +102,64 @@ test('propose la sélection Orca au premier lancement et réutilise le dossier d
     )
     expect(createdAfterReimport).toBe(join(replacement, 'alpha/autre'))
     expect(readFileSync(source)).toEqual(before)
+  } finally {
+    await app.close()
+  }
+})
+
+test('un dossier de workspaces imbriqué est refusé, puis réinitialisé depuis l’import Orca, y compris après redémarrage', async ({ profileDir }) => {
+  const config = join(profileDir, 'config')
+  const source = join(config, 'orca/profiles/default/profile-state.db')
+  const repo = join(profileDir, 'alpha')
+  const nested = join(repo, 'ws')
+  mkdirSync(join(config, 'orca/profiles/default'), { recursive: true })
+  mkdirSync(nested, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args])
+  git('init', '-q', '-b', 'main')
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-q', '--allow-empty', '-m', 'initial')
+  const fixture = new DatabaseSync(source)
+  fixture.exec('CREATE TABLE profile_state_documents (domain TEXT PRIMARY KEY, payload TEXT)')
+  const insert = fixture.prepare('INSERT INTO profile_state_documents VALUES (?, ?)')
+  insert.run('repos', JSON.stringify([{ path: repo, id: 'alpha', kind: 'git' }]))
+  insert.run('settings', JSON.stringify({ workspaceDir: nested }))
+  fixture.close()
+  const create = (page: Page, projectId: string, branch: string) =>
+    page.evaluate(([id, name]) => window.wu.invoke('worktrees:create', { projectId: id!, branch: name!, create: true }), [projectId, branch])
+
+  let app = await _electron.launch(electronOptions(profileDir))
+  try {
+    let page = await app.firstWindow()
+    const dialog = page.getByRole('dialog', { name: 'Importer depuis Orca' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Importer', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    const [project] = await page.evaluate(() => window.wu.invoke('projects:list', {}))
+    await expect(create(page, project!.id, 'un')).rejects.toThrow(/Revenir au dossier des workspaces par défaut/)
+
+    const reopen = async () => {
+      await page.getByRole('button', { name: /^Commandes/ }).click()
+      const search = page.getByRole('combobox', { name: 'Rechercher une commande' })
+      await search.fill('orca')
+      await search.press('Enter')
+      await expect(dialog).toBeVisible()
+    }
+    await reopen()
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+    await expect(create(page, project!.id, 'deux')).rejects.toThrow(/dépôt Git/)
+
+    await reopen()
+    await dialog.getByRole('checkbox', { name: 'Utiliser le dossier des workspaces', exact: false }).uncheck()
+    await dialog.getByRole('checkbox', { name: 'Revenir au dossier des workspaces par défaut' }).check()
+    await dialog.getByRole('button', { name: 'Importer', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    const created = await create(page, project!.id, 'trois')
+    expect(created.startsWith(repo + '/')).toBe(false)
+
+    await app.close()
+    app = await _electron.launch(electronOptions(profileDir))
+    page = await app.firstWindow()
+    const [again] = await page.evaluate(() => window.wu.invoke('projects:list', {}))
+    expect((await create(page, again!.id, 'quatre')).startsWith(repo + '/')).toBe(false)
   } finally {
     await app.close()
   }
