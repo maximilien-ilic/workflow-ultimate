@@ -14,6 +14,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 ### Modifié
 
 - Le terminal désactive les images Sixel et iTerm, dont les décodeurs WebAssembly sont bloqués par la CSP du renderer.
+- Le composeur ne défile plus horizontalement avec un nom de branche long et la revue garde un diff d’au moins 240 px et sa barre de commit, confirmations comprises, reste collée en bas du panneau.
 ## [1.0.0]
 
 <!-- Ajouter la date au format AAAA-MM-JJ lors de la publication. -->

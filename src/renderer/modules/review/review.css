@@ -1,10 +1,12 @@
 .review {
   --review-files: min(250px, 32%);
+  --review-diff-min: 240px;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   padding: 10px;
+  /* Seul conteneur qui défile : le diff garde --review-diff-min et la barre de commit reste collée en bas. */
   overflow: auto;
 }
 .review header {
@@ -16,7 +18,7 @@
   display: grid;
   grid-template-columns: var(--review-files) minmax(0, 1fr);
   flex: 1;
-  min-height: 0;
+  min-height: var(--review-diff-min);
   gap: var(--gap);
 }
 .review-body ul {
@@ -67,7 +69,7 @@
 }
 .review-editor {
   min-width: 0;
-  min-height: 150px;
+  min-height: 0;
   overflow: hidden;
   border: 2px solid transparent;
   border-radius: var(--radius);
@@ -76,10 +78,25 @@
     var(--tile-outline) border-box;
 }
 .review-tools {
-  max-height: 42%;
   margin-block-start: var(--gap);
   margin-inline-start: calc(var(--review-files) + var(--gap));
   border-top: 1px solid var(--line);
+}
+/* Commentaires et points de reprise ne défilent que si leur zone dépasse ce plafond. */
+.review-notes {
+  display: flex;
+  flex-direction: column;
+  max-height: max(32dvh, 14rem);
+}
+/* Collée au bord bas du panneau : la barre et ses confirmations restent atteignables. */
+.review-commit {
+  position: sticky;
+  inset-block-end: -10px;
+  z-index: 1;
+  margin-inline-start: calc(var(--review-files) + var(--gap));
+  margin-block-end: -10px;
+  padding-block-end: 10px;
+  background: var(--panel);
 }
 .review-tools:not([hidden]) {
   display: flex;
