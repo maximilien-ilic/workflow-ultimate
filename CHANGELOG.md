@@ -5,19 +5,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 
 ## [Non publié]
 
-### Ajouté
-
-- Crédits de Codex (serveur local) et de Claude Code (barre d’état fournie par l’appli seulement si l’utilisateur n’en a pas), reprise automatique à l’heure annoncée, prompts programmés et résumé d’absence.
-- La ville affiche l’activité des agents Claude Code. Les tests animent l’observatoire et la revue allume le faisceau du phare. Seule la catégorie d’activité est transmise par le hook.
-- Huit thèmes à effet (Sakura, Aurore, Synthwave, Phosphore, Abysses, Braises, Pluie néon et Automne) apportent leur fond, leur effet animé, leur arrondi ou leur habillage. L’effet et son intensité se règlent dans l’espace Thèmes.
-
-### Modifié
-
-- Le terminal désactive les images Sixel et iTerm, dont les décodeurs WebAssembly sont bloqués par la CSP du renderer.
-- Le composeur ne défile plus horizontalement avec un nom de branche long et la revue garde un diff d’au moins 240 px et sa barre de commit, confirmations comprises, reste collée en bas du panneau.
-## [1.0.0]
-
-<!-- Ajouter la date au format AAAA-MM-JJ lors de la publication. -->
+## [1.0.0] - 2026-12-08
 
 ### Ajouté
 
@@ -63,6 +51,57 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 - Banc de démarrage et chargement du terminal à la demande.
 - Journaux locaux, page Diagnostic et recette Arch pour installer l’AppImage.
 
+#### Interface et thèmes
+
+- Thèmes Lac Rouge (jour, nuit et ville de nuit) avec création, duplication, édition en direct, import et export JSON de thèmes personnels.
+- Atelier en tuiles, espaces Diff, Tâches et Thèmes numérotés dans la barre, accueil et vue des agents en cartes.
+- Ville 3D des agents, avec mascottes, badges, bulles de texte et neige. Elle affiche l’activité des agents Claude Code (seule la catégorie d’activité est transmise par le hook) : les tests animent l’observatoire et la revue allume le faisceau du phare.
+- Moteur d’effets et huit thèmes à effet (Sakura, Aurore, Synthwave, Phosphore, Abysses, Braises, Pluie néon et Automne). L’effet et son intensité se règlent dans l’espace Thèmes.
+- Habillages Néon, Verre, Plan d’architecte et HUD.
+- Icônes Lucide sur les commandes et les états d’agent.
+
+#### Agents et prompts
+
+- Crédits de Codex (serveur local) et de Claude Code (barre d’état fournie par l’appli seulement si l’utilisateur n’en a pas), reprise automatique à l’heure annoncée, prompts programmés et résumé d’absence.
+- Points de reprise d’un agent dans une référence Git cachée : liste, diff avec l’état actuel et restauration après confirmation.
+- Choix du modèle et de l’effort selon la taille de la tâche, modifiable dans les réglages.
+- Composeur de prompts avec six modèles, contextes joints, réponses rapides et historique local à conservation réglable.
+- Mémoire de projet dans un coffre Markdown compatible Obsidian, avec recherche locale et notes jointes au prompt dans un budget choisi.
+- Carte graphify du projet, construite et ouverte depuis la palette, reconstruite en arrière-plan quand la PR liée est fusionnée.
+
+#### Orchestration
+
+- Agent planificateur qui découpe un objectif en tâches, à valider avant leur ajout à « À faire ».
+- File « quand il a fini », envoi à plusieurs agents et recettes, avec « Corriger cette erreur » depuis la CI ou le terminal.
+- Dossier par tâche (`specs/NNN-slug/` avec spec, plan et progression), dont la progression s’affiche sur la carte.
+
+#### Revue et Git
+
+- Relecture croisée : l’autre agent relit le diff en lecture seule et ses constats validés se joignent aux commentaires envoyés à l’agent.
+- Garde-fous avant commit et push : secrets, fichiers `.env`, ajouts de plus de 5 Mo et tests désactivés, avec une confirmation distincte par opération signalée.
+- Fusion d’une PR depuis le panneau de contexte, quand la CI est verte et la PR fusionnable.
+
+#### Projets
+
+- Gabarit minimal pour un nouveau projet (`AGENTS.md`, `CLAUDE.md`, `docs/SPEC.md` et hook de test avant commit), appliqué sur une branche dédiée.
+- Bilan de structure d’un projet en lecture seule, avec corrections en un clic.
+- Restructuration d’un projet existant par un agent guidé par la méthode ICM, ligne par ligne après validation.
+- « Nouveau projet… » et initialisation de Git depuis l’appli.
+
+#### Recherche, terminaux et notifications
+
+- Recherche dans toutes les sessions avec ripgrep depuis la palette (préfixe `?`), dans les journaux Claude Code et Codex et le scrollback sauvegardé.
+- Ouverture du serveur de dev local dans le navigateur système depuis un bouton sous les onglets.
+- Notifications ntfy pour les attentes de réponse et les fins en erreur quand la fenêtre n’a pas le focus.
+- Notification d’un agent en erreur quand la fenêtre n’a pas le focus.
+- Actions « Nouvel agent » et « Vue d’ensemble » dans le lanceur `.desktop`.
+
+### Modifié
+
+- Le terminal désactive les images Sixel et iTerm, dont les décodeurs WebAssembly sont bloqués par la CSP du renderer.
+- Le composeur ne défile plus horizontalement avec un nom de branche long. La revue garde un diff d’au moins 240 px et sa barre de commit, confirmations comprises, reste collée en bas du panneau.
+- Les worktrees sont créés hors des dépôts.
+
 ### Corrigé
 
 - **M0** — Le paquet pacman natif déclare sa dépendance à Git.
@@ -75,11 +114,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les v
 - **M3** — Les brouillons de PR longs conservent la ligne `Closes #n`. Le diff suit à chaud le thème clair ou sombre et les couleurs KDE.
 - **M4** — Provenance des issues préservée, file d’attente relancée quand une place se libère et focus conservé lors du déplacement des cartes.
 - **M5** — Focus rendu à la fermeture des panneaux et du sélecteur, descriptions des worktrees et états d’agents plus lisibles.
+- Codex passe à « travaille » dès le premier prompt, le renderer se recharge après un SIGKILL et les alertes ntfy en attente gardent leur configuration d’origine.
 
 ### Sécurité
 
 - **M0** — Fichiers SQLite réservés à l’utilisateur. Contrôles renforcés sur les permissions du renderer, les frames et les canaux IPC.
 - **M0** — Les paquets Linux refusent de démarrer quand le sandbox Chromium est désactivé et en indiquent la cause.
+- Le diff n’est pas envoyé au relecteur s’il contient des secrets, les agents reçoivent un environnement minimal et les avis `npm audit` compatibles sont corrigés.
+- Le coffre de mémoire refuse les liens symboliques et filtre les motifs connus de secrets et de données personnelles.
 
 [Non publié]: https://github.com/maximilien-ilic/workflow-ultimate/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/maximilien-ilic/workflow-ultimate/releases/tag/v1.0.0
