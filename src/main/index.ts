@@ -192,6 +192,7 @@ async function startWhenReady(): Promise<void> {
     deliver: (reminder) => presentReminder(window, reminder),
   })
   app.once('will-quit', startReminders(reminders))
+  powerMonitor.on('resume', reminders.resume)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
 }
