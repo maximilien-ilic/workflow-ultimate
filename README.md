@@ -4,7 +4,7 @@
 
 # Workflow Ultimate
 
-Le poste de pilotage de tes agents IA : Claude Code et Codex en parallèle, chacun dans son worktree, sous KDE Plasma.
+Le poste de pilotage de tes agents IA : Claude Code et Codex en parallèle, sur des worktrees Git, sous KDE Plasma.
 
 ![Contributors](https://img.shields.io/github/contributors/maximilien-ilic/workflow-ultimate?color=blue)
 ![Forks](https://img.shields.io/github/forks/maximilien-ilic/workflow-ultimate?color=blue)
@@ -57,12 +57,12 @@ pour une seule personne, au clavier d'abord.
 
 **Ce que sait faire Workflow Ultimate :**
 - Passer d'un projet ou d'un worktree à l'autre au clavier, avec une palette de commandes (Ctrl+Shift+P)
-- Lancer Claude Code ou Codex dans un worktree en une action, avec un prompt initial facultatif, et reprendre une session existante
-- Afficher l'état de chaque agent (démarrage, travaille, attend une réponse, terminé, erreur), dans une vue d'ensemble, dans la barre latérale, dans le tray KDE et par des notifications
+- Lancer Claude Code ou Codex dans le worktree sélectionné en une action, avec un prompt initial facultatif (plusieurs sessions possibles dans un même worktree), et reprendre une session existante
+- Afficher l'état de chaque agent (démarrage, travaille, attend une réponse, terminé, erreur) dans une vue d'ensemble et dans la barre latérale ; le tray KDE signale les agents en attente, et des notifications préviennent d'une attente, d'une fin ou d'une erreur quand la fenêtre n'a pas le focus
 - Garder des terminaux en onglets et en splits, dont l'historique survit à la fermeture de l'appli et à un plantage de l'interface
 - Relire le diff d'un worktree, le commenter, le faire relire par l'autre agent, puis commiter, pousser et ouvrir la PR avec `gh`
-- Restaurer un worktree à un point de reprise enregistré à chaque fin de tour d'un agent
-- Découper un objectif en tâches sur un tableau, les envoyer aux agents, les mettre en file et suivre leur PR et leur CI
+- Restaurer un worktree à un point de reprise enregistré à chaque fin de tour d'un agent (un état identique au dernier point n'en crée pas de nouveau)
+- Découper un objectif en tâches sur un tableau, envoyer une tâche à un agent (dans le worktree de sa branche), les mettre en file et suivre leur PR et leur CI
 - Voir les sessions dans une ville 3D, avec une liste accessible équivalente
 - Importer ses projets depuis Orca au premier lancement, sans toucher aux fichiers d'Orca
 
@@ -116,7 +116,7 @@ Pour obtenir une AppImage et un paquet pacman, voir [Vérifier et empaqueter](#v
 
 ## Utilisation
 
-Tout passe par la palette de commandes (Ctrl+Shift+P). La souris reste possible, jamais obligatoire.
+Les parcours principaux se font au clavier. Ctrl+Shift+P ouvre la palette de commandes.
 
 ### Raccourcis
 
@@ -131,8 +131,10 @@ Tout passe par la palette de commandes (Ctrl+Shift+P). La souris reste possible,
 | Ouvrir le diff du worktree | Ctrl+Shift+G |
 | Ouvrir le tableau de tâches | Ctrl+Shift+K |
 
-Tous les raccourcis sont modifiables et listés dans la palette. La liste complète est dans
-[docs/DESIGN.md](docs/DESIGN.md).
+Ctrl+Shift+P est réservé à la palette. Pour changer le raccourci d'une autre commande enregistrée,
+sélectionne-la dans la palette puis choisis « Modifier le raccourci ». Les raccourcis globaux
+(Meta+…, actifs hors de la fenêtre) se règlent dans KDE, dans Configuration système → Raccourcis.
+La liste complète est dans [docs/DESIGN.md](docs/DESIGN.md).
 
 ### Lanceur rapide et AppImage
 
@@ -141,10 +143,10 @@ le projet actif) si Plasma a attribué le raccourci. Avec le paquet pacman,
 `workflow-ultimate --action agents.quick-launch` ouvre le même lanceur. Avec l'AppImage, passe
 `--action agents.quick-launch` au fichier exécutable.
 
-Pour ajouter son lanceur et ses actions au menu sans gestionnaire d'AppImage, exécute une fois :
+Pour ajouter son lanceur et ses actions au menu sans gestionnaire d'AppImage, exécute une fois, depuis le dossier de l'AppImage (adapte le numéro de version au nom du fichier) :
 
 ```sh
-./workflow-ultimate-<version>-x86_64.AppImage --install-desktop
+./workflow-ultimate-1.0.0-x86_64.AppImage --install-desktop
 ```
 
 Relance cette commande si tu déplaces ou remplaces l'AppImage sous un autre nom.
@@ -159,26 +161,32 @@ projets ──► worktrees ──► agents ──► revue ──► PR
    │            │            │          │        └─ CI et fusion depuis le panneau de contexte
    │            │            │          └─ diff, commentaires, relecture par l'autre agent
    │            │            └─ Claude Code ou Codex, un terminal par session, hooks d'état
-   │            └─ un dossier de travail par branche ou par ticket (#12 → feat/12-slug)
+   │            └─ un dossier de travail par branche, créé ou réutilisé (#12 → feat/12-slug)
    └─ le registre des dépôts, importé d'Orca ou ajouté à la main
 ```
 
-1. **Un worktree par agent.** Chaque agent travaille dans son propre worktree git : plusieurs
-   agents peuvent avancer en parallèle sur le même projet sans se marcher dessus.
+1. **Des worktrees pour travailler en parallèle.** Un worktree est un dossier de travail git
+   attaché à une branche. À l'envoi d'une tâche, l'application crée le worktree de sa branche si
+   nécessaire et le réutilise s'il existe déjà, par exemple à un réessai : plusieurs agents peuvent
+   avancer sur le même projet sans se marcher dessus. Un lancement manuel réutilise le worktree
+   sélectionné et peut y ouvrir plusieurs sessions.
 2. **L'état vient des hooks.** Claude Code (`Notification`, `Stop`) et Codex (`notify`) écrivent
    sur un socket local de l'application, qui en tire l'état de chaque agent. Lire la sortie du
    terminal ne sert que de repli. Les terminaux (PTY) tournent dans un processus séparé : ils
    survivent au rechargement de l'interface.
 3. **Des points de reprise.** À chaque fin de tour, l'application enregistre l'état du worktree
    dans une référence Git cachée (`refs/wu/checkpoints/<session>/<n>`), sans toucher à la branche,
-   à l'index ni au stash. La revue montre le diff d'un point et restaure le worktree après
-   confirmation explicite.
+   à l'index ni au stash. Un état identique au dernier point n'en crée pas de nouveau. La revue
+   montre le diff d'un point et restaure le worktree après confirmation explicite.
 4. **Une relecture croisée.** « Faire relire » lance l'autre agent en lecture seule sur le diff :
-   Codex relit Claude Code et inversement. Les constats sont validés puis envoyés à l'agent en un
-   seul message. Avant un commit ou un push, l'application signale aussi les secrets probables,
-   les fichiers `.env` et les tests désactivés.
-5. **Du ticket à la PR.** Une tâche est envoyée à un agent : l'application crée le worktree, un
-   dossier `specs/NNN-slug/` et le prompt. La tâche passe « En revue » quand l'agent a fini et
+   Codex relit Claude Code et inversement. La sortie du relecteur est validée, puis « Envoyer à
+   l'agent » transmet les constats et tes commentaires en un seul lot. Avant un commit ou un push,
+   l'application signale aussi les secrets probables, les fichiers `.env` et les tests désactivés.
+
+   ![Le diff d'un worktree, un commentaire et un point de reprise](docs/images/revue.png)
+
+5. **Du ticket à la PR.** Une tâche est envoyée à un agent : l'application crée le worktree de la
+   branche (ou le réutilise), un dossier `specs/NNN-slug/` et le prompt. La tâche passe « En revue » quand l'agent a fini et
    qu'une PR existe, puis « Fini » à la fusion. La fusion reste une action explicite, active
    seulement si la CI est verte et la PR fusionnable.
 
@@ -193,7 +201,7 @@ le sandbox d'Electron.
 src/
   main/modules/<id>/       logique côté système, un dossier par module
   renderer/modules/<id>/   composants et stores, un dossier par module
-  renderer/ui/             le design system (tokens, composants de base)
+  renderer/modules/shell/design.css   les styles du système visuel
   pty-host/                le processus qui garde les terminaux
   preload/                 le pont IPC typé
   shared/                  types et contrats IPC partagés
@@ -204,8 +212,8 @@ docs/                      spec, design, roadmap, orchestration, adr/
 
 Les modules, avec leur id stable : `shell`, `projects`, `terminals`, `agents`, `review`,
 `orchestration`, `city`, `prompts`, `knowledge`, `memory` et `palette`. Chaque module qui a ses
-propres règles possède un `AGENTS.md` dans son dossier, côté main et côté renderer. La table des
-modules est dans [AGENTS.md](AGENTS.md).
+propres règles possède un `AGENTS.md` dans son dossier, côté main, côté renderer ou les deux. Le
+tableau de [AGENTS.md](AGENTS.md) indique les côtés concernés.
 
 Les tests unitaires sont posés à côté du code (`foo.ts` → `foo.test.ts`).
 
@@ -236,7 +244,7 @@ Documents de référence :
 - [x] Thèmes, fonds et effets, suivi du thème KDE
 - [x] Carte du projet (graphify) et mémoire de projet (coffre Markdown)
 - [x] Création de projet, gabarit minimal, bilan de structure et restructuration avec un agent
-- [x] Reprise après plantage, démarrage à froid sous 1,5 s, audit d'accessibilité
+- [x] Reprise après plantage, démarrage à froid sous 1,5 s (médiane de 417 ms sur KDE Wayland, profils neufs et cache système conservé), audit d'accessibilité
 - [ ] Mode focus, densité d'interface réglable et réglage des ligatures du terminal
 - [ ] Images Sixel et iTerm dans le terminal
 - [ ] Dictée vocale locale
@@ -296,8 +304,9 @@ npm run build
 
 Lance les tests Electron sans privilèges root. Sous une session graphique, lance
 `npm run test:e2e`. En CI, le dépôt utilise Xvfb. Si ton installation d'Xvfb démarre en 640 × 480,
-lance `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e` pour que les tests de découpage
-disposent d'assez de place. Les parcours agents utilisent un faux agent local.
+lance `xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" npm run test:e2e` pour que les tests de
+découpage disposent d'assez de place (`-noreset` évite que l'affichage se réinitialise entre deux
+tests, comme en CI). Les parcours agents utilisent un faux agent local.
 
 `npm run dist` produit l'AppImage et le paquet pacman dans `dist/`. Avec `bsdtar` disponible,
 `bash scripts/verify-packages.sh` vérifie la licence MIT et les actions du lanceur dans les deux
