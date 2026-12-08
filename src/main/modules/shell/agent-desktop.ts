@@ -21,6 +21,8 @@ const notificationLabels = {
   done: { symbol: '✓', text: 'a terminé' },
   error: { symbol: '✕', text: 'est en erreur' },
 }
+const notificationActions = ['Ouvrir', 'Répondre plus tard']
+const OPEN_ACTION = 0
 const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
@@ -43,6 +45,8 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, pro
     body: project.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     icon: portraits[`../../../renderer/modules/agents/portraits/${portrait}`] ?? appIconPath,
     silent: true,
+    // Boutons affichés seulement si le serveur de notifications annonce « actions » (Plasma) ; sinon le clic suffit.
+    actions: notificationActions.map((text) => ({ type: 'button', text })),
   })
   // Garder l'objet Electron accessible tant que le bureau peut encore signaler un clic.
   notifications.add(notification)
@@ -58,6 +62,12 @@ function notify(window: BrowserWindow, session: AgentSession, title: string, pro
   notification.once('click', () => {
     release()
     openAgent(window, terminalId)
+  })
+  notification.on('action', ({ actionIndex }) => {
+    if (actionIndex === OPEN_ACTION) {
+      release()
+      openAgent(window, terminalId)
+    } else notification.close()
   })
   // Libnotify ne transmet pas l'option de son d'Electron. On joue le son depuis l'appli.
   if (soundEnabled()) {

@@ -200,3 +200,22 @@ it('nomme le dossier du worktree quand le projet est introuvable', async () => {
   await flush()
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ body: 'alpha-wt-export' })
 })
+
+it('propose « Ouvrir » et « Répondre plus tard » : Ouvrir affiche le terminal, Répondre plus tard ferme sans l’ouvrir', async () => {
+  const mainWindow = window(false)
+  const change = registerAgentDesktop(mainWindow, publishNtfy, projectName)
+  change(session)
+  change({ ...session, state: 'done' })
+  await flush()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    actions: [{ type: 'button', text: 'Ouvrir' }, { type: 'button', text: 'Répondre plus tard' }],
+  })
+  const later = mocks.notifications.mock.calls[0]?.[1] as EventEmitter
+  later.emit('action', { actionIndex: 1 })
+  expect(mocks.closed).toHaveBeenCalledWith(later)
+  expect(mocks.showWindow).not.toHaveBeenCalled()
+  const open = mocks.notifications.mock.calls[1]?.[1] as EventEmitter
+  open.emit('action', { actionIndex: 0 })
+  expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
+})
