@@ -1,4 +1,4 @@
-import { awayKindLabel } from './automation-format'
+import { awayCountsLabel, awayKindLabel } from './automation-format'
 import { useAwaySummary } from './use-automation'
 import './automation.css'
 
@@ -9,10 +9,7 @@ export function AwaySummaryCard() {
   return (
     <aside className="away-summary shell-tile" role="status" aria-label="Pendant votre absence">
       <h3>Pendant votre absence</h3>
-      <p>
-        {counts.question} {counts.question > 1 ? 'questions' : 'question'} · {counts.done} {counts.done > 1 ? 'terminés' : 'terminé'} ·{' '}
-        {counts.error} {counts.error > 1 ? 'erreurs' : 'erreur'} · {counts.pr} PR · {counts.ci} CI
-      </p>
+      <p>{awayCountsLabel(counts)}</p>
       <ul>
         {items.map(({ id, at, kind, subject }) => (
           <li key={id}>

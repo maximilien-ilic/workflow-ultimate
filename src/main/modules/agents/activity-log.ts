@@ -3,6 +3,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { AgentSession, TaskPullRequest } from '../../../shared/ipc'
 import type { ActivityKind, AwayItem, AwaySummary } from '../../../shared/schedule'
 
+// Fin du sujet d'une PR : la branche, qui rattache l'événement à une tâche donc à un projet.
+export const prBranchSuffix = (branch: string) => `(${branch})`
+
 const RETENTION_MS = 7 * 24 * 3_600_000
 const SUMMARY_ITEMS = 20
 // La rétention s'applique aussi pendant l'exécution, au plus une fois par heure.
@@ -35,9 +38,17 @@ export function createActivityLog(db: DatabaseSync, now: () => number = Date.now
     recordPullRequest(branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null): void {
       if (!pr) return
       if (previous?.number !== pr.number || previous.state !== pr.state)
-        record('pr', `PR #${pr.number} ${pr.state === 'MERGED' ? 'fusionnée' : 'ouverte'} (${branch})`)
+        record('pr', `PR #${pr.number} ${pr.state === 'MERGED' ? 'fusionnée' : 'ouverte'} ${prBranchSuffix(branch)}`)
       const ci = pr.ci && CI_LABELS[pr.ci]
       if (ci && previous?.ci !== pr.ci) record('ci', `CI ${ci} sur la PR #${pr.number}`)
+    },
+    // Fins d'agent et PR depuis `since`, avec le dossier de travail de la session s'il est connu. Le plus récent d'abord.
+    finished(since: number): FinishedEntry[] {
+      return db.prepare(`
+        SELECT activity_log.kind AS kind, activity_log.subject AS subject, agent_sessions.cwd AS cwd
+        FROM activity_log LEFT JOIN agent_sessions ON agent_sessions.id = activity_log.session_id
+        WHERE activity_log.at >= ? AND activity_log.kind IN ('done', 'pr') ORDER BY activity_log.id DESC
+      `).all(since) as FinishedEntry[]
     },
     summary(since: number): AwaySummary {
       const counts = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as AwaySummary['counts']
@@ -51,4 +62,5 @@ export function createActivityLog(db: DatabaseSync, now: () => number = Date.now
   }
 }
 
+export type FinishedEntry = { kind: 'done' | 'pr'; subject: string; cwd: string | null }
 export type ActivityLog = ReturnType<typeof createActivityLog>

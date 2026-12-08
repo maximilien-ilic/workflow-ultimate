@@ -1,5 +1,6 @@
 import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
+import type { EveningReview, MorningBriefing } from './briefing'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
@@ -246,6 +247,11 @@ export const ipcRequestSchemas = {
   'schedule:cancel': z.strictObject({ id: z.number().int().positive() }),
   // Événements locaux depuis `since` (ms) : questions, fins, erreurs, PR et CI.
   'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
+  // Briefing du matin (travail depuis le dernier acquittement, boss, quêtes) et bilan du soir d'un projet.
+  'briefing:morning': z.strictObject({ projectId: z.uuid() }),
+  'briefing:acknowledge': z.strictObject({}),
+  'briefing:evening': z.strictObject({ projectId: z.uuid() }),
+  'briefing:writeEvening': z.strictObject({ projectId: z.uuid() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -559,6 +565,10 @@ interface IpcResponses {
   'schedule:armResume': ScheduledPrompt[]
   'schedule:cancel': ScheduledPrompt[]
   'away:summary': AwaySummary
+  'briefing:morning': MorningBriefing
+  'briefing:acknowledge': null
+  'briefing:evening': EveningReview
+  'briefing:writeEvening': EveningReview
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
