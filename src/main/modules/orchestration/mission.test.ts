@@ -7,6 +7,7 @@ vi.mock('../review/pull-request', () => ({ gh: vi.fn() }))
 vi.mock('./github-sync', () => ({ readGithubRepo: vi.fn(async () => 'example/projet') }))
 const { gh } = await import('../review/pull-request')
 const { MAX_SECTION_CHARS, parseMission, readMission } = await import('./mission')
+const MAX_FILE_BYTES = 16 * 1024
 
 const DOC = `# Mission
 
@@ -79,5 +80,27 @@ it('garde le texte du fichier quand le jalon est introuvable ou que gh échoue',
 it('n’appelle pas GitHub sans boss', async () => {
   write('## Vision\nSeule\n')
   expect(await readMission(root)).toMatchObject({ vision: 'Seule', bossTitle: '', boss: null })
+  expect(gh).not.toHaveBeenCalled()
+})
+
+it('ne suit aucun lien symbolique : ni sur docs/MISSION.md, ni sur docs/', async () => {
+  expect(await readMission(root)).toBeNull()
+  mkdirSync(join(root, 'docs'))
+  writeFileSync(join(root, 'secret.md'), DOC)
+  symlinkSync(join(root, 'secret.md'), join(root, 'docs', 'MISSION.md'))
+  expect(await readMission(root)).toBeNull()
+
+  rmSync(join(root, 'docs'), { recursive: true })
+  mkdirSync(join(root, 'ailleurs'))
+  writeFileSync(join(root, 'ailleurs', 'MISSION.md'), DOC)
+  symlinkSync(join(root, 'ailleurs'), join(root, 'docs'))
+  expect(await readMission(root)).toBeNull()
+})
+
+it('ne lit que les 16 premiers Ko : une section au-delà de la borne est ignorée', async () => {
+  write(`## Vision\nDébut\n\n## Mission\n${'x'.repeat(MAX_FILE_BYTES)}\n\n## Boss\nJalon trop loin\n`)
+  const mission = await readMission(root)
+  expect(mission).toMatchObject({ vision: 'Début', bossTitle: '' })
+  expect(mission?.mission).toHaveLength(MAX_SECTION_CHARS)
   expect(gh).not.toHaveBeenCalled()
 })
