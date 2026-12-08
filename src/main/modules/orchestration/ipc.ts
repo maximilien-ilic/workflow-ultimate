@@ -5,6 +5,7 @@ import type { AgentSessions } from '../agents/sessions'
 import { getProject } from '../projects/registry'
 import { handle } from '../shell/ipc'
 import { syncIssues } from './github-sync'
+import { readMission } from './mission'
 import { registerTaskQueue } from './queue-ipc'
 import { createTaskDispatch, readDispatchTask, type DispatchRequest } from './task-dispatch'
 import { readTaskProgress } from './task-progress'
@@ -30,6 +31,7 @@ export function registerTaskHandlers(
     getProject(db, projectId)
     return tasks.list(projectId)
   }
+  handle('mission:read', ({ projectId }) => readMission(getProject(db, projectId).path))
   handle('tasks:sessionTitles', ({ sessionIds }) => {
     const rows = db.prepare(
       'SELECT agent_session_id AS sessionId, title FROM tasks WHERE agent_session_id IN (SELECT value FROM json_each(?)) ORDER BY id',

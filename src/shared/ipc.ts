@@ -341,6 +341,7 @@ export const ipcRequestSchemas = {
   'bubbles:remove': z.object({ id: z.number().int().positive() }).strict(),
   'tasks:sessionTitles': z.object({ sessionIds: z.array(z.uuid()).max(200) }).strict(),
   'tasks:list': z.object({ projectId: z.uuid() }).strict(),
+  'mission:read': z.strictObject({ projectId: z.uuid() }),
   'tasks:cardDetails': z.object({ projectId: z.uuid() }).strict(),
   'tasks:create': z.object({ projectId: z.uuid(), ...taskDraft }).strict(),
   'tasks:update': z.object({ projectId: z.uuid(), id: taskId, ...taskDraft }).strict(),
@@ -457,6 +458,10 @@ export type RecipeRun = {
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
+// Boss du mois : jalon GitHub dont les tickets ouverts font sa vie restante.
+export type MissionBoss = { title: string; open: number; closed: number }
+// Contenu de docs/MISSION.md ; `boss` est null si le jalon est introuvable ou si GitHub est injoignable.
+export type Mission = { vision: string; antiVision: string; mission: string; bossTitle: string; boss: MissionBoss | null }
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }
 export type TaskAgentStarted = { session: AgentSession; terminalId: string; branch: string }
@@ -600,6 +605,7 @@ interface IpcResponses {
   'bubbles:remove': AgentBubble[]
   'tasks:sessionTitles': Record<string, string>
   'tasks:list': Task[]
+  'mission:read': Mission | null
   'tasks:cardDetails': Record<number, TaskCardDetails>
   'tasks:create': Task[]
   'tasks:update': Task[]

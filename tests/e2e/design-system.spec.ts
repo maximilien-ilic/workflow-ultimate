@@ -46,6 +46,8 @@ test('applique les thèmes Lac Rouge, conserve le choix et affiche le focus clav
     const themes = page.getByRole('button', { name: 'Thèmes', exact: true })
     await page.getByRole('button', { name: 'Tâches', exact: true }).focus()
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Mission', exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Ville', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Mémoire', exact: true })).toBeFocused()
