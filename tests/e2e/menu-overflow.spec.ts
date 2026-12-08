@@ -7,6 +7,10 @@ import { electronOptions, test } from './electron-profile'
 const LONG_BRANCH = 'feat/une-branche-vraiment-tres-longue-pour-tester-les-menus-et-les-debordements'
 const THEMES = ['Lac Rouge, jour', 'Verre', 'Néon']
 const REVIEW_WINDOW = { width: 1280, height: 600 }
+const MIN_DIFF_HEIGHT = 240
+const FILLED_COMMENTS = 35
+const GUARDED_FILES = 12
+const SMALL_WINDOWS = [{ width: 1280, height: 600, template: true }, { width: 1000, height: 450, template: false }]
 
 // Éléments qui affichent une barre de défilement alors que leur contenu tient ou déborde de quelques pixels.
 // `vertical` autorise le défilement vertical d’une vraie longue liste ; le défilement horizontal est toujours interdit.
@@ -36,6 +40,13 @@ function scrollingAncestors(element: Locator): Promise<string[]> {
     }
     return found
   })
+}
+
+// Le bouton est entièrement visible : dans la fenêtre et dans le cadre du panneau qui pourrait le couper.
+async function expectWithin(button: Locator, panel: Locator, label: string) {
+  await expect(button, label).toBeInViewport({ ratio: 1 })
+  const [inner, outer] = await Promise.all([button.boundingBox(), panel.boundingBox()])
+  expect(inner!.y + inner!.height, `${label} coupé par le bas du panneau`).toBeLessThanOrEqual(outer!.y + outer!.height)
 }
 
 async function chooseTheme(page: Page, theme: string) {
@@ -110,13 +121,60 @@ test('les menus et popovers n’affichent pas de barre de défilement inutile', 
         expect(await scrollbars(tool), `outils de revue · ${theme}`).toEqual([])
       for (const section of [review.locator('.review-comments'), review.locator('.review-checkpoints')])
         if (await section.count()) expect((await scrollingAncestors(section)).length, `défilement imbriqué · ${theme}`).toBeLessThanOrEqual(1)
-      for (const name of ['Commiter', 'Pousser']) {
-        const button = review.getByRole('button', { name, exact: true })
-        await expect(button, `${name} · ${theme}`).toBeInViewport({ ratio: 1 })
-        // La barre de commit reste hors de toute zone qui défile : rien ne la coupe ni ne la fait défiler.
-        expect(await scrollingAncestors(button), `${name} dans une zone qui défile · ${theme}`).toEqual([])
-      }
+      for (const name of ['Commiter', 'Pousser'])
+        await expectWithin(review.getByRole('button', { name, exact: true }), review, `${name} · ${theme}`)
       await spaces.getByRole('button', { name: /Atelier/ }).click()
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('la revue d’une petite fenêtre garde son diff et ses confirmations de commit atteignables', async ({ profileDir }) => {
+  const repo = join(profileDir, 'projet')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(join(repo, 'a.txt'), 'ligne\n'.repeat(600))
+  execFileSync('git', ['-C', repo, 'add', 'a.txt'])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'])
+  writeFileSync(join(repo, 'a.txt'), 'modifiée\n'.repeat(600))
+  for (let i = 0; i < GUARDED_FILES; i++) writeFileSync(join(repo, `.env.local${i}`), 'MODE=exemple\n')
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    const [project] = await page.evaluate(() => window.wu.invoke('projects:list', {}))
+    await page.evaluate(async ({ projectId, worktreePath, count }) => {
+      for (let line = 1; line <= count; line++)
+        await window.wu.invoke('review:addComment', { projectId, worktreePath, path: 'a.txt', side: 'after', line, body: `Commentaire ${line}` })
+    }, { projectId: project!.id, worktreePath: repo, count: FILLED_COMMENTS })
+    await page.reload()
+    await page.getByRole('treeitem').first().click()
+    const spaces = page.getByRole('navigation', { name: 'Espaces de travail' })
+
+    for (const { width, height, template } of SMALL_WINDOWS) {
+      await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size.width, size.height), { width, height })
+      for (const theme of ['Verre', 'Néon']) {
+        const label = `${width}×${height} · ${theme}`
+        await chooseTheme(page, theme)
+        const dismiss = page.getByRole('button', { name: 'Plus tard' })
+        if (!template && await dismiss.isVisible()) await dismiss.click()
+        await spaces.getByRole('button', { name: /Diff/ }).click()
+        const review = page.getByRole('region', { name: 'Diff du worktree' })
+        await expect(review.getByRole('textbox', { name: 'Message de commit' })).toBeVisible()
+        await expect(review.getByText(/Commentaire 1\b/).first()).toBeAttached()
+        const editor = await review.locator('.review-editor').boundingBox()
+        expect(editor!.height, `hauteur du diff · ${label}`).toBeGreaterThanOrEqual(MIN_DIFF_HEIGHT)
+
+        await review.getByRole('textbox', { name: 'Message de commit' }).fill('chore: essai')
+        await review.getByRole('button', { name: 'Commiter', exact: true }).click()
+        await expect(review.getByRole('alert').first()).toBeVisible()
+        const cancel = review.getByRole('button', { name: 'Annuler' })
+        await expectWithin(cancel, review, `Annuler · ${label}`)
+        await expectWithin(review.getByRole('button', { name: 'Commiter quand même' }), review, `Commiter quand même · ${label}`)
+        await cancel.click({ timeout: 2_000 })
+        await expect(cancel).toBeHidden()
+        await spaces.getByRole('button', { name: /Atelier/ }).click()
+      }
     }
   } finally {
     await app.close()

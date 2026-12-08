@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangedFile, ReviewCommentSide } from '../../../shared/ipc'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
@@ -351,32 +351,36 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         const key = worktreeKey(worktree)
         const visible = target !== null && key === worktreeKey(target)
         return (
-          <div key={key} className="review-tools" hidden={!visible}>
-            <div className="review-notes">
-              <ReviewComments
+          <Fragment key={key}>
+            <div className="review-tools" hidden={!visible}>
+              <div className="review-notes">
+                <ReviewComments
+                  {...worktree}
+                  canReview={visible && count > 0}
+                  ref={visible ? commentEditor : undefined}
+                  filePath={visible ? file?.path : undefined}
+                  anchor={visible ? activeAnchor : undefined}
+                />
+                <Checkpoints
+                  {...worktree}
+                  visible={visible}
+                  onRestored={async () => {
+                    if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
+                  }}
+                />
+              </div>
+            </div>
+            <div className="review-commit" hidden={!visible}>
+              <CommitForm
                 {...worktree}
-                canReview={visible && count > 0}
-                ref={visible ? commentEditor : undefined}
-                filePath={visible ? file?.path : undefined}
-                anchor={visible ? activeAnchor : undefined}
-              />
-              <Checkpoints
-                {...worktree}
-                visible={visible}
-                onRestored={async () => {
+                checkedPaths={visible ? checkedPaths : []}
+                onCommitted={async () => {
                   if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
                 }}
+                onSuggestMessage={suggestMessage}
               />
             </div>
-            <CommitForm
-              {...worktree}
-              checkedPaths={visible ? checkedPaths : []}
-              onCommitted={async () => {
-                if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
-              }}
-              onSuggestMessage={suggestMessage}
-            />
-          </div>
+          </Fragment>
         )
       })}
     </section>

@@ -1,12 +1,13 @@
 .review {
   --review-files: min(250px, 32%);
+  --review-diff-min: 240px;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   padding: 10px;
-  /* Pas de défilement au niveau du panneau : chaque zone défile seule et la barre de commit reste visible. */
-  overflow: hidden;
+  /* Seul conteneur qui défile : le diff garde --review-diff-min et la barre de commit reste collée en bas. */
+  overflow: auto;
 }
 .review header {
   display: flex;
@@ -17,7 +18,7 @@
   display: grid;
   grid-template-columns: var(--review-files) minmax(0, 1fr);
   flex: 1;
-  min-height: 0;
+  min-height: var(--review-diff-min);
   gap: var(--gap);
 }
 .review-body ul {
@@ -77,18 +78,25 @@
     var(--tile-outline) border-box;
 }
 .review-tools {
-  min-height: 0;
   margin-block-start: var(--gap);
   margin-inline-start: calc(var(--review-files) + var(--gap));
   border-top: 1px solid var(--line);
 }
-/* Commentaires et points de reprise se partagent cette zone, qui plafonne à 14 rem au moins ;
-   le formulaire de commit reste en dessous, hors de la zone qui défile. */
+/* Commentaires et points de reprise ne défilent que si leur zone dépasse ce plafond. */
 .review-notes {
   display: flex;
   flex-direction: column;
-  min-height: 4.5rem;
   max-height: max(32dvh, 14rem);
+}
+/* Collée au bord bas du panneau : la barre et ses confirmations restent atteignables. */
+.review-commit {
+  position: sticky;
+  inset-block-end: -10px;
+  z-index: 1;
+  margin-inline-start: calc(var(--review-files) + var(--gap));
+  margin-block-end: -10px;
+  padding-block-end: 10px;
+  background: var(--panel);
 }
 .review-tools:not([hidden]) {
   display: flex;
