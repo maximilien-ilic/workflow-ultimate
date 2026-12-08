@@ -52,12 +52,12 @@ describe('barre d’état', () => {
 })
 
 describe('claudeArgs', () => {
-  it('nouvelle session : impose notre id de session et passe le prompt initial', () => {
-    const args = claudeArgs({ sessionId: id, resume: false, prompt: 'Implémente #12', notify })
+  it('nouvelle session : impose notre id de session, sans aucun prompt dans les arguments', () => {
+    const args = claudeArgs({ sessionId: id, resume: false, notify })
     expect(args.slice(0, 2)).toEqual(['--session-id', id])
     expect(args).toContain('--settings')
     expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toHaveProperty('hooks.Stop')
-    expect(args.at(-1)).toBe('Implémente #12')
+    expect(args).not.toContain('--')
   })
 
   it('reprise : --resume avec le même id, sans prompt', () => {
@@ -67,21 +67,14 @@ describe('claudeArgs', () => {
   })
 
   it("n'active jamais le contournement des permissions", () => {
-    const args = claudeArgs({
-      sessionId: id,
-      resume: false,
-      prompt: '--dangerously-skip-permissions',
-      notify,
-    })
-    // Le texte n'apparaît qu'en dernier, après `--` : Claude le lit comme un prompt, jamais comme une option.
-    expect(args.indexOf('--dangerously-skip-permissions')).toBe(args.length - 1)
-    expect(args.at(-2)).toBe('--')
+    const args = claudeArgs({ sessionId: id, resume: false, notify, model: 'opus', effort: 'high' })
+    expect(args).not.toContain('--dangerously-skip-permissions')
   })
 
-  it('passe le modèle et l’effort choisis avant le prompt', () => {
-    const args = claudeArgs({ sessionId: id, resume: false, prompt: 'Fais-le', notify, model: 'opus', effort: 'high' })
+  it('passe le modèle et l’effort choisis', () => {
+    const args = claudeArgs({ sessionId: id, resume: false, notify, model: 'opus', effort: 'high' })
     expect(args.slice(4, 8)).toEqual(['--model', 'opus', '--effort', 'high'])
-    expect(args.slice(-2)).toEqual(['--', 'Fais-le'])
+    expect(args).toHaveLength(8)
   })
 
   it('ne change ni le modèle ni l’effort d’une session reprise', () => {

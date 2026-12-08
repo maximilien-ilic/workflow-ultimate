@@ -17,7 +17,7 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
   const config = join(dir, 'config', 'workflow-ultimate')
   const workspaces = join(dir, 'worktrees')
   const promptFile = join(dir, 'prompt')
-  const agent = join(dir, 'agent')
+  const agent = resolve('tests/fixtures/fake-agent')
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', [
     '-C',
@@ -34,14 +34,8 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
   setupRepo?.(repo)
   mkdirSync(config, { recursive: true })
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true, workspaces } }))
-  writeFileSync(
-    agent,
-    '#!/bin/bash\nprintf "%s" "${@: -1}" > "$WU_FAKE_AGENT_PROMPT"\nexec "$WU_FAKE_AGENT_BIN" "$@"\n',
-    { mode: 0o700 },
-  )
   const app = await _electron.launch(electronOptions(dir, {
     WU_CODEX_BIN: agent,
-    WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
     WU_FAKE_AGENT_PROMPT: promptFile,
     WU_FAKE_AGENT_SCENARIO: 'question',
     ...env,
@@ -93,6 +87,10 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
     expect(prompt).toContain('docs/SPEC.md')
     const folder = `specs/001-${branch.replace(/^[^/]+\//, '')}`
     expect(prompt).toContain(`${folder}/progress.md`)
+    // Le processus démarre sans le prompt (multiligne) en argument : il n'a reçu que ses options.
+    const args = readFileSync(`${promptFile}.args`, 'utf8')
+    expect(args).toContain('notify=')
+    for (const line of prompt.split('\n').filter(Boolean)) expect(args).not.toContain(line)
     const worktree = join(workspaces, 'projet', branch.replace('/', '-'))
     expect(readFileSync(join(worktree, folder, 'spec.md'), 'utf8')).toContain(task.title)
     using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })

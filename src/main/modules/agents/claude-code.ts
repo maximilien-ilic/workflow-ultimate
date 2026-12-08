@@ -37,7 +37,6 @@ export function claudeHookSettings(
 export function claudeArgs(opts: {
   sessionId: string
   resume: boolean
-  prompt?: string
   notify: NotifyTarget
   statusLine?: boolean
   model?: string
@@ -49,7 +48,6 @@ export function claudeArgs(opts: {
   // Une session existante garde son modèle : le choix ne vaut que pour un lancement neuf.
   const model = opts.resume || !opts.model ? [] : ['--model', opts.model]
   const effort = opts.resume || !opts.effort ? [] : ['--effort', opts.effort]
-  // `--` : un prompt qui commence par un tiret reste un prompt, jamais une option.
-  const prompt = !opts.resume && opts.prompt ? ['--', opts.prompt] : []
-  return [...session, ...settings, ...model, ...effort, ...prompt]
+  // Le prompt n'est jamais un argument : tout le système peut lire les arguments d'un processus.
+  return [...session, ...settings, ...model, ...effort]
 }

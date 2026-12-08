@@ -20,13 +20,6 @@ describe('codexArgs', () => {
     expect(args).toHaveLength(2)
   })
 
-  it.each(['--help', '--dangerously-bypass-hook-trust', 'resume', 'ligne 1\nligne 2'])(
-    'passe %j comme prompt',
-    (prompt) => {
-      expect(codexArgs({ notify, prompt }).slice(2)).toEqual(['--', prompt])
-    },
-  )
-
   it('reprend uniquement le thread demandé', () => {
     const args = codexArgs({ notify, resumeId: externalId })
     expect(args.slice(2)).toEqual(['resume', externalId])
@@ -34,8 +27,8 @@ describe('codexArgs', () => {
   })
 
   it('passe le modèle et l’effort de raisonnement choisis', () => {
-    const args = codexArgs({ notify, prompt: 'Fais-le', model: 'gpt-6.2-sol', effort: 'high' })
-    expect(args.slice(2)).toEqual(['-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort="high"', '--', 'Fais-le'])
+    const args = codexArgs({ notify, model: 'gpt-6.2-sol', effort: 'high' })
+    expect(args.slice(2)).toEqual(['-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort="high"'])
   })
 
   it('accepte un effort sans modèle quand la liste est indisponible', () => {

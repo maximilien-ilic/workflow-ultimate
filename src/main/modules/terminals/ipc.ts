@@ -33,6 +33,9 @@ const INPUT_EXPIRED = 'La saisie retenue pendant le point de reprise a dépassé
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
+// Un programme qui active le collage encadré accepte un collage : c'est le signal « prêt » des agents.
+const PASTE_MODE_ON = '\x1b[?2004h'
+export const PASTE_READY_TIMEOUT_MS = 30_000
 
 export type SpawnSpec = {
   id: string
@@ -51,6 +54,8 @@ type UserInputListener = (id: string, data: string) => void
 export type Terminals = {
   spawn(spec: SpawnSpec): Promise<number>
   writeConfirmed(id: string, owner: WebContents, data: string): Promise<void>
+  // Se résout quand le programme du terminal active le collage encadré ; échoue à la fermeture ou au délai.
+  whenPasteReady(id: string, owner: WebContents): Promise<void>
   onExit(listener: ExitListener): void
   // Saisie de l'utilisateur dans un terminal (jamais les écritures de l'appli elle-même).
   onUserInput(listener: UserInputListener): void
@@ -63,6 +68,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const inputListeners: UserInputListener[] = []
   const held = new Map<string, { since: number; chunks: string[]; size: number; refused: boolean }>()
   const pastes = new Map<string, { open: boolean; tail: string }>() // collage encadré livré au PTY, par terminal
+  const pasteModes = new Map<string, { on: boolean; tail: string }>() // collage encadré activé par le programme
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -71,6 +77,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const replays = new Pending<{ data: string; offset: number }>()
   const spawns = new Pending<number>()
   const writes = new Pending<void>()
+  const pasteReady = new Pending<void>()
 
   const sendTo = (id: string, event: TerminalEvent) => {
     const owner = owners.get(id)?.owner
@@ -90,11 +97,14 @@ export function registerTerminalHandlers(host: PtyHost) {
       owners.delete(event.id)
       held.delete(event.id)
       pastes.delete(event.id)
+      pasteModes.delete(event.id)
+      pasteReady.fail(event.id, new Error(`Terminal ${event.id} fermé avant d’accepter un collage`))
       processIds.delete(event.id)
       flow.forget(event.id)
       return
     }
     if (!owners.has(event.id)) return
+    if (event.type === 'data') trackPasteMode(event.id, event.data)
     if (event.type === 'data' && flow.onData(event.id, event.data.length) === 'pause')
       host.send({ type: 'pause', id: event.id })
     if (event.type === 'exit') {
@@ -111,6 +121,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     spawns.failAll(lost)
     replays.failAll(lost)
     writes.failAll(lost)
+    pasteReady.failAll(lost)
     for (const owner of new Set([...owners.values()].map(({ owner }) => owner)))
       if (!owner.isDestroyed())
         owner.send('terminal:event', { type: 'host-restarted' } satisfies TerminalEvent)
@@ -120,6 +131,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     owners.clear()
     held.clear()
     pastes.clear()
+    pasteModes.clear()
     processIds.clear()
     releasing.clear()
     flow.clear()
@@ -148,6 +160,23 @@ export function registerTerminalHandlers(host: PtyHost) {
       writes.fail(receipt, new Error(`Écriture PTY impossible : ${String(cause)}`))
     }
     return written
+  }
+
+  // Le découpage de la sortie peut couper la séquence : on garde la fin du morceau précédent.
+  function trackPasteMode(id: string, data: string) {
+    const mode = pasteModes.get(id) ?? { on: false, tail: '' }
+    if (mode.on) return
+    const output = mode.tail + data
+    mode.on = output.includes(PASTE_MODE_ON)
+    mode.tail = output.slice(1 - PASTE_MODE_ON.length)
+    pasteModes.set(id, mode)
+    if (mode.on) pasteReady.settle(id, undefined)
+  }
+
+  function whenPasteReady(id: string, owner: WebContents): Promise<void> {
+    owned(id, owner)
+    if (pasteModes.get(id)?.on) return Promise.resolve()
+    return pasteReady.wait(id, PASTE_READY_TIMEOUT_MS)
   }
 
   // Le découpage IPC peut couper un délimiteur : on garde la fin de l'entrée précédente.
@@ -263,6 +292,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   return {
     spawn,
     writeConfirmed,
+    whenPasteReady,
     onExit: (listener: ExitListener) => void exitListeners.push(listener),
     onUserInput: (listener: UserInputListener) => void inputListeners.push(listener),
     holdInput,

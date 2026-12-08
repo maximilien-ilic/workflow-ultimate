@@ -34,6 +34,7 @@ let dir: string
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
+const whenPasteReady = vi.fn<(terminalId: string) => Promise<void>>()
 const release = vi.fn()
 const holdInput = vi.fn(() => release)
 const onStateChange = vi.fn()
@@ -46,6 +47,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
     {
       spawn,
       writeConfirmed,
+      whenPasteReady,
       onExit: (listener) => { terminalExited = listener },
       onUserInput: () => {},
       holdInput,
@@ -63,6 +65,7 @@ beforeEach(() => {
   handlers.clear()
   spawn.mockReset()
   writeConfirmed.mockReset()
+  whenPasteReady.mockReset().mockResolvedValue(undefined)
   release.mockReset()
   holdInput.mockClear()
   onStateChange.mockReset()
@@ -579,7 +582,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex(capture?: typeof captureCheckpoint) {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, whenPasteReady, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
         socketPath: '/tmp/x.sock',
@@ -699,5 +702,72 @@ describe('proposition mémoire de Codex', () => {
       vi.useRealTimers()
       await server.close()
     }
+  })
+})
+
+describe('prompt initial', () => {
+  const task = 'Incident privé\nligne 2 \x1b[201~ confidentielle'
+  const pasted = '\x1b[200~Incident privé\nligne 2 [201~ confidentielle\x1b[201~\r'
+  const argsOf = () => JSON.stringify(spawn.mock.lastCall?.[0].args)
+
+  it.each(['claude-code', 'codex'] as const)(
+    '%s : le texte multiligne ne passe pas dans les arguments et part en collage une fois la session prête',
+    async (agent) => {
+      spawn.mockResolvedValue(1)
+      let ready!: () => void
+      whenPasteReady.mockReturnValue(new Promise<void>((resolve) => { ready = resolve }))
+      const terminalId = crypto.randomUUID()
+      const { id } = (await call('agents:start', { terminalId, cwd: dir, agent, prompt: task, ...size })) as { id: string }
+
+      expect(argsOf()).not.toContain('Incident')
+      expect(argsOf()).not.toContain('ligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      expect(agents.liveState(id)).toBe('starting')
+
+      ready()
+      await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+      expect(whenPasteReady).toHaveBeenCalledWith(terminalId, event.sender)
+      expect(writeConfirmed).toHaveBeenCalledWith(terminalId, event.sender, pasted)
+      expect(agents.liveState(id)).toBe('working')
+    },
+  )
+
+  it('envoie aussi le contexte mémoire par le collage, jamais par les arguments', async () => {
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, whenPasteReady, onExit: () => {}, onUserInput: () => {}, holdInput },
+      {
+        notify: { node: '/n', script: '/s' },
+        socketPath: '/tmp/x.sock',
+        bins: { 'claude-code': 'claude', codex: 'codex' },
+        memory: async () => ({ text: 'Note factice : clé du coffre', started: () => {}, propose: () => {} }),
+      },
+    )
+    spawn.mockResolvedValue(1)
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', prompt: task, ...size })
+    expect(argsOf()).not.toContain('Note factice')
+    expect(argsOf()).not.toContain('Incident')
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    expect(writeConfirmed.mock.lastCall?.[2]).toBe('\x1b[200~Note factice : clé du coffre\n\n' + pasted.slice('\x1b[200~'.length))
+  })
+
+  it('garde la session ouverte sans rien écrire quand elle n’accepte jamais de collage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    spawn.mockResolvedValue(1)
+    whenPasteReady.mockRejectedValue(new Error('délai dépassé'))
+    const { id } = (await call('agents:start', {
+      terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: task, ...size,
+    })) as { id: string }
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(writeConfirmed).not.toHaveBeenCalled()
+    expect(agents.isOpen(id)).toBe(true)
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('Incident')
+    warn.mockRestore()
+  })
+
+  it('ne demande rien au terminal quand il n’y a pas de prompt', async () => {
+    spawn.mockResolvedValue(1)
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size })
+    expect(whenPasteReady).not.toHaveBeenCalled()
   })
 })

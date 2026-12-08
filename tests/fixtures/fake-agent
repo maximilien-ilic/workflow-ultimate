@@ -24,6 +24,25 @@ notify() {
   "$root/resources/wu-notify" "$agent" "$@"
 }
 
+# Comme un vrai CLI : le collage encadré est activé, puis le prompt initial arrive par le PTY (jamais en argument).
+# Sans WU_FAKE_AGENT_PROMPT, rien n'est annoncé ni lu : les scénarios ne voient pas de prompt.
+if [ -n "${WU_FAKE_AGENT_PROMPT:-}" ]; then
+  printf '%s\n' "$@" > "$WU_FAKE_AGENT_PROMPT.args"
+  esc=$(printf '\033')
+  printf '%s[?2004h' "$esc"
+  text=
+  while IFS= read -r line; do
+    text="$text$line
+"
+    case "$line" in *"$esc[201~") break ;; esac
+  done
+  text=${text#"$esc[200~"}
+  text=${text%"
+"}
+  text=${text%"$esc[201~"}
+  printf '%s' "$text" > "$WU_FAKE_AGENT_PROMPT"
+  printf 'Prompt : %s\n' "$text"
+fi
 printf '%s\n' "$agent démarre" 'Travail en cours'
 notify prompt-submitted
 case "$scenario" in

@@ -294,13 +294,12 @@ export function registerAgentHandlers(
       agent === 'codex'
         ? codexArgs({
             resumeId: resume ? (externalId ?? undefined) : undefined,
-            prompt,
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
           })
         : claudeArgs({
-            sessionId: id, resume, prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, notify: opts.notify, model: req.model, effort: req.effort,
             statusLine: ownStatusLine(cwd),
           })
     const now = Date.now()
@@ -353,10 +352,25 @@ export function registerAgentHandlers(
       throw error
     }
     memory?.started()
-    // Codex n'a pas de hook de début de tour : le prompt passé en argument part dès le lancement.
-    // Un hook arrivé avant l'acquittement du PTY a déjà fait avancer l'état : on ne le recule pas.
-    if (agent === 'codex' && prompt && row(id)?.state === 'starting') apply(id, { type: 'prompt-submitted' })
+    if (prompt) void sendInitialPrompt(id, prompt)
     return toSession(row(id)!)
+  }
+
+  // Le prompt (mémoire comprise) ne passe jamais par les arguments du processus : il part en collage neutralisé
+  // dès que le programme accepte un collage. Sans signal avant le délai, la session reste ouverte sans prompt.
+  // shortcut: le prompt n'est pas renvoyé automatiquement, à revoir si un agent tarde à activer le collage.
+  async function sendInitialPrompt(sessionId: string, prompt: string): Promise<void> {
+    const session = live.get(sessionId)
+    if (!session) return
+    try {
+      await terminals.whenPasteReady(session.terminalId, session.owner)
+      const saved = row(sessionId)
+      // Un hook déjà reçu a fait avancer l'état : on ne le recule pas.
+      if (live.get(sessionId) === session && saved?.state === 'starting')
+        await deliver(sessionId, session, saved, pastedPrompt(prompt))
+    } catch (error) {
+      console.warn(`Prompt initial non envoyé à la session ${sessionId} : ${(error as Error).message}`)
+    }
   }
 
   function start({ cwd, agent, ...req }: IpcRequest<'agents:start'>, owner: WebContents) {
