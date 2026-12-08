@@ -3,7 +3,8 @@ import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
 import { repoRoot } from './modules/projects/registry'
 import { installAppImageDesktop } from './modules/shell/appimage-desktop'
-import { registerAgentDesktop } from './modules/shell/agent-desktop'
+import { presentReminder, registerAgentDesktop } from './modules/shell/agent-desktop'
+import { createReminders, startReminders } from './modules/shell/reminders'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
 import { registerGlobalShortcuts } from './modules/shell/global-shortcuts'
@@ -33,7 +34,7 @@ import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { registerSessionSearch } from './modules/palette/ipc'
 import { startPtyHost } from './modules/terminals/pty-host'
-import { readNtfySettings, registerSettings } from './modules/shell/settings'
+import { readNtfySettings, readReminders, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { startupSandboxError } from './modules/shell/startup-sandbox'
@@ -134,6 +135,7 @@ async function startWhenReady(): Promise<void> {
     onStateChange: (session) => {
       automation.activity.recordSession(session)
       onAgentStateChange(session)
+      reminders.observe(session)
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
@@ -185,6 +187,14 @@ async function startWhenReady(): Promise<void> {
   })
   const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window, publishNtfy)
+  const reminders = createReminders({
+    db,
+    settings: readReminders,
+    canNotify: () => !window.isDestroyed() && !window.isFocused(),
+    deliver: (reminder) => presentReminder(window, reminder),
+  })
+  app.once('will-quit', startReminders(reminders))
+  powerMonitor.on('resume', reminders.resume)
   flushTerminalHistory(window)
   window.once('ready-to-show', runStartupAction)
 }
