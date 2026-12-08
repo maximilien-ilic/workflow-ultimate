@@ -74,7 +74,7 @@ export function App() {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [homeOpen, showAtelier])
-  const focusMode = useFocusMode({ canFocus: page === 'atelier' && !homeOpen, showAtelier })
+  const { focused: focusMode, leave: leaveFocusMode } = useFocusMode({ canFocus: page === 'atelier' && !homeOpen, showAtelier })
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
@@ -165,6 +165,7 @@ export function App() {
       settingsState={shellSettings}
       page={page}
       focusMode={focusMode}
+      onLeaveFocusMode={leaveFocusMode}
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}

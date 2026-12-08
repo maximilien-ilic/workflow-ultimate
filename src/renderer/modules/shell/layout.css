@@ -263,3 +263,8 @@
   .terminal-pane[data-active='false'],
   .terminal-split:not(:has([data-active='true']))
 ) { display: none; }
+
+.focus-exit {
+  align-self: flex-end;
+  margin-block-end: var(--gap);
+}

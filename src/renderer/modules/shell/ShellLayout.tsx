@@ -154,6 +154,7 @@ export function ShellLayout({
   rightPanel,
   page,
   focusMode,
+  onLeaveFocusMode,
   notice,
   selection,
   showAtelier,
@@ -166,6 +167,7 @@ export function ShellLayout({
   rightPanel?: ReactNode
   page: WorkspacePage
   focusMode?: boolean
+  onLeaveFocusMode?: () => void
   notice?: ReactNode
   selection?: WorktreeSelection
   showAtelier: () => void
@@ -336,6 +338,9 @@ export function ShellLayout({
         <div className="shell-center">
           {error && <p role="alert" className="shell-error">{error}</p>}
           {notice}
+          {focusMode && <button type="button" className="focus-exit" onClick={onLeaveFocusMode}>
+            Quitter le mode Focus
+          </button>}
           {children}
         </div>
         {layout.right.visible && rightPanel && panel('right', rightPanel)}

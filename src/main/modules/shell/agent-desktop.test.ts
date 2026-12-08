@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   menu: vi.fn<(items: MenuItemConstructorOptions[]) => void>(),
   handlers: new Map<string, (request: { terminalId: string | null }) => null>(),
   reloads: [] as (() => void)[],
+  closes: [] as (() => void)[],
 }))
 vi.mock('electron', () => ({
   Tray: class extends EventEmitter {
@@ -63,12 +64,14 @@ const window = (focused: boolean) =>
   ({
     isDestroyed: () => false,
     isFocused: () => focused,
+    on: (_event: string, listener: () => void) => mocks.closes.push(listener),
     webContents: { send: mocks.send, isLoadingMainFrame: () => false, on: (_event: string, listener: () => void) => mocks.reloads.push(listener) },
   }) as never
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.reloads.length = 0
+  mocks.closes.length = 0
   mocks.sound.mockReset().mockReturnValue(true)
   mocks.setSound.mockReset()
 })
@@ -254,4 +257,25 @@ it('quitte le mode Focus et livre les fins retenues quand le renderer se recharg
   expect(mocks.notifications).toHaveBeenCalledOnce()
   change(other('b'))
   expect(mocks.notifications).toHaveBeenCalledTimes(2)
+})
+
+it('livre les fins retenues quand la fenêtre se ferme en mode Focus', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  mocks.closes.forEach((close) => close())
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ 2 agents ont terminé', body: 'a, b' })
+})
+
+it('ne retient pas une fin sans terminal, qui ferait disparaître la notification groupée', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change({ ...other('a'), terminalId: null })
+  change(other('b'))
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ Claude Code a terminé', body: 'b' })
 })

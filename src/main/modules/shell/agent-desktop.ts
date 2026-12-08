@@ -131,6 +131,8 @@ export function registerAgentDesktop(
     if (!terminalId) deliverHeld()
     return null
   })
+  // Fermer la fenêtre quitte l'appli : les fins retenues sont livrées avant, tant que la fenêtre existe.
+  window.on('close', deliverHeld)
   // Un rechargement du renderer fait perdre le mode Focus.
   window.webContents.on('did-start-loading', () => {
     focusQuest = null
@@ -148,7 +150,7 @@ export function registerAgentDesktop(
     if (window.isDestroyed() || window.isFocused()) return
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
-    if (state === 'done' && focusQuest && session.terminalId !== focusQuest) {
+    if (state === 'done' && focusQuest && session.terminalId && session.terminalId !== focusQuest) {
       held.set(id, session)
       return
     }

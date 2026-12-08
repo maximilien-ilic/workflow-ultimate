@@ -5,7 +5,7 @@ import { _electron, expect, type Page } from '@playwright/test'
 import axe from 'axe-core'
 import { electronOptions, test } from './electron-profile'
 
-const FOCUS_SHORTCUT = 'Control+Shift+Z'
+const FOCUS_SHORTCUT = 'Control+Shift+M'
 
 async function openProject(page: Page, profileDir: string) {
   const path = join(profileDir, 'projet')
@@ -71,6 +71,28 @@ test('le mode Focus masque tout sauf le terminal actif et se quitte au clavier',
     await page.keyboard.press(FOCUS_SHORTCUT)
     for (const area of hidden) await expect(area).toBeVisible()
     await expect(page.locator('.terminal-pane:visible')).toHaveCount(2)
+
+    // Un bouton visible quitte le mode à la souris et rend le focus au terminal.
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(hidden[0]).toBeHidden()
+    const exit = page.getByRole('button', { name: 'Quitter le mode Focus' })
+    await exit.click()
+    for (const area of hidden) await expect(area).toBeVisible()
+    await expect(exit).toBeHidden()
+    await expect(page.locator('.terminal-pane[data-active="true"] .xterm-helper-textarea')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Quitter le mode Focus' })).toHaveCount(0)
+
+    // Ctrl+Shift+Z (rétablir) dans un champ de texte ne touche pas au mode.
+    await page.keyboard.press('Control+Alt+Shift+K')
+    const composer = page.getByRole('dialog', { name: 'Composer un prompt' })
+    await expect(composer).toBeVisible()
+    await composer.getByRole('textbox').first().fill('texte')
+    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('Control+Shift+Z')
+    await expect(composer).toBeVisible()
+    await expect(hidden[0]).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(composer).toBeHidden()
 
     // Échap quitte le mode hors du terminal ; dans le terminal il reste pour l'agent.
     await page.keyboard.press(FOCUS_SHORTCUT)
