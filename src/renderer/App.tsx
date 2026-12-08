@@ -23,6 +23,7 @@ import { TerminalArea } from './modules/terminals/TerminalArea'
 import { terminalStore } from './modules/terminals/terminal-store'
 import { AwaySummaryCard } from './modules/agents/AwaySummaryCard'
 import { ProjectPicker } from './modules/projects/ProjectPicker'
+import { Mission } from './modules/orchestration/Mission'
 import { TaskBoard } from './modules/orchestration/TaskBoard'
 import { registerCommand } from './modules/palette/commands'
 import { sessionHitCommands } from './modules/palette/session-hits'
@@ -76,6 +77,7 @@ export function App() {
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
+  useEffect(() => registerCommand({ id: 'orchestration.mission', title: 'Ouvrir la mission', run: () => showPage('mission') }), [showPage])
   useEffect(() => registerCommand({ id: 'memory.open', title: 'Ouvrir la mémoire', run: () => showPage('memory') }), [showPage])
   const showThemes = useCallback(() => showPage('themes'), [showPage])
   useEffect(() => {
@@ -195,6 +197,7 @@ export function App() {
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} />
+      {page === 'mission' && <Mission key={`mission:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}
       {page === 'memory' && <Memory key={`memory:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>
