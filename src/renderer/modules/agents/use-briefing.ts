@@ -44,6 +44,14 @@ export function useBriefing(projectId: string | undefined) {
         update(projectId, { error: automationErrorMessage(cause) })
       }
     },
+    writeEvening: async () => {
+      if (!projectId) return
+      try {
+        update(projectId, { evening: await window.wu.invoke('briefing:writeEvening', { projectId }), error: '' })
+      } catch (cause) {
+        update(projectId, { error: automationErrorMessage(cause) })
+      }
+    },
     closeEvening: () => projectId && update(projectId, { evening: null }),
   }
 }

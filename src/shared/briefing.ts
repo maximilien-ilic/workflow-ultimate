@@ -1,8 +1,9 @@
 import type { AwaySummary } from './schedule'
 
-// Le « boss » est le jalon GitHub ouvert le plus proche ; une « quête » est une tâche à faire du tableau.
+// Le « boss » est le jalon GitHub ouvert le plus proche. Une « quête proposée » est une tâche à faire du tableau suggérée pour
+// la journée ; les quêtes sont les tâches en cours.
 export type Boss = { title: string; url: string; closed: number; total: number }
-export type Quest = { id: number; title: string }
+export type ProposedQuest = { id: number; title: string }
 
 export type MorningBriefing = {
   // Faux une fois le briefing acquitté aujourd'hui.
@@ -10,7 +11,7 @@ export type MorningBriefing = {
   away: AwaySummary
   boss: Boss | null
   bossError: string | null
-  quests: Quest[]
+  proposedQuests: ProposedQuest[]
 }
 
 export type EveningReview = {
@@ -18,7 +19,9 @@ export type EveningReview = {
   blocked: string[]
   lever: string | null
   text: string
-  // Chemin de la note du jour si la mémoire est configurée ; sinon le bilan est seulement affiché.
+  // Note du jour où le bilan peut être écrit (mémoire configurée), sinon null : le bilan est seulement affiché.
+  target: string | null
+  // Chemin de la note une fois le bilan écrit sur demande.
   note: string | null
   noteError: string | null
 }

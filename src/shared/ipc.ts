@@ -249,6 +249,7 @@ export const ipcRequestSchemas = {
   'briefing:morning': z.strictObject({ projectId: z.uuid() }),
   'briefing:acknowledge': z.strictObject({}),
   'briefing:evening': z.strictObject({ projectId: z.uuid() }),
+  'briefing:writeEvening': z.strictObject({ projectId: z.uuid() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -565,6 +566,7 @@ interface IpcResponses {
   'briefing:morning': MorningBriefing
   'briefing:acknowledge': null
   'briefing:evening': EveningReview
+  'briefing:writeEvening': EveningReview
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }

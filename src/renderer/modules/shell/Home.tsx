@@ -59,6 +59,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
   const briefing = useBriefing(workspace.selected?.project.id)
   const resumePending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
+  const eveningButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (explicit) title.current?.focus()
   }, [explicit])
@@ -122,12 +123,13 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
         <div className="home-hero-actions">
           {tabs.length > 0 && <button type="button" className="primary-action" onClick={onAtelier}>Ouvrir l’Atelier</button>}
           <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={iconSize.small} /> Voir la ville</button>
-          {workspace.selected && <button type="button" onClick={() => void briefing.review()}><Moon aria-hidden="true" size={iconSize.small} /> Bilan du soir</button>}
+          {workspace.selected && <button type="button" ref={eveningButton} onClick={() => void briefing.review()}><Moon aria-hidden="true" size={iconSize.small} /> Bilan du soir</button>}
         </div>
       </header>
       {briefing.error && <p role="alert">{briefing.error}</p>}
-      {briefing.morning && <MorningBriefingCard briefing={briefing.morning} onAcknowledge={() => void briefing.acknowledge()} />}
-      {briefing.evening && <EveningReviewCard review={briefing.evening} onClose={briefing.closeEvening} />}
+      {briefing.morning && <MorningBriefingCard briefing={briefing.morning} onAcknowledge={() => void briefing.acknowledge().then(() => title.current?.focus())} />}
+      {briefing.evening && <EveningReviewCard review={briefing.evening} onWrite={() => void briefing.writeEvening()}
+        onClose={() => { briefing.closeEvening(); eveningButton.current?.focus() }} />}
       <div className="home-tile shell-tile">
         <section aria-labelledby="home-waiting">
           <h3 id="home-waiting">Agents en attente</h3>

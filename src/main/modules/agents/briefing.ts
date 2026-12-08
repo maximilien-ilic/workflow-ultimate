@@ -2,18 +2,18 @@ import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import type { Boss, EveningReview, MorningBriefing, Quest } from '../../../shared/briefing'
+import type { Boss, EveningReview, MorningBriefing, ProposedQuest } from '../../../shared/briefing'
 import type { AgentState } from '../../../shared/ipc'
-import { writeDailyNote } from '../memory/ipc'
+import { dailyNotePath, writeDailyNote } from '../memory/ipc'
 import { createTasks } from '../orchestration/tasks'
-import { checkedProjectPath } from '../projects/registry'
+import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { gh } from '../review/pull-request'
 import { handle } from '../shell/ipc'
 import { appDirectory } from '../shell/paths'
 import { writeAtomicJson } from '../shell/settings'
-import type { ActivityLog } from './activity-log'
+import { prBranchSuffix, type ActivityLog } from './activity-log'
 
-export const MAX_QUESTS = 3
+export const MAX_PROPOSED_QUESTS = 3
 // Sans acquittement connu, le briefing couvre la dernière journée.
 export const MORNING_FALLBACK_MS = 24 * 3_600_000
 const SECTION_LIMIT = 5
@@ -53,10 +53,10 @@ function localDate(at: number): string {
   return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`
 }
 
-function quests(db: DatabaseSync, projectId: string): Quest[] {
+function proposedQuests(db: DatabaseSync, projectId: string): ProposedQuest[] {
   return createTasks(db).list(projectId)
     .filter(({ status }) => status === 'todo')
-    .slice(0, MAX_QUESTS)
+    .slice(0, MAX_PROPOSED_QUESTS)
     .map(({ id, title }) => ({ id, title }))
 }
 
@@ -70,11 +70,17 @@ async function readBoss(db: DatabaseSync, projectId: string): Promise<Boss | nul
   return milestone && { title: milestone.title, url: milestone.url, closed: milestone.closed, total: milestone.closed + milestone.open }
 }
 
-function blockedSessions(db: DatabaseSync, since: number): string[] {
-  const rows = db.prepare("SELECT cwd, state FROM agent_sessions WHERE state IN ('waiting', 'error') AND updated_at >= ? ORDER BY updated_at DESC")
-    .all(since) as { cwd: string; state: AgentState }[]
-  return rows.slice(0, SECTION_LIMIT).map(({ cwd, state }) => `${basename(cwd)} : ${BLOCKED_LABELS[state]}`)
+// Les dossiers de travail (principal ou worktrees liés) qui appartiennent au dépôt du projet.
+async function projectCwds(db: DatabaseSync, projectId: string, cwds: (string | null)[]): Promise<Set<string>> {
+  const { gitDir } = db.prepare('SELECT git_dir AS gitDir FROM projects WHERE id = ?').get(projectId) as { gitDir: string }
+  const known = [...new Set(cwds)].filter((cwd): cwd is string => cwd !== null)
+  const owned = await Promise.all(known.map(async (cwd) => ((await repoInfo(cwd).catch(() => null))?.gitDir === gitDir ? cwd : null)))
+  return new Set(owned.filter((cwd): cwd is string => cwd !== null))
 }
+
+const projectBranches = (db: DatabaseSync, projectId: string) =>
+  (db.prepare('SELECT agent_branch AS branch FROM tasks WHERE project_id = ? AND agent_branch IS NOT NULL').all(projectId) as { branch: string }[])
+    .map(({ branch }) => branch)
 
 const bulletList = (lines: string[], empty: string) => (lines.length > 0 ? lines : [empty]).map((line) => `- ${line}`)
 
@@ -87,6 +93,26 @@ function eveningText({ done, blocked, lever }: Pick<EveningReview, 'done' | 'blo
   ].join('\n')
 }
 
+// Fait, bloqué et levier du jour pour ce projet seulement : le journal d'activité et les sessions couvrent tous les projets.
+async function eveningReview(db: DatabaseSync, activity: ActivityLog, projectId: string, at: number): Promise<EveningReview> {
+  const day = startOfDay(at)
+  const finished = activity.finished(day)
+  const blockedRows = db.prepare("SELECT cwd, state FROM agent_sessions WHERE state IN ('waiting', 'error') AND updated_at >= ? ORDER BY updated_at DESC")
+    .all(day) as { cwd: string; state: AgentState }[]
+  const owned = await projectCwds(db, projectId, [...finished.map(({ cwd }) => cwd), ...blockedRows.map(({ cwd }) => cwd)])
+  const branches = projectBranches(db, projectId)
+  const done = finished
+    .flatMap(({ kind, subject, cwd }) => {
+      if (kind === 'pr') return branches.some((branch) => subject.endsWith(prBranchSuffix(branch))) ? [subject] : []
+      return cwd && owned.has(cwd) ? [`${subject} : agent terminé`] : []
+    })
+    .slice(0, SECTION_LIMIT)
+  const blocked = blockedRows.filter(({ cwd }) => owned.has(cwd)).slice(0, SECTION_LIMIT)
+    .map(({ cwd, state }) => `${basename(cwd)} : ${BLOCKED_LABELS[state]}`)
+  const parts = { done, blocked, lever: proposedQuests(db, projectId)[0]?.title ?? null }
+  return { ...parts, text: eveningText(parts), target: dailyNotePath(db, projectId, localDate(at)), note: null, noteError: null }
+}
+
 export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: () => number = Date.now) {
   handle('briefing:morning', async ({ projectId }) => {
     const at = now()
@@ -96,7 +122,7 @@ export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: (
       away: activity.summary(acknowledgedAt ?? at - MORNING_FALLBACK_MS),
       boss: null,
       bossError: null,
-      quests: quests(db, projectId),
+      proposedQuests: proposedQuests(db, projectId),
     }
     try {
       briefing.boss = await readBoss(db, projectId)
@@ -109,14 +135,11 @@ export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: (
     writeAtomicJson(acknowledgedFile(), { acknowledgedAt: now() })
     return null
   })
-  handle('briefing:evening', ({ projectId }) => {
+  // Aperçu : rien n'est écrit tant que l'utilisateur ne valide pas.
+  handle('briefing:evening', ({ projectId }) => eveningReview(db, activity, projectId, now()))
+  handle('briefing:writeEvening', async ({ projectId }) => {
     const at = now()
-    const day = startOfDay(at)
-    const done = activity.summary(day).items
-      .flatMap(({ kind, subject }) => (kind === 'pr' ? [subject] : kind === 'done' ? [`${subject} : agent terminé`] : []))
-      .slice(0, SECTION_LIMIT)
-    const parts = { done, blocked: blockedSessions(db, day), lever: quests(db, projectId)[0]?.title ?? null }
-    const review: EveningReview = { ...parts, text: eveningText(parts), note: null, noteError: null }
+    const review = await eveningReview(db, activity, projectId, at)
     try {
       review.note = writeDailyNote(db, projectId, localDate(at), review.text)
     } catch (error) {

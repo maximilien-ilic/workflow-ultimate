@@ -12,13 +12,17 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
 }))
 vi.mock('../review/pull-request', () => ({ gh: vi.fn() }))
-vi.mock('../projects/registry', () => ({ checkedProjectPath: vi.fn().mockResolvedValue('/projet') }))
-vi.mock('../memory/ipc', () => ({ writeDailyNote: vi.fn() }))
-const { registerBriefing, MAX_QUESTS } = await import('./briefing')
+// Les worktrees sous /w/b appartiennent au projet B, les autres au projet A.
+vi.mock('../projects/registry', () => ({
+  checkedProjectPath: vi.fn().mockResolvedValue('/projet'),
+  repoInfo: vi.fn(async (cwd: string) => ({ gitDir: cwd.startsWith('/w/b') ? '/b/.git' : '/projet/.git' })),
+}))
+vi.mock('../memory/ipc', () => ({ dailyNotePath: vi.fn(), writeDailyNote: vi.fn() }))
+const { registerBriefing, MAX_PROPOSED_QUESTS } = await import('./briefing')
 const { createActivityLog } = await import('./activity-log')
 const { createTasks } = await import('../orchestration/tasks')
 const { gh } = await import('../review/pull-request')
-const { writeDailyNote } = await import('../memory/ipc')
+const { dailyNotePath, writeDailyNote } = await import('../memory/ipc')
 const { openDatabase } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
 const { rendererUrl } = await import('../shell/window')
@@ -26,6 +30,7 @@ const { rendererUrl } = await import('../shell/window')
 const event = { sender: {}, senderFrame: { url: rendererUrl(), parent: null } }
 const call = <T>(channel: string, req: unknown) => handlers.get(channel)!(event, req) as Promise<T>
 const projectId = '5d0a2f5e-4c7a-4f0e-9d0c-6f1a8f1c2b11'
+const otherProjectId = '7c1b3e9a-2d4f-4a6b-8c0d-1e2f3a4b5c6d'
 const HOUR_MS = 3_600_000
 const NOON = new Date(2026, 11, 8, 12).getTime()
 
@@ -42,6 +47,8 @@ beforeEach(() => {
   db = openDatabase(join(dir, 'app.db'), migrations)
   db.prepare("INSERT INTO projects (id, name, path, git_dir, added_at, github_repo) VALUES (?, 'p', '/projet', '/projet/.git', 1, 'example/projet')").run(projectId)
   vi.mocked(gh).mockReset().mockResolvedValue({ stdout: 'null', error: '', code: 0 })
+  db.prepare("INSERT INTO projects (id, name, path, git_dir, added_at) VALUES (?, 'b', '/b', '/b/.git', 1)").run(otherProjectId)
+  vi.mocked(dailyNotePath).mockReset().mockReturnValue(null)
   vi.mocked(writeDailyNote).mockReset().mockReturnValue(null)
 })
 afterEach(() => {
@@ -57,8 +64,8 @@ function setup() {
   return activity
 }
 const addTasks = (...titles: string[]) => titles.forEach((title) => createTasks(db).create(projectId, { title, body: '' }))
-const session = (cwd: string, state: 'done' | 'waiting' | 'error', at = now) =>
-  ({ id: `${cwd}-${state}-${at}`, agent: 'codex', cwd, state, createdAt: at, updatedAt: at }) as never
+const session = (cwd: string, state: 'done' | 'waiting' | 'error', at = now, id = `${cwd}-${state}-${at}`) =>
+  ({ id, agent: 'codex', cwd, state, createdAt: at, updatedAt: at }) as never
 
 it('le briefing du matin résume le travail, le boss et trois quêtes, une fois par jour', async () => {
   const activity = setup()
@@ -75,8 +82,8 @@ it('le briefing du matin résume le travail, le boss et trois quêtes, une fois 
   expect(morning.due).toBe(true)
   expect(morning.away.items.map(({ subject }) => subject)).toEqual(['agent-nuit'])
   expect(morning.boss).toEqual({ title: 'Après la v1', url: 'https://github.com/example/projet/milestone/2', closed: 3, total: 8 })
-  expect(morning.quests.map(({ title }) => title)).toEqual(['Un', 'Deux', 'Trois'])
-  expect(morning.quests).toHaveLength(MAX_QUESTS)
+  expect(morning.proposedQuests.map(({ title }) => title)).toEqual(['Un', 'Deux', 'Trois'])
+  expect(morning.proposedQuests).toHaveLength(MAX_PROPOSED_QUESTS)
   expect(vi.mocked(gh).mock.calls[0]?.[1]).toContain('repos/example/projet/milestones?state=open&sort=due_on&direction=asc&per_page=1')
 
   await call('briefing:acknowledge', {})
@@ -92,7 +99,7 @@ it('le briefing garde le résumé et les quêtes quand GitHub répond mal', asyn
   const morning = await call<MorningBriefing>('briefing:morning', { projectId })
   expect(morning.boss).toBeNull()
   expect(morning.bossError).toBe('gh: Not Found (HTTP 404)')
-  expect(morning.quests).toHaveLength(1)
+  expect(morning.proposedQuests).toHaveLength(1)
 
   db.prepare('UPDATE projects SET github_repo = NULL WHERE id = ?').run(projectId)
   vi.mocked(gh).mockClear()
@@ -100,38 +107,60 @@ it('le briefing garde le résumé et les quêtes quand GitHub répond mal', asyn
   expect(gh).not.toHaveBeenCalled()
 })
 
-it("le bilan du soir liste le fait, le bloqué et le levier, et s'écrit dans la note du jour", async () => {
+const insertSession = (cwd: string, state: string, id = `${cwd}-id`, at = now) =>
+  db.prepare('INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'codex', cwd, state, at, at)
+const pr = (number: number) => ({ number, state: 'MERGED', url: `https://github.com/example/projet/pull/${number}`, ci: null }) as never
+
+it('le bilan du soir ne garde que les agents et les PR du projet, sans rien écrire', async () => {
   const activity = setup()
   now = NOON - 30 * HOUR_MS
+  insertSession('/w/hier', 'done', 'hier')
   activity.recordSession(session('/w/hier', 'done'))
   now = NOON
-  activity.recordSession(session('/w/agent-fini', 'done'))
-  activity.recordPullRequest('feat/1-x', { number: 7, state: 'MERGED', url: 'https://github.com/example/projet/pull/7', ci: null } as never, null)
-  for (const [cwd, state] of [['/w/agent-attend', 'waiting'], ['/w/agent-casse', 'error']] as const)
-    db.prepare('INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(`${cwd}-id`, 'codex', cwd, state, now, now)
-  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('vieux', 'codex', '/w/vieux', 'waiting', 1, 1)").run()
-  addTasks('Prochain levier', 'Autre')
-  vi.mocked(writeDailyNote).mockReturnValue('/coffre/Journal/2026-12-08.md')
+  for (const cwd of ['/w/agent-fini', '/w/b/agent-autre']) {
+    insertSession(cwd, 'done', cwd)
+    activity.recordSession(session(cwd, 'done', now, cwd))
+  }
+  createTasks(db).create(projectId, { title: 'Prochain levier', body: '' })
+  createTasks(db).create(projectId, { title: 'Autre', body: '' })
+  createTasks(db).create(otherProjectId, { title: 'Levier de B', body: '' })
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/1-x' WHERE project_id = ? AND title = 'Autre'").run(projectId)
+  activity.recordPullRequest('feat/1-x', pr(7), null)
+  activity.recordPullRequest('feat/2-y', pr(8), null)
+  for (const [cwd, state] of [['/w/agent-attend', 'waiting'], ['/w/agent-casse', 'error'], ['/w/b/attend-b', 'waiting']] as const)
+    insertSession(cwd, state)
+  insertSession('/w/vieux', 'waiting', 'vieux', 1)
+  vi.mocked(dailyNotePath).mockReturnValue('/coffre/Journal/2026-12-08.md')
 
   const review = await call<EveningReview>('briefing:evening', { projectId })
   expect(review.done).toEqual(['PR #7 fusionnée (feat/1-x)', 'agent-fini : agent terminé'])
   expect(review.blocked.sort()).toEqual(['agent-attend : attend une réponse', 'agent-casse : en erreur'])
   expect(review.lever).toBe('Prochain levier')
-  expect(review.note).toBe('/coffre/Journal/2026-12-08.md')
+  expect(review.target).toBe('/coffre/Journal/2026-12-08.md')
+  expect(review).toMatchObject({ note: null, noteError: null })
   expect(review.text).toBe([
     '## Bilan du soir', '', '### Fait', '- PR #7 fusionnée (feat/1-x)', '- agent-fini : agent terminé', '',
     '### Bloqué', ...review.blocked.map((line) => `- ${line}`), '', '### Levier de demain', '- Prochain levier',
   ].join('\n'))
-  expect(writeDailyNote).toHaveBeenCalledWith(db, projectId, '2026-12-08', review.text)
+  expect(writeDailyNote).not.toHaveBeenCalled()
+  expect(dailyNotePath).toHaveBeenCalledWith(db, projectId, '2026-12-08')
 })
 
-it("le bilan reste affiché sans note quand la mémoire est désactivée ou refuse l'écriture", async () => {
+it("l'écriture du bilan se fait sur demande, avec la note ou la raison du refus", async () => {
   setup()
-  const none = await call<EveningReview>('briefing:evening', { projectId })
-  expect(none).toMatchObject({ done: [], blocked: [], lever: null, note: null, noteError: null })
-  expect(none.text).toContain('- Rien de terminé aujourd’hui.')
+  vi.mocked(dailyNotePath).mockReturnValue('/coffre/Journal/2026-12-08.md')
+  vi.mocked(writeDailyNote).mockReturnValue('/coffre/Journal/2026-12-08.md')
+  const written = await call<EveningReview>('briefing:writeEvening', { projectId })
+  expect(written.note).toBe('/coffre/Journal/2026-12-08.md')
+  expect(writeDailyNote).toHaveBeenCalledWith(db, projectId, '2026-12-08', written.text)
 
   vi.mocked(writeDailyNote).mockImplementation(() => { throw new Error('Bilan refusé') })
-  expect(await call<EveningReview>('briefing:evening', { projectId })).toMatchObject({ note: null, noteError: 'Bilan refusé' })
+  expect(await call<EveningReview>('briefing:writeEvening', { projectId })).toMatchObject({ note: null, noteError: 'Bilan refusé' })
+})
+
+it("sans coffre configuré, le bilan n'a pas de destination", async () => {
+  setup()
+  const none = await call<EveningReview>('briefing:evening', { projectId })
+  expect(none).toMatchObject({ done: [], blocked: [], lever: null, target: null, note: null, noteError: null })
+  expect(none.text).toContain('- Rien de terminé aujourd’hui.')
 })
