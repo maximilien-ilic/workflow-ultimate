@@ -315,6 +315,16 @@ describe('reprise après un arrêt sur limite', () => {
     expect(agents.liveState(id)).toBe('working')
   })
 
+  it('revalide l’Entrée après un collage interrompu puis refermé par le main', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    codexEvent(id, 'turn-finished')
+    typing()(terminalId, '\x1b[200~début')
+    typing()(terminalId, '\x1b[201~')
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('working')
+  })
+
   it('soumet le prompt après Échap puis Entrée dans deux écritures', async () => {
     const terminalId = crypto.randomUUID()
     const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }

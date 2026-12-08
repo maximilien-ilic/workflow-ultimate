@@ -30,6 +30,9 @@ export const MAX_HELD_INPUT_CHARS = 512 * 1024
 export const MAX_HOLD_MS = 30_000
 const INPUT_REFUSED = 'Le point de reprise du tour précédent est en cours d’enregistrement : saisie refusée, réessayez dans un instant.'
 
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~'
+
 export type SpawnSpec = {
   id: string
   owner: WebContents
@@ -58,6 +61,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
   const inputListeners: UserInputListener[] = []
   const held = new Map<string, { since: number; chunks: string[]; size: number; refused: boolean }>()
+  const pastes = new Map<string, { open: boolean; tail: string }>() // collage encadré livré au PTY, par terminal
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -84,6 +88,7 @@ export function registerTerminalHandlers(host: PtyHost) {
       releasing.delete(event.id)
       owners.delete(event.id)
       held.delete(event.id)
+      pastes.delete(event.id)
       processIds.delete(event.id)
       flow.forget(event.id)
       return
@@ -113,6 +118,7 @@ export function registerTerminalHandlers(host: PtyHost) {
       if (!starting.has(id)) for (const listener of exitListeners) listener(id, -1)
     owners.clear()
     held.clear()
+    pastes.clear()
     processIds.clear()
     releasing.clear()
     flow.clear()
@@ -143,17 +149,31 @@ export function registerTerminalHandlers(host: PtyHost) {
     return written
   }
 
+  // Le découpage IPC peut couper un délimiteur : on garde la fin de l'entrée précédente.
+  function trackPaste(id: string, data: string) {
+    const paste = pastes.get(id) ?? { open: false, tail: '' }
+    const input = paste.tail + data
+    const start = input.lastIndexOf(PASTE_START)
+    const end = input.lastIndexOf(PASTE_END)
+    if (start !== end) paste.open = start > end
+    paste.tail = input.slice(1 - PASTE_START.length)
+    pastes.set(id, paste)
+  }
+
   function writeUserInput(id: string, data: string) {
+    trackPaste(id, data)
     host.send({ type: 'write', id, data })
     for (const listener of inputListeners) listener(id, data)
   }
 
   // Au dépassement d'une borne, toute la saisie retenue est abandonnée : jamais de livraison partielle
   // (un collage tronqué laisserait l'agent attendre sa fin). Le refus vaut jusqu'à la fin de la capture.
-  function retain(hold: NonNullable<ReturnType<typeof held.get>>, data: string) {
+  // Un collage dont le début est déjà parti vers le PTY est refermé, sinon l'éditeur resterait en collage ouvert.
+  function retain(id: string, hold: NonNullable<ReturnType<typeof held.get>>, data: string) {
     if (Date.now() - hold.since > MAX_HOLD_MS || hold.size + data.length > MAX_HELD_INPUT_CHARS) {
       hold.refused = true
       hold.chunks = []
+      if (pastes.get(id)?.open) writeUserInput(id, PASTE_END)
     }
     if (hold.refused) throw new Error(INPUT_REFUSED)
     hold.chunks.push(data)
@@ -205,7 +225,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     assertNotRestoring(owned(id, event.sender).cwd)
     const hold = held.get(id)
     if (!hold) writeUserInput(id, data)
-    else retain(hold, data)
+    else retain(id, hold, data)
     return null
   })
   handle('terminal:resize', ({ id, cols, rows }, event) => {
