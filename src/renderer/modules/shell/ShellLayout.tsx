@@ -153,6 +153,7 @@ export function ShellLayout({
   leftPanel,
   rightPanel,
   page,
+  focusMode,
   notice,
   selection,
   showAtelier,
@@ -164,6 +165,7 @@ export function ShellLayout({
   leftPanel?: ReactNode
   rightPanel?: ReactNode
   page: WorkspacePage
+  focusMode?: boolean
   notice?: ReactNode
   selection?: WorktreeSelection
   showAtelier: () => void
@@ -271,7 +273,7 @@ export function ShellLayout({
   )
 
   return (
-    <div className="shell" ref={shell}>
+    <div className="shell" ref={shell} data-focus-mode={focusMode || undefined}>
       <BackgroundCanvas kind={background === themeChoice ? themeBackground : background} live={liveBackground && page !== 'city'} />
       <BackgroundGrain />
       {page !== 'city' && <EffectLayer appearance={appearance} />}

@@ -6,6 +6,7 @@ import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
 import trayIconPath from '../../../../build/icons/32x32.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
+import { handle } from './ipc'
 import { notificationSound, setNotificationSound } from './settings'
 import { showMainWindow } from './single-instance'
 
@@ -34,13 +35,13 @@ function openAgent(window: BrowserWindow, terminalId: string): void {
   else selectTerminal()
 }
 
-function notify(window: BrowserWindow, session: AgentSession, title: string, soundEnabled: () => boolean): void {
+function notify(window: BrowserWindow, session: AgentSession, title: string, soundEnabled: () => boolean, body = basename(session.cwd)): void {
   const { terminalId } = session
   if (!terminalId || !Notification.isSupported()) return
   const portrait = agentPortraitFile(session.id, session.agent)
   const notification = new Notification({
     title,
-    body: basename(session.cwd).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    body: body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     icon: portraits[`../../../renderer/modules/agents/portraits/${portrait}`] ?? appIconPath,
     silent: true,
   })
@@ -112,8 +113,33 @@ export function registerAgentDesktop(
   app.once('will-quit', () => tray.destroy())
   const waitingSessions = new Set<string>()
 
+  // Mode Focus : les fins des autres quêtes sont retenues puis livrées en une fois à la sortie.
+  let focusQuest: string | null = null
+  const held = new Map<string, AgentSession>()
+  function deliverHeld(): void {
+    const sessions = [...held.values()]
+    held.clear()
+    const [first] = sessions
+    if (!first || window.isDestroyed()) return
+    const { symbol, text } = notificationLabels.done
+    if (sessions.length === 1) return notify(window, first, `${symbol} ${agentLabel[first.agent]} ${text}`, soundEnabled)
+    const names = sessions.map(({ cwd }) => basename(cwd)).join(', ')
+    notify(window, first, `${symbol} ${sessions.length} agents ont terminé`, soundEnabled, names)
+  }
+  handle('shell:focusQuest', ({ terminalId }) => {
+    focusQuest = terminalId
+    if (!terminalId) deliverHeld()
+    return null
+  })
+  // Un rechargement du renderer fait perdre le mode Focus.
+  window.webContents.on('did-start-loading', () => {
+    focusQuest = null
+    deliverHeld()
+  })
+
   return (session) => {
     const { id, state, agent } = session
+    if (state !== 'done') held.delete(id)
     const wasWaiting = waitingSessions.size > 0
     if (state === 'waiting') waitingSessions.add(id)
     else waitingSessions.delete(id)
@@ -122,6 +148,10 @@ export function registerAgentDesktop(
     if (window.isDestroyed() || window.isFocused()) return
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
+    if (state === 'done' && focusQuest && session.terminalId !== focusQuest) {
+      held.set(id, session)
+      return
+    }
     const { symbol, text } = notificationLabels[state]
     notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, soundEnabled)
   }

@@ -245,3 +245,18 @@
   gap: 8px;
   padding: 6px 10px;
 }
+
+/* Mode Focus : seul le terminal actif reste affiché. La palette garde son dialogue dans le dock. */
+.shell[data-focus-mode] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.shell[data-focus-mode] .shell-dock { display: contents; }
+.shell[data-focus-mode] :is(
+  .shell-bar,
+  .shell-dock > :not(dialog),
+  .shell-panel,
+  .shell-separator,
+  .away-summary,
+  .terminal-local-link,
+  .terminal-area > [role='tablist'],
+  .terminal-pane[data-active='false'],
+  .terminal-split:not(:has([data-active='true']))
+) { display: none; }

@@ -10,7 +10,7 @@
 3. **Pas de modale bloquante** pour les actions courantes : on utilise des panneaux latéraux et des toasts avec « Annuler ».
 4. **État toujours visible** : branche, fichiers modifiés, agent en cours, CI. Pas besoin d'ouvrir quoi que ce soit pour savoir où on en est.
 5. **Densité réglable (après la v1)** : `compacte` (par défaut) ou `confortable`.
-6. **Mode Focus (après la v1)** : masquer les panneaux autour du terminal actif.
+6. **Mode Focus** : Ctrl+Shift+Z (réglable) masque la barre, le dock, les panneaux, les onglets et les autres volets pour ne laisser que le terminal actif, avec son en-tête d’agent. La palette reste ouverte par Ctrl+Shift+P. La sortie se fait par le même raccourci, par Échap hors du terminal (dans le terminal, Échap reste transmis à l’agent), ou en changeant d’espace. Pendant le mode, les fins des autres agents sont retenues et livrées en une seule notification à la sortie ; les attentes de réponse et les erreurs passent toujours.
 7. **Réversible** : supprimer un worktree avec des changements non commités demande confirmation ; tout le reste peut s'annuler.
 
 ## 2. Disposition
@@ -84,6 +84,7 @@ Le thème actif et les thèmes personnels sont enregistrés dans les réglages d
 | Onglet n | Alt+1…9 |
 | Masquer/afficher la barre latérale | Ctrl+Shift+B |
 | Masquer/afficher le panneau de contexte | Ctrl+Alt+Shift+B |
+| Mode Focus (terminal actif seul) | Ctrl+Shift+Z |
 
 Pour personnaliser une commande enregistrée, sélectionnez-la dans la palette puis choisissez « Modifier le raccourci ».
 

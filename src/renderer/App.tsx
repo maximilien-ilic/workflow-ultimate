@@ -29,6 +29,7 @@ import { sessionHitCommands } from './modules/palette/session-hits'
 
 import { useProjectPicker } from './modules/projects/use-project-picker'
 import { Home } from './modules/shell/Home'
+import { useFocusMode } from './modules/shell/use-focus-mode'
 import { useSettings } from './modules/shell/use-settings'
 
 const SESSION_UNAVAILABLE = 'Cette session est introuvable ou ne peut pas être reprise.'
@@ -73,6 +74,7 @@ export function App() {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [homeOpen, showAtelier])
+  const focusMode = useFocusMode({ canFocus: page === 'atelier' && !homeOpen, showAtelier })
   const showTasks = useCallback(() => setPage('tasks'), [])
   const showCity = useCallback(() => showPage('city'), [showPage])
   useEffect(() => registerCommand({ id: 'city.open', title: 'Ouvrir la ville', run: showCity }), [showCity])
@@ -162,6 +164,7 @@ export function App() {
     <ShellLayout
       settingsState={shellSettings}
       page={page}
+      focusMode={focusMode}
       selection={selection}
       showAtelier={showAtelier}
       discoverCommands={discoverCommands}

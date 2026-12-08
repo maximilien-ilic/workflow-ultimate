@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   closed: vi.fn(),
   setSound: vi.fn(),
   menu: vi.fn<(items: MenuItemConstructorOptions[]) => void>(),
+  handlers: new Map<string, (request: { terminalId: string | null }) => null>(),
+  reloads: [] as (() => void)[],
 }))
 vi.mock('electron', () => ({
   Tray: class extends EventEmitter {
@@ -41,6 +43,9 @@ vi.mock('electron', () => ({
   nativeImage: { createFromPath: (path: string) => ({ path, resize: () => path }) },
   app: { once: vi.fn() },
 }))
+vi.mock('./ipc', () => ({
+  handle: (channel: string, handler: (request: { terminalId: string | null }) => null) => mocks.handlers.set(channel, handler),
+}))
 vi.mock('./single-instance', () => ({ showMainWindow: mocks.showWindow }))
 vi.mock('./settings', () => ({ notificationSound: mocks.sound, setNotificationSound: mocks.setSound }))
 
@@ -58,11 +63,12 @@ const window = (focused: boolean) =>
   ({
     isDestroyed: () => false,
     isFocused: () => focused,
-    webContents: { send: mocks.send, isLoadingMainFrame: () => false },
+    webContents: { send: mocks.send, isLoadingMainFrame: () => false, on: (_event: string, listener: () => void) => mocks.reloads.push(listener) },
   }) as never
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.reloads.length = 0
   mocks.sound.mockReset().mockReturnValue(true)
   mocks.setSound.mockReset()
 })
@@ -185,4 +191,67 @@ it('signale un refus d’écriture et remet le menu à sa dernière valeur effec
   expect(mocks.menu).toHaveBeenCalledTimes(2)
   expect(checkbox()?.checked).toBe(true)
   expect(log).toHaveBeenCalled()
+})
+
+const quest = 'terminal-quete'
+const other = (id: string, state: AgentSession['state'] = 'done'): AgentSession =>
+  ({ ...session, id, terminalId: `terminal-${id}`, cwd: `/tmp/${id}`, state })
+const focusQuest = (terminalId: string | null) => mocks.handlers.get('shell:focusQuest')!({ terminalId })
+
+it('en mode Focus, retient les fins des autres quêtes mais laisse passer celle de la quête, les attentes et les erreurs', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  change({ ...session, terminalId: quest, state: 'done' })
+  change(other('b', 'waiting'))
+  change(other('c', 'error'))
+  expect(mocks.notifications.mock.calls.map(([options]) => (options as { title: string }).title)).toEqual([
+    '✓ Claude Code a terminé',
+    '◐ Claude Code attend une réponse',
+    '✕ Claude Code est en erreur',
+  ])
+})
+
+it('livre en une seule notification les fins retenues à la sortie du mode Focus', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  change(other('b', 'working'))
+  change(other('c'))
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ 2 agents ont terminé', body: 'a, c' })
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  ;(mocks.notifications.mock.calls[0]?.[1] as EventEmitter).emit('click')
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal-a' })
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+})
+
+it('livre une fin retenue seule avec la notification habituelle', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  focusQuest(null)
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ Claude Code a terminé', body: 'a' })
+})
+
+it('ne retient rien quand la fenêtre a le focus et ne livre rien à une sortie sans fin retenue', () => {
+  const change = registerAgentDesktop(window(true), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  focusQuest(null)
+  expect(mocks.notifications).not.toHaveBeenCalled()
+})
+
+it('quitte le mode Focus et livre les fins retenues quand le renderer se recharge', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy)
+  focusQuest(quest)
+  change(other('a'))
+  mocks.reloads.forEach((reload) => reload())
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  change(other('b'))
+  expect(mocks.notifications).toHaveBeenCalledTimes(2)
 })
