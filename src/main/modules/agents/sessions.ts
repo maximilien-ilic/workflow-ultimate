@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { app, type WebContents } from 'electron'
 import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
+import { readVisionContext } from '../projects/mission-file'
 import { assertNotRestoring, isRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
@@ -285,11 +286,12 @@ export function registerAgentHandlers(
         return undefined
       })
       : undefined
+    const vision = !resume && req.prompt ? await readVisionContext(cwd) : ''
     assertNotRestoring(cwd) // Une restauration a pu démarrer pendant la lecture du contexte.
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
-    const prompt = memory?.text ? memory.text + '\n\n' + req.prompt : req.prompt
+    const prompt = [vision, memory?.text, req.prompt].filter(Boolean).join('\n\n') || req.prompt
     const args =
       agent === 'codex'
         ? codexArgs({
