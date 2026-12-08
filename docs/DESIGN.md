@@ -9,7 +9,7 @@
 2. **L'attention va à ce qui attend.** Un agent bloqué sur une question est l'info la plus importante de l'écran : badge, son discret (désactivable), entrée en tête de liste.
 3. **Pas de modale bloquante** pour les actions courantes : on utilise des panneaux latéraux et des toasts avec « Annuler ».
 4. **État toujours visible** : branche, fichiers modifiés, agent en cours, CI. Pas besoin d'ouvrir quoi que ce soit pour savoir où on en est.
-5. **Densité réglable (après la v1)** : `compacte` (par défaut) ou `confortable`.
+5. **Densité réglable** : `compacte` (par défaut) ou `confortable`, dans Thèmes › Fond et tuiles. La densité confortable passe `--space` de 4 à 5 px et `--gap` de 10 à 14 px ; aucune vue ne doit alors afficher de barre de défilement ou de violation d’accessibilité en plus.
 6. **Mode Focus** : Ctrl+Shift+M (réglable ; Ctrl+Shift+Z est le « rétablir » des champs de texte, Ctrl+Shift+F la recherche du terminal) masque la barre, le dock, les panneaux, les onglets et les autres volets pour ne laisser que le terminal actif, avec son en-tête d’agent. La palette reste ouverte par Ctrl+Shift+P. La sortie se fait par le même raccourci, par le bouton « Quitter le mode Focus » au-dessus du terminal (la souris reste possible), par Échap hors du terminal (dans le terminal, Échap reste transmis à l’agent), ou en changeant d’espace. Pendant le mode, les fins des autres agents sont retenues et livrées en une seule notification à la sortie, ou à la fermeture de la fenêtre ; les attentes de réponse et les erreurs passent toujours.
 7. **Réversible** : supprimer un worktree avec des changements non commités demande confirmation ; tout le reste peut s'annuler.
 
@@ -107,13 +107,13 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 - Contraste du texte d'au moins 4.5:1 (WCAG AA) dans tous les thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
-- Réglage des ligatures du terminal : après la v1.
+- Réglage « Ligatures du terminal » (Thèmes › Fond et tuiles, désactivé par défaut) : les séquences de code courantes sont dessinées en ligature par la police du terminal, sans la changer (JetBrains Mono, Noto Sans Mono). Les ligatures n’existent que dans le rendu WebGL : sans WebGL, l’interrupteur ne change rien.
 
 ## 7. Intégration KDE Plasma
 
 - Fichier `.desktop` + icône. Le menu du lanceur propose « Afficher », « Nouvel agent » et « Vue d'ensemble » (`--action <id>`, envoyé à l’instance unique). Le paquet pacman installe ce lanceur. La commande `--install-desktop` de l’AppImage enregistre son chemin réel pour les trois actions dans le menu utilisateur.
 - Tray (StatusNotifierItem) avec un badge pour les agents en attente.
-- Notifications freedesktop avec des boutons d'action (« Ouvrir », « Répondre plus tard »). Une erreur d'agent notifie aussi, et un clic affiche son terminal.
+- Notifications freedesktop : le corps nomme le projet (comme l'alerte ntfy), pas le dossier du worktree. Elles portent les boutons d'action « Ouvrir » (affiche le terminal de l'agent) et « Répondre plus tard » (ferme la notification). Les boutons n'apparaissent que si le serveur de notifications annonce la capacité `actions` (Plasma le fait) ; sinon le clic sur la notification affiche le terminal. Une erreur d'agent notifie aussi.
 - Plus tard : un runner KRunner pour ouvrir un projet ou un agent depuis Alt+Espace.
 
 ## 8. Ville des agents

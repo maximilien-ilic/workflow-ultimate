@@ -177,7 +177,7 @@ export function ShellLayout({
   searchSessions?: ComponentProps<typeof CommandPalette>['searchSessions']
 }) {
   const { settings, ready, error, update, appearance } = settingsState
-  const { background, liveBackground, panelOpacity } = appearance
+  const { background, liveBackground, panelOpacity, density } = appearance
   const themeBackground = useSyncExternalStore(subscribeTheme, getThemeBackground)
   const shell = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -194,6 +194,11 @@ export function ShellLayout({
     recolor()
     return subscribeTheme(recolor)
   }, [panelOpacity])
+  useLayoutEffect(() => {
+    // Les dialogues Radix sont hors de .shell : la densité se pose sur la racine du document.
+    document.documentElement.dataset.density = density
+    return () => { delete document.documentElement.dataset.density }
+  }, [density])
   const atelierButton = useRef<HTMLButtonElement>(null)
   const previousPage = useRef(page)
   const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })

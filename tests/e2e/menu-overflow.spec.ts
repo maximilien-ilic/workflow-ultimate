@@ -10,6 +10,7 @@ const REVIEW_WINDOW = { width: 1280, height: 600 }
 const MIN_DIFF_HEIGHT = 240
 const FILLED_COMMENTS = 35
 const GUARDED_FILES = 12
+const DENSITIES = ['compact', 'comfortable'] as const
 const MAIN_VIEWS = ['Atelier', 'Diff', 'Tâches', 'Mission', 'Ville', 'Mémoire', 'Thèmes']
 // Avec un projet, le panneau de PR resserre l’accueil sur une colonne qui défile à juste titre : seule la vue Atelier sans projet est testée.
 const VIEWS_WITH_PROJECT = MAIN_VIEWS.slice(1)
@@ -64,7 +65,7 @@ async function chooseTheme(page: Page, theme: string) {
   await spaces.getByRole('button', { name: /Atelier/ }).click()
 }
 
-test('les menus et popovers n’affichent pas de barre de défilement inutile', async ({ profileDir }) => {
+for (const density of DENSITIES) test(`les menus et popovers n’affichent pas de barre de défilement inutile (${density})`, async ({ profileDir }) => {
   const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
@@ -73,7 +74,7 @@ test('les menus et popovers n’affichent pas de barre de défilement inutile', 
   execFileSync('git', ['-C', repo, 'add', 'note.txt'])
   const config = join(profileDir, 'config', 'workflow-ultimate')
   mkdirSync(config, { recursive: true })
-  writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true } }))
+  writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true }, appearance: { density } }))
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
   }))
@@ -138,7 +139,7 @@ test('les menus et popovers n’affichent pas de barre de défilement inutile', 
   }
 })
 
-test('la revue d’une petite fenêtre garde son diff et ses confirmations de commit atteignables', async ({ profileDir }) => {
+for (const density of DENSITIES) test(`la revue d’une petite fenêtre garde son diff et ses confirmations de commit atteignables (${density})`, async ({ profileDir }) => {
   const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   writeFileSync(join(repo, 'a.txt'), 'ligne\n'.repeat(600))
@@ -146,6 +147,8 @@ test('la revue d’une petite fenêtre garde son diff et ses confirmations de co
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'])
   writeFileSync(join(repo, 'a.txt'), 'modifiée\n'.repeat(600))
   for (let i = 0; i < GUARDED_FILES; i++) writeFileSync(join(repo, `.env.local${i}`), 'MODE=exemple\n')
+  mkdirSync(join(profileDir, 'config', 'workflow-ultimate'), { recursive: true })
+  writeFileSync(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'), JSON.stringify({ orcaImport: { seen: true }, appearance: { density } }))
   const app = await _electron.launch(electronOptions(profileDir))
   try {
     const page = await app.firstWindow()
@@ -190,13 +193,13 @@ test('la revue d’une petite fenêtre garde son diff et ses confirmations de co
 })
 
 for (const withProject of [false, true]) {
-  test(`les vues principales ne défilent pas quand leur contenu tient (${withProject ? 'avec' : 'sans'} projet)`, async ({ profileDir }) => {
+  for (const density of DENSITIES) test(`les vues principales ne défilent pas quand leur contenu tient (${withProject ? 'avec' : 'sans'} projet, ${density})`, async ({ profileDir }) => {
     const repo = join(profileDir, 'projet')
     execFileSync('git', ['init', '-q', '-b', 'main', repo])
     execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
     const config = join(profileDir, 'config', 'workflow-ultimate')
     mkdirSync(config, { recursive: true })
-    writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true } }))
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true }, appearance: { density } }))
     const app = await _electron.launch(electronOptions(profileDir))
     try {
       const page = await app.firstWindow()

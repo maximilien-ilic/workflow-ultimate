@@ -35,6 +35,12 @@
   scrollbar-color: var(--muted) var(--panel);
 }
 
+/* Densité confortable : plus d'air entre les tuiles et dans les composants (--space règle les utilitaires Tailwind). */
+:root[data-density='comfortable'] {
+  --space: 5px;
+  --gap: 14px;
+}
+
 :where(*) { scrollbar-width: thin; }
 
 body {

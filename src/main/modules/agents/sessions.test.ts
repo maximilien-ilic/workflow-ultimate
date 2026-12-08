@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -91,6 +91,43 @@ it('liste les sessions reprenables sans divulguer les identifiants des CLI', asy
   const result = await call('agents:resumable', {})
   expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ id: codex.id })]))
   expect(JSON.stringify(result)).not.toContain('private-thread')
+})
+
+describe('vision du projet transmise au lancement', () => {
+  const MISSION = '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz lente.\n'
+  const launchedPrompt = () => (spawn.mock.lastCall![0].args as string[]).at(-1)!
+
+  beforeEach(() => {
+    mkdirSync(join(dir, 'docs'))
+    writeFileSync(join(dir, 'docs', 'MISSION.md'), MISSION)
+    spawn.mockResolvedValue(1)
+  })
+
+  it.each(['claude-code', 'codex'] as const)('place vision et anti-vision avant le prompt de %s', async (agent) => {
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent, prompt: 'Corriger le bug', ...size })
+    const prompt = launchedPrompt()
+    expect(prompt).toContain('Un atelier clair.')
+    expect(prompt).toContain('Une usine à gaz lente.')
+    expect(prompt.indexOf('Une usine à gaz lente.')).toBeLessThan(prompt.indexOf('Corriger le bug'))
+    expect(prompt.endsWith('Corriger le bug')).toBe(true)
+  })
+
+  it('ne transmet aucun caractère de contrôle de la mission à l’agent', async () => {
+    writeFileSync(join(dir, 'docs', 'MISSION.md'), '## Vision\nUn \u0000atelier\u001b[31m clair\n')
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Corriger', ...size })
+    const prompt = launchedPrompt()
+    expect(prompt).toContain('Un atelier[31m clair')
+    expect(prompt).not.toContain('\u0000')
+    expect(prompt).not.toContain('\u001b')
+  })
+
+  it('ne change rien sans prompt ni sans fichier de mission', async () => {
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size })
+    expect(JSON.stringify(spawn.mock.lastCall![0].args)).not.toContain('atelier')
+    rmSync(join(dir, 'docs'), { recursive: true })
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', prompt: 'Seul', ...size })
+    expect(launchedPrompt()).toBe('Seul')
+  })
 })
 
 it('retrouve une session reprenable au-delà des 200 plus récentes quand son id est demandé', async () => {
