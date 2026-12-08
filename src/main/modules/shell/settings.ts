@@ -83,11 +83,12 @@ export function patchModelRouting(patch: ModelRoutingPatch): ModelRouting {
   return modelRouting
 }
 
-export function saveOrcaImport(workspaces?: string): void {
+// `undefined` garde le dossier enregistré, `null` le retire (retour au dossier par défaut).
+export function saveOrcaImport(workspaces?: string | null): void {
   const settings = readSettings(settingsFile())
   writeSettings(settingsFile(), {
     ...settings,
-    orcaImport: { seen: true, workspaces: workspaces ?? settings.orcaImport?.workspaces },
+    orcaImport: { seen: true, workspaces: workspaces === undefined ? settings.orcaImport?.workspaces : workspaces ?? undefined },
   })
 }
 

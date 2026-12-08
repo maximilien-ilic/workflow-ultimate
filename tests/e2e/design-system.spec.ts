@@ -535,3 +535,24 @@ test('le terminal WebGL garde le fond translucide au changement de thème à cha
     await app.close()
   }
 })
+
+test('le fil projet ▸ branche reste lisible avec l’habillage HUD à 1 280 px', async ({ profileDir }) => {
+  const repo = join(profileDir, 'alpha')
+  // Une branche très longue force la troncature : c'est elle qui doit céder, pas le projet.
+  execFileSync('git', ['init', '-q', '-b', `feat/7-export-${'x'.repeat(120)}`, repo])
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 800))
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Thèmes', exact: true }).click()
+    await chooseTheme(page, 'HUD')
+    await page.getByRole('button', { name: 'Atelier', exact: true }).click()
+    const project = page.getByLabel('Projet et branche').locator('strong')
+    await expect(project).toHaveText('alpha')
+    expect(await project.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  } finally {
+    await app.close()
+  }
+})

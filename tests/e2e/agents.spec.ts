@@ -68,6 +68,10 @@ test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", as
   await page.reload()
   await expect(resumed).toContainText('attend une réponse')
   await expect(tab.filter({ hasNotText: '(reprise)' })).toContainText('terminé')
+  // La barre latérale distingue la session reprise de l'ancienne.
+  const sidebar = page.getByRole('region', { name: 'Agents de l’atelier' })
+  await expect(sidebar.getByRole('button', { name: /\(reprise\)/ })).toHaveCount(1)
+  await expect(sidebar.getByRole('button')).toHaveCount(2)
 
   // Fermer l'onglet repris : il disparaît, et son agent est arrêté.
   await page

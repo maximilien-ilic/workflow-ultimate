@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { agentLabel } from '../../../shared/agent-label'
 import { terminalStore } from '../terminals/terminal-store'
+import { resumedTitle } from './resumed-title'
 import { stateLabel, startAgent, type AgentInfo } from './agent-store'
 import { AgentPortrait } from './AgentPortrait'
 import { AgentStateIcon } from './AgentStateIcon'
@@ -41,7 +42,7 @@ export function AgentHeader({ terminalId, info, cwd, branch, onClose }: {
           <button
             onClick={() =>
               void startAgent(cwd, info.title, { agent: info.agent, resumeOf: info.sessionId }).then(
-                (id) => terminalStore.openAttachedTab(cwd, `${info.title} (reprise)`, id),
+                (id) => terminalStore.openAttachedTab(cwd, resumedTitle(info.title), id),
                 (e: unknown) => setError(`Reprise impossible : ${String(e)}`),
               )
             }

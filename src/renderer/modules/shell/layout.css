@@ -90,6 +90,9 @@
 }
 .shell-branch strong { color: var(--fg); }
 .shell-branch :is(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Le nom du projet reste lisible : la branche est tronquée la première. */
+.shell-branch strong { flex: none; max-width: 60%; }
+.shell-branch span { min-width: 0; }
 .shell-branch svg { flex: none; }
 
 .shell-counts { gap: 12px; padding-inline-end: 4px; list-style: none; white-space: nowrap; }

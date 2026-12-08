@@ -5,6 +5,13 @@ import { registerCommand } from '../palette/commands'
 // Un dossier qui n'est pas un dépôt : l'appli propose d'y initialiser Git au lieu d'une erreur.
 export type InitOffer = { path: string; repoRoot: string | null }
 
+// Un chemin déjà proposé n'est pas ajouté une seconde fois : le dialogue, indexé par chemin, ne se rouvrirait pas.
+export function mergeOffers(current: InitOffer[], found: InitOffer[]): InitOffer[] {
+  const queue = [...current]
+  for (const offer of found) if (!queue.some(({ path }) => path === offer.path)) queue.push(offer)
+  return queue
+}
+
 export const projectPickActions = [
   { mode: 'repo', id: 'projects.add', title: 'Ajouter un dépôt…', keybinding: 'Ctrl+Alt+Shift+I' },
   { mode: 'scan', id: 'projects.scan', title: 'Scanner un dossier…', keybinding: 'Ctrl+Alt+Shift+F' },
@@ -26,7 +33,7 @@ export function useProjectPicker(refresh: () => Promise<void>) {
       if (inspection?.kind === 'plain' || inspection?.kind === 'inside') found.push({ path, repoRoot: inspection.repoRoot })
       else kept.push(`${path} : ${reason}`)
     }
-    setOffers((current) => [...current, ...found])
+    setOffers((current) => mergeOffers(current, found))
     return kept
   }, [])
 

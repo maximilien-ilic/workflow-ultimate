@@ -20,6 +20,7 @@ import { selectionLabel, workspaceChoices, type Workspace } from '../projects/wo
 import { newTerminalShortcut } from '../terminals/TerminalArea'
 import { terminalStore } from '../terminals/terminal-store'
 import './home.css'
+import { resumedTitle } from '../agents/resumed-title'
 
 const homeListLimit = 3
 const previewActions = [
@@ -97,7 +98,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
     setResumeError('')
     try {
       const terminalId = await startAgent(session.cwd, label, { agent: session.agent, resumeOf: session.id })
-      terminalStore.openAttachedTab(session.cwd, `${label} (reprise)`, terminalId, true)
+      terminalStore.openAttachedTab(session.cwd, resumedTitle(label), terminalId, true)
     } catch (cause) {
       setResumeError(`Reprise impossible : ${String(cause)}`)
     } finally {

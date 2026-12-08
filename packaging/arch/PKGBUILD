@@ -16,8 +16,7 @@ _icon='usr/share/icons/hicolor/512x512/apps/workflow-ultimate.png'
 source=("$url/releases/download/v$pkgver/$_appimage"
         "LICENSE-$pkgver::https://raw.githubusercontent.com/maximilien-ilic/workflow-ultimate/v$pkgver/LICENSE")
 noextract=("$_appimage")
-# shortcut: somme de l’AppImage ignorée avant publication, la renseigner dès que l’AppImage de la release est disponible.
-sha256sums=('SKIP'
+sha256sums=('83bea050bcfad49983d611f3b1c6747f8d44da07a82562f8053cd53c28d4217f'
             '675d07e1299d4788a7ab0aa6754663f4a2b3c8c74db381422f9ddd652912b0ee')
 
 prepare() {
