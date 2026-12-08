@@ -1,4 +1,4 @@
-import { lstat, mkdir, realpath, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FolderInspection, Project } from '../../../shared/ipc'
@@ -9,6 +9,7 @@ import { addProject, repoInfo } from './registry'
 
 export const INITIAL_BRANCH = 'main'
 const MAX_NAME_LENGTH = 100
+const STAGING_PREFIX = '.workflow-ultimate-project-'
 // Caractères interdits dans un nom de dossier : séparateurs, jokers et caractères de contrôle.
 const FORBIDDEN_NAME = /[/\\:*?"<>|\p{Cc}\p{Zl}\p{Zp}]/u
 const ignoreMissing = (error: unknown) => {
@@ -98,20 +99,25 @@ export async function addChosenFolder(db: DatabaseSync, path: string): Promise<P
 
 type NewProject = { parent: string; name: string; template: boolean; allowNested: boolean }
 
-// Le dossier est réservé par mkdir (sans recursive) : un dossier existant, même vide, n'est jamais réutilisé.
-async function reserveFolder(parent: string, name: string): Promise<string> {
-  const target = join(await realpath(parent), name)
+const folderExists = (target: string, cause?: unknown) =>
+  new Error(`Le dossier ${target} existe déjà : choisissez un autre nom, ou ajoutez-le avec « Ajouter un dépôt… ».`, { cause })
+
+function folderCreationError(target: string, error: unknown): unknown {
+  const code = (error as NodeJS.ErrnoException).code
+  if (code === 'EEXIST') return folderExists(target, error)
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+    return new Error(`Droits insuffisants pour créer ${target}.`, { cause: error })
+  return error
+}
+
+async function publishProject(staged: string, target: string): Promise<void> {
+  // mkdir refuse même un dossier vide créé entre-temps. rename refuse un dossier devenu non vide.
+  await mkdir(target).catch((error: unknown) => { throw folderCreationError(target, error) })
   try {
-    await mkdir(target)
+    await rename(staged, target)
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'EEXIST')
-      throw new Error(`Le dossier ${target} existe déjà : choisissez un autre nom, ou ajoutez-le avec « Ajouter un dépôt… ».`, { cause: error })
-    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
-      throw new Error(`Droits insuffisants pour créer ${target}.`, { cause: error })
-    throw error
+    throw new Error(`${(error as Error).message}\nLe dossier ${target} a été laissé en place.`, { cause: error })
   }
-  return target
 }
 
 async function prepareParent(parent: string, allowNested: boolean): Promise<void> {
@@ -127,14 +133,28 @@ export async function createProject(db: DatabaseSync, { parent: chosen, name, te
   const projectName = validateProjectName(name)
   const parent = resolve(chosen)
   await prepareParent(parent, allowNested)
-  const target = await reserveFolder(parent, projectName)
+  const realParent = await realpath(parent)
+  const target = join(realParent, projectName)
+  const existing = await lstat(target).catch(ignoreMissing)
+    .catch((error: unknown) => { throw folderCreationError(target, error) })
+  if (existing) throw folderExists(target)
+
+  // mkdtemp isole les écritures de Git et du gabarit sur le même système de fichiers que la destination.
+  const staging = await mkdtemp(join(realParent, STAGING_PREFIX))
+    .catch((error: unknown) => { throw folderCreationError(target, error) })
+  const stagedProject = join(staging, projectName)
   try {
-    await initGit(target)
-    if (template) for (const file of templateFiles(projectName, null)) await writeNew(target, file)
+    await mkdir(stagedProject)
+    await initGit(stagedProject)
+    if (template) for (const file of templateFiles(projectName, null)) await writeNew(stagedProject, file)
+    await publishProject(stagedProject, target)
   } catch (error) {
-    // Le dossier vient d'être créé par cet appel : il ne contient que ce qu'on y a écrit.
-    await rm(target, { recursive: true, force: true })
+    await rm(staging, { recursive: true, force: true }).catch(() => {
+      const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message
+      throw new Error(`${reason}\nLe dossier temporaire ${staging} n’a pas pu être retiré.`, { cause: error })
+    })
     throw error
   }
+  await rmdir(staging).catch((error: unknown) => console.warn(`Impossible de retirer le dossier temporaire ${staging} :`, error))
   return addProject(db, target)
 }
