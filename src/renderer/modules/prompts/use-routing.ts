@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CodexModel } from '../../../shared/model-routing'
+import { measuredCredits, type CodexModel, type Credits } from '../../../shared/model-routing'
 import { emptyModelRouting, type ModelRouting, type ModelRoutingPatch } from '../../../shared/routing-settings'
 
 export function useRouting() {
   const [models, setModels] = useState<CodexModel[]>([])
   const [routing, setRouting] = useState<ModelRouting>(emptyModelRouting)
+  const [measured, setMeasured] = useState<Credits>({})
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -12,6 +13,7 @@ export function useRouting() {
     // Sans liste ni réglages, le panneau reste utilisable avec la table par défaut.
     void window.wu.invoke('prompts:models', {}).then((list) => active && setModels(list)).catch(() => {})
     void window.wu.invoke('prompts:routing', {}).then((saved) => active && setRouting(saved)).catch(() => {})
+    void window.wu.invoke('credits:get', { refresh: false }).then((list) => active && setMeasured(measuredCredits(list))).catch(() => {})
     return () => { active = false }
   }, [])
 
@@ -27,5 +29,5 @@ export function useRouting() {
     }
   }, [])
 
-  return { models, routing, save, error }
+  return { models, routing, measured, save, error }
 }

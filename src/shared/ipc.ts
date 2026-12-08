@@ -1,8 +1,10 @@
 import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
+import type { EveningReview, MorningBriefing } from './briefing'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
+import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
 import { taskSizes } from './task-size'
@@ -182,6 +184,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'settings:getReminders': z.strictObject({}),
+  'settings:setReminders': remindersSchema,
   'knowledge:build': z.strictObject({ projectId: z.uuid() }),
   'knowledge:open': z.strictObject({ projectId: z.uuid() }),
   'worktrees:list': z.object({ projectId: z.uuid() }).strict(),
@@ -248,6 +252,11 @@ export const ipcRequestSchemas = {
   'schedule:cancel': z.strictObject({ id: z.number().int().positive() }),
   // Événements locaux depuis `since` (ms) : questions, fins, erreurs, PR et CI.
   'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
+  // Briefing du matin (travail depuis le dernier acquittement, boss, quêtes) et bilan du soir d'un projet.
+  'briefing:morning': z.strictObject({ projectId: z.uuid() }),
+  'briefing:acknowledge': z.strictObject({}),
+  'briefing:evening': z.strictObject({ projectId: z.uuid() }),
+  'briefing:writeEvening': z.strictObject({ projectId: z.uuid() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
@@ -345,6 +354,7 @@ export const ipcRequestSchemas = {
   'bubbles:remove': z.object({ id: z.number().int().positive() }).strict(),
   'tasks:sessionTitles': z.object({ sessionIds: z.array(z.uuid()).max(200) }).strict(),
   'tasks:list': z.object({ projectId: z.uuid() }).strict(),
+  'mission:read': z.strictObject({ projectId: z.uuid() }),
   'tasks:cardDetails': z.object({ projectId: z.uuid() }).strict(),
   'tasks:create': z.object({ projectId: z.uuid(), ...taskDraft }).strict(),
   'tasks:update': z.object({ projectId: z.uuid(), id: taskId, ...taskDraft }).strict(),
@@ -461,6 +471,10 @@ export type RecipeRun = {
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
+// Boss du mois : jalon GitHub dont les tickets ouverts font sa vie restante.
+export type MissionBoss = { title: string; open: number; closed: number }
+// Contenu de docs/MISSION.md ; `boss` est null si le jalon est introuvable ou si GitHub est injoignable.
+export type Mission = { vision: string; antiVision: string; mission: string; bossTitle: string; boss: MissionBoss | null }
 export type TaskQueue = { limit: number; pending: TaskQueueItem[] }
 export type TasksChanged = { projectId?: string; error?: string; queue: TaskQueue }
 export type TaskAgentStarted = { session: AgentSession; terminalId: string; branch: string }
@@ -562,6 +576,10 @@ interface IpcResponses {
   'schedule:armResume': ScheduledPrompt[]
   'schedule:cancel': ScheduledPrompt[]
   'away:summary': AwaySummary
+  'briefing:morning': MorningBriefing
+  'briefing:acknowledge': null
+  'briefing:evening': EveningReview
+  'briefing:writeEvening': EveningReview
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
@@ -605,6 +623,7 @@ interface IpcResponses {
   'bubbles:remove': AgentBubble[]
   'tasks:sessionTitles': Record<string, string>
   'tasks:list': Task[]
+  'mission:read': Mission | null
   'tasks:cardDetails': Record<number, TaskCardDetails>
   'tasks:create': Task[]
   'tasks:update': Task[]
@@ -615,6 +634,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'settings:getReminders': RemindersSettings
+  'settings:setReminders': null
   'knowledge:build': null
   'knowledge:open': null
 }
