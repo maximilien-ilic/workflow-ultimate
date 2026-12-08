@@ -4,6 +4,7 @@ import { agentLabel } from '../../../shared/agent-label'
 import type { LaunchChoice } from '../../../shared/model-routing'
 import { terminalStore } from '../terminals/terminal-store'
 import notificationSoundUrl from '../shell/notification.wav'
+import { resumedTitle } from './resumed-title'
 
 window.wu.onAgentDesktopEvent((event) => {
   if (event.type === 'show-terminal') terminalStore.showPane(event.terminalId)
@@ -215,7 +216,7 @@ export async function startAgent(
   const session = resumeOf
     ? await window.wu.invoke('agents:resume', { sessionId: resumeOf, terminalId, ...agentTerminalSize })
     : await requestAgentStart(terminalId, cwd, agent, opts.prompt, opts.choice)
-  agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title }, session.state)
+  agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title: resumeOf ? resumedTitle(title) : title }, session.state)
   return terminalId
 }
 

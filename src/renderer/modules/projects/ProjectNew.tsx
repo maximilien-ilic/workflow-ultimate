@@ -113,7 +113,7 @@ function NewProjectForm({ close, cancel, begin, select, refresh }: FormProps) {
       <p>
         <label>
           Dossier parent{' '}
-          <input name="parent" value={parent} required maxLength={4096}
+          <input name="parent" value={parent} required maxLength={4096} disabled={busy}
             onChange={(event) => { setParent(event.target.value); setNestedIn(null) }} />
         </label>{' '}
         <button type="button" disabled={busy} onClick={() => void browse()}>Parcourir…</button>
@@ -121,12 +121,12 @@ function NewProjectForm({ close, cancel, begin, select, refresh }: FormProps) {
       <p>
         <label>
           Nom du projet{' '}
-          <input name="name" value={name} required autoFocus maxLength={100} onChange={(event) => setName(event.target.value)} />
+          <input name="name" value={name} required autoFocus maxLength={100} disabled={busy} onChange={(event) => setName(event.target.value)} />
         </label>
       </p>
       <p>
         <label>
-          <input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />{' '}
+          <input type="checkbox" checked={template} disabled={busy} onChange={(event) => setTemplate(event.target.checked)} />{' '}
           Ajouter le gabarit minimal (AGENTS.md, CLAUDE.md, docs/SPEC.md)
         </label>
       </p>

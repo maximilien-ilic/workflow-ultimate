@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyAuditFix, auditProject, BIG_FOLDER_FILES } from './project-audit'
 import { entryModes, LS_TREE_BATCH_PATHS } from './project-read'
 import * as gitEnv from './git-env'
-import { AGENTS_MAX_LINES } from './project-template'
+import { AGENTS_MAX_LINES, templateFiles } from './project-template'
 import * as worktrees from './worktrees'
 
 // Une limite de deux fichiers par correction évite de créer des centaines de dossiers pour tester le dépassement.
@@ -437,6 +437,42 @@ describe('branche de base', () => {
       const absent = Array.from({ length: LS_TREE_BATCH_PATHS * 2 + 1 }, (_, index) => `absent/${index}`)
       const modes = await entryModes(repo, git(repo, 'rev-parse', 'HEAD'), ['src', 'src/AGENTS.md', ...absent, 'docs', 'src/AGENTS.md/x'])
       expect(Object.fromEntries(modes)).toEqual({ src: '040000', 'src/AGENTS.md': '100644', docs: '100644' })
+    })
+
+    it('signale la base illisible même sur un dépôt déjà structuré, sans correction ni « OK »', async () => {
+      for (const file of templateFiles('app', 'npm test')) write(file.path, file.content)
+      write('specs/README.md')
+      write('docs/adr/0001-choix.md')
+      commitAll()
+      expect(Object.values(await audit()).every(({ ok }) => ok)).toBe(true)
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (args.includes('rev-parse') && args.includes('refs/heads/main^{commit}')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const items = await auditProject(repo)
+        expect(items).toHaveLength(7)
+        for (const item of items) expect(item).toMatchObject({ ok: false, files: [] })
+        for (const item of items) expect(item.detail).toContain('n’a pas abouti')
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('dit que la détection de la commande de test était indisponible quand les réglages manquent', async () => {
+      const runGit = gitEnv.runGit
+      const spy = vi.spyOn(gitEnv, 'runGit').mockImplementation(async (cwd, args, ...rest) => {
+        if (args.includes('rev-parse') && args.includes('refs/heads/main^{commit}')) throw new Error('spawn EMFILE')
+        return runGit(cwd, args, ...rest)
+      })
+      try {
+        const { 'hard-rules': hardRules } = await audit()
+        expect(hardRules!.detail).toContain('indisponible')
+        expect(hardRules!.detail).not.toContain('Aucune commande de test détectée')
+      } finally {
+        spy.mockRestore()
+      }
     })
 
     it('lit littéralement un chemin qui commence par « : », sans le prendre pour un pathspec', async () => {
