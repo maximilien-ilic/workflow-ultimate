@@ -75,6 +75,18 @@ const nestedMessage = (path: string, repoRoot: string) =>
 
 const initGit = (path: string) => runGit(path, [...NO_FSMONITOR, 'init', '-q', '-b', INITIAL_BRANCH])
 
+// Le dépôt est déjà écrit : si l'inscription échoue, l'erreur dit où reprendre au lieu de laisser une relance buter sur le dossier.
+async function registerWritten(db: DatabaseSync, path: string): Promise<Project> {
+  try {
+    return await addProject(db, path)
+  } catch (error) {
+    throw new Error(
+      `${(error as Error).message}\nGit est déjà initialisé dans ${path} : une fois le problème réglé, ajoutez ce dossier avec « Ajouter un dépôt… ».`,
+      { cause: error },
+    )
+  }
+}
+
 // Rien n'est commité : git init seul, pour que l'utilisateur relise avant son premier commit.
 // Chemin normalisé (sans « .. » ni barre finale, qui ferait suivre un lien à lstat) : même valeur du contrôle à l'écriture.
 export async function initProject(db: DatabaseSync, chosen: string, options: { allowNested: boolean }): Promise<Project> {
@@ -87,7 +99,7 @@ export async function initProject(db: DatabaseSync, chosen: string, options: { a
   if (await lstat(join(path, '.git')).catch(ignoreMissing)) throw new Error(`${path} contient déjà une entrée .git : réparez-la ou retirez-la d'abord.`)
   if (repoRoot && !options.allowNested) throw new Error(nestedMessage(path, repoRoot))
   await initGit(path)
-  return addProject(db, path)
+  return registerWritten(db, path)
 }
 
 // Choix de l'utilisateur (sélecteur, glisser-déposer) : un sous-dossier d'un dépôt n'ajoute pas le dépôt en silence.
@@ -159,5 +171,5 @@ export async function createProject(db: DatabaseSync, { parent: chosen, name, te
     throw error
   }
   await rmdir(staging).catch((error: unknown) => console.warn(`Impossible de retirer le dossier temporaire ${staging} :`, error))
-  return addProject(db, target)
+  return registerWritten(db, target)
 }
