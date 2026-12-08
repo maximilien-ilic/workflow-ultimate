@@ -252,6 +252,16 @@ describe('reprise après un arrêt sur limite', () => {
     expect(agents.liveState(id)).toBe('working')
   })
 
+  it('garde « starting » après une Entrée à vide, puis passe à « working » avec un prompt tapé', async () => {
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent: 'codex', ...size })) as { id: string }
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('starting')
+    typing()(terminalId, 'Un prompt')
+    typing()(terminalId, '\r')
+    expect(agents.liveState(id)).toBe('working')
+  })
+
   it('passe à « working » dès le lancement quand le prompt est passé en argument', async () => {
     const { id } = (await call('agents:start', {
       terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,

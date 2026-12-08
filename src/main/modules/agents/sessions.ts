@@ -26,6 +26,7 @@ type Live = {
   lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
   inPaste?: boolean
   pasteTail?: string
+  typedText?: boolean // du texte a été saisi depuis le lancement
   activityTimer?: ReturnType<typeof setTimeout>
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
   promptReservation?: symbol
@@ -83,6 +84,9 @@ const PASTE_END = '\x1b[201~'
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
 const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
 export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END + '\r'
+
+// eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
+const PRINTABLE = /[^\x00-\x1f\x7f]/
 
 function submitsPrompt(session: Live, data: string): boolean {
   const input = (session.pasteTail ?? '') + data
@@ -225,9 +229,11 @@ export function registerAgentHandlers(
     const session = live.get(id)
     if (!session) return
     session.lastEventAt = Date.now()
+    session.typedText ||= PRINTABLE.test(data)
     if (!submitsPrompt(session, data)) return
     const saved = row(id)
-    if (saved?.agent === 'codex' && (saved.state === 'starting' || saved.state === 'done'))
+    // Au démarrage, une Entrée sans texte saisi ne soumet rien.
+    if (saved?.agent === 'codex' && ((saved.state === 'starting' && session.typedText) || saved.state === 'done'))
       apply(id, { type: 'prompt-submitted' })
   })
 
