@@ -116,7 +116,10 @@ async function publishProject(staged: string, target: string): Promise<void> {
   try {
     await rename(staged, target)
   } catch (error) {
-    throw new Error(`${(error as Error).message}\nLe dossier ${target} a été laissé en place.`, { cause: error })
+    // rmdir ne retire que notre réservation vide : un dossier rempli entre-temps reste en place.
+    const released = await rmdir(target).then(() => true, () => false)
+    const message = released ? (error as Error).message : `${(error as Error).message}\nLe dossier ${target} a été laissé en place.`
+    throw new Error(message, { cause: error })
   }
 }
 
