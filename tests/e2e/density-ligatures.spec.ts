@@ -111,7 +111,12 @@ test('l’interrupteur Ligatures du terminal active les ligatures de chaque vole
       (id) => (window as unknown as { __wuTerminalText: (id: string) => string }).__wuTerminalText(id), terminalId!,
     )).toContain('a => b !== c')
     await ligaturesOff(page)
+    // Fermer le volet avec les ligatures actives ne touche pas un terminal déjà détruit.
+    await page.keyboard.press('Control+Shift+W')
+    await expect(pane).toHaveCount(0)
     expect(errors).toEqual([])
+    await page.keyboard.press('Control+Shift+T')
+    await expect(pane).toHaveAttribute('data-ligatures', 'true')
     await page.reload()
     await expect(pane).toHaveAttribute('data-ligatures', 'true')
   } finally {

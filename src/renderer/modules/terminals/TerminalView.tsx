@@ -100,7 +100,7 @@ export function TerminalView({ id, cwd, active, opacity, ligatures, header, focu
     const el = container.current
     if (!el) return
     const term = new Terminal({
-      fontFamily: '"JetBrainsMono Nerd Font Mono", "JetBrains Mono", "Noto Sans Mono", monospace',
+      fontFamily: '"JetBrains Mono", "Noto Sans Mono", monospace',
       fontSize: 13,
       theme: currentTheme(),
       allowTransparency: true,
@@ -305,11 +305,12 @@ export function TerminalView({ id, cwd, active, opacity, ligatures, header, focu
   useEffect(() => {
     const term = termRef.current
     if (!term || !ligatures) return
+    // shortcut: les assembleurs de caractères de xterm ne servent qu'au rendu WebGL ; sans WebGL (ou après une perte
+    // de contexte) l'interrupteur ne change rien et ne le signale pas. À revoir si le rendu DOM devient courant.
     const joiner = term.registerCharacterJoiner(ligatureRanges)
-    term.refresh(0, term.rows - 1)
     return () => {
-      term.deregisterCharacterJoiner(joiner)
-      term.refresh(0, term.rows - 1)
+      // Au démontage, l'effet de création a déjà détruit le terminal : il n'y a plus rien à nettoyer.
+      if (termRef.current === term) term.deregisterCharacterJoiner(joiner)
     }
   }, [ligatures])
 

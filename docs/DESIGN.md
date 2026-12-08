@@ -105,7 +105,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 - Contraste du texte d'au moins 4.5:1 (WCAG AA) dans tous les thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
-- Réglage « Ligatures du terminal » (Thèmes › Fond et tuiles, désactivé par défaut) : les séquences de code courantes sont dessinées en ligature par la police du terminal.
+- Réglage « Ligatures du terminal » (Thèmes › Fond et tuiles, désactivé par défaut) : les séquences de code courantes sont dessinées en ligature par la police du terminal, sans la changer (JetBrains Mono, Noto Sans Mono). Les ligatures n’existent que dans le rendu WebGL : sans WebGL, l’interrupteur ne change rien.
 
 ## 7. Intégration KDE Plasma
 

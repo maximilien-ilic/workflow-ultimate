@@ -14,7 +14,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 18px;
-  padding: 18px 22px;
+  /* 18 px en densité compacte ; la densité confortable reprend l'écart de --gap pour que l'accueil tienne sans défiler. */
+  padding: calc(28px - var(--gap)) 22px;
 }
 
 .home-hero h2 {
