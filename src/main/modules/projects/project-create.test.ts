@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -204,6 +204,19 @@ describe('createProject', () => {
     ...overrides,
   })
 
+  async function createWithFakeGit(script: string): Promise<void> {
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nset -e\n${script}\n`, { mode: 0o755 })
+    const previous = process.env.PATH
+    process.env.PATH = `${bin}:${previous}`
+    try {
+      await createProject(db, request())
+    } finally {
+      process.env.PATH = previous
+    }
+  }
+
   it('crée le dossier et le parent absent, initialise main et ajoute le projet', async () => {
     const project = await createProject(db, request())
     const folder = join(dir, 'projects', 'nouveau')
@@ -211,6 +224,7 @@ describe('createProject', () => {
     expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
     expect(() => git(folder, 'rev-parse', '--verify', 'HEAD')).toThrow()
     expect(git(folder, 'status', '--porcelain')).toBe('')
+    expect(readdirSync(join(dir, 'projects'))).toEqual(['nouveau'])
   })
 
   it('écrit le gabarit minimal sans le commiter', async () => {
@@ -274,21 +288,54 @@ describe('createProject', () => {
     expect(existsSync(join(real, 'nouveau'))).toBe(false)
   })
 
-  it('retire le dossier créé si git init échoue', async () => {
-    const parent = join(dir, 'projects')
-    mkdirSync(parent)
-    // Un faux git qui échoue force l'erreur d'initialisation.
-    const bin = join(dir, 'bin')
-    mkdirSync(bin)
-    writeFileSync(join(bin, 'git'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-    const previous = process.env.PATH
-    process.env.PATH = `${bin}:${previous}`
-    try {
-      await expect(createProject(db, request())).rejects.toThrow()
-    } finally {
-      process.env.PATH = previous
-    }
-    expect(existsSync(join(parent, 'nouveau'))).toBe(false)
+  it('retire les artefacts de Git et permet de réessayer si git init échoue', async () => {
+    await expect(createWithFakeGit('mkdir "$2/.git"\nexit 1')).rejects.toThrow()
+    expect(readdirSync(request().parent)).toEqual([])
+    await expect(createProject(db, request())).resolves.toMatchObject({ name: 'nouveau' })
+  })
+
+  it('conserve un fichier ajouté à la destination pendant un git init qui échoue', async () => {
+    await expect(createWithFakeGit(`
+folder="\${0%/*}/../projects/nouveau"
+mkdir -p "$folder"
+printf 'à moi' > "$folder/note.txt"
+echo 'git init a échoué' >&2
+exit 1
+`)).rejects.toThrow('git init a échoué')
+
+    expect(readFileSync(join(dir, 'projects', 'nouveau', 'note.txt'), 'utf8')).toBe('à moi')
+    expect(readdirSync(join(dir, 'projects'))).toEqual(['nouveau'])
+    expect(listProjects(db)).toHaveLength(0)
+  })
+
+  it('refuse un dossier vide créé à la destination pendant la préparation', async () => {
+    await expect(createWithFakeGit(`
+mkdir "$2/.git"
+mkdir -p "\${0%/*}/../projects/nouveau"
+`)).rejects.toThrow(/existe déjà/)
+
+    expect(readdirSync(join(dir, 'projects'))).toEqual(['nouveau'])
+    expect(readdirSync(join(dir, 'projects', 'nouveau'))).toEqual([])
+    expect(listProjects(db)).toHaveLength(0)
+  })
+
+  it('signale le dossier temporaire restant et la cause initiale si le nettoyage échoue', async () => {
+    const error = await createWithFakeGit(`
+mkdir "$2/.git"
+touch "$2/.git/HEAD"
+chmod 000 "$2/.git"
+echo 'git init a échoué' >&2
+exit 1
+`).catch((error: unknown) => error)
+    const parent = request().parent
+    const remaining = readdirSync(parent)
+    for (const entry of remaining) chmodSync(join(parent, entry, 'nouveau', '.git'), 0o700)
+
+    expect(remaining).toHaveLength(1)
+    expect(error).toHaveProperty('message', expect.stringContaining('git init a échoué'))
+    expect(error).toHaveProperty('message', expect.stringContaining(`Le dossier temporaire ${join(parent, remaining[0]!)}`))
+    expect(error).toHaveProperty('cause', expect.any(Error))
+    expect(listProjects(db)).toHaveLength(0)
   })
 })
 
