@@ -62,7 +62,7 @@ pour une seule personne, au clavier d'abord.
 - Garder des terminaux en onglets et en splits, dont l'historique survit à la fermeture de l'appli et à un plantage de l'interface
 - Relire le diff d'un worktree, le commenter, le faire relire par l'autre agent, puis commiter, pousser et ouvrir la PR avec `gh`
 - Restaurer un worktree à un point de reprise enregistré à chaque fin de tour d'un agent (un état identique au dernier point n'en crée pas de nouveau)
-- Découper un objectif en tâches sur un tableau, envoyer une tâche à un agent (avec son propre worktree), les mettre en file et suivre leur PR et leur CI
+- Découper un objectif en tâches sur un tableau, envoyer une tâche à un agent (dans le worktree de sa branche), les mettre en file et suivre leur PR et leur CI
 - Voir les sessions dans une ville 3D, avec une liste accessible équivalente
 - Importer ses projets depuis Orca au premier lancement, sans toucher aux fichiers d'Orca
 
@@ -116,7 +116,7 @@ Pour obtenir une AppImage et un paquet pacman, voir [Vérifier et empaqueter](#v
 
 ## Utilisation
 
-Les parcours principaux se font au clavier, et la palette de commandes (Ctrl+Shift+P) expose chaque action de l'application. La souris reste possible, jamais obligatoire.
+Les parcours principaux se font au clavier. Ctrl+Shift+P ouvre la palette de commandes.
 
 ### Raccourcis
 
@@ -161,12 +161,13 @@ projets ──► worktrees ──► agents ──► revue ──► PR
    │            │            │          │        └─ CI et fusion depuis le panneau de contexte
    │            │            │          └─ diff, commentaires, relecture par l'autre agent
    │            │            └─ Claude Code ou Codex, un terminal par session, hooks d'état
-   │            └─ un dossier de travail par branche, créé depuis une branche ou un ticket (#12 → feat/12-slug)
+   │            └─ un dossier de travail par branche, créé ou réutilisé (#12 → feat/12-slug)
    └─ le registre des dépôts, importé d'Orca ou ajouté à la main
 ```
 
-1. **Des worktrees pour travailler en parallèle.** Chaque branche a son worktree git. Quand une
-   tâche est envoyée à un agent, l'application crée un worktree dédié : plusieurs agents peuvent
+1. **Des worktrees pour travailler en parallèle.** Un worktree est un dossier de travail git
+   attaché à une branche. À l'envoi d'une tâche, l'application crée le worktree de sa branche si
+   nécessaire et le réutilise s'il existe déjà, par exemple à un réessai : plusieurs agents peuvent
    avancer sur le même projet sans se marcher dessus. Un lancement manuel réutilise le worktree
    sélectionné et peut y ouvrir plusieurs sessions.
 2. **L'état vient des hooks.** Claude Code (`Notification`, `Stop`) et Codex (`notify`) écrivent
@@ -184,8 +185,8 @@ projets ──► worktrees ──► agents ──► revue ──► PR
 
    ![Le diff d'un worktree, un commentaire et un point de reprise](docs/images/revue.png)
 
-5. **Du ticket à la PR.** Une tâche est envoyée à un agent : l'application crée le worktree, un
-   dossier `specs/NNN-slug/` et le prompt. La tâche passe « En revue » quand l'agent a fini et
+5. **Du ticket à la PR.** Une tâche est envoyée à un agent : l'application crée le worktree de la
+   branche (ou le réutilise), un dossier `specs/NNN-slug/` et le prompt. La tâche passe « En revue » quand l'agent a fini et
    qu'une PR existe, puis « Fini » à la fusion. La fusion reste une action explicite, active
    seulement si la CI est verte et la PR fusionnable.
 
