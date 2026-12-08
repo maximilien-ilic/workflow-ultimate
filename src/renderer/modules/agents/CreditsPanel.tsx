@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
-import { creditLevel, type AgentCredits, type CreditLevel } from '../../../shared/credits'
+import { creditLevel, exhaustedUntil, type AgentCredits, type CreditLevel } from '../../../shared/credits'
 import type { ScheduledPrompt } from '../../../shared/schedule'
 import type { AgentInfo } from './agent-store'
 import { formatTime, scheduledStateLabel, windowLabel } from './automation-format'
@@ -45,12 +45,14 @@ export function CreditsPanel({ credits, scheduled, sessions, onRefresh, onArm, o
             ) : <span className="home-empty">Inconnus : {entry.reason}</span>}
             {sessions.filter(([, info]) => info.agent === entry.agent && !info.exited).map(([terminalId, info]) => {
               const armed = resumes.get(info.sessionId)
+              // La reprise n'existe que si le quota est épuisé et son renouvellement annoncé : sinon pas de bouton muet.
+              if (!armed && exhaustedUntil(entry) === null) return null
               return armed ? (
                 <button key={terminalId} type="button" onClick={() => onCancel(armed.id)}>
                   Annuler la reprise de {info.title} ({formatTime(armed.runAt)})
                 </button>
               ) : (
-                <button key={terminalId} type="button" disabled={entry.status !== 'known' || creditLevel(entry.windows) !== 'exhausted'}
+                <button key={terminalId} type="button"
                   onClick={() => onArm(info.sessionId)}>
                   Reprendre {info.title} à l’heure annoncée
                 </button>

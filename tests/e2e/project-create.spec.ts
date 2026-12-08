@@ -143,3 +143,34 @@ test('Échap et Annuler sont ignorés tant que la création n’est pas finie', 
     await app.close()
   }
 })
+
+test('pendant l’inspection du parent, les champs sont figés et la confirmation vise le dépôt affiché', async ({ profileDir }) => {
+  // Un faux git ralentit l'inspection (rev-parse) tant que le drapeau existe.
+  const bin = join(profileDir, 'bin')
+  const slow = join(profileDir, 'lent')
+  mkdirSync(bin)
+  const real = execFileSync('which', ['git']).toString().trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *rev-parse*) [ -f ${slow} ] && sleep 0.5;; esac\nexec ${real} "$@"\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const repo = join(profileDir, 'depot')
+  mkdirSync(repo)
+  git(repo, 'init', '-qb', 'main')
+  const app = await _electron.launch(electronOptions(profileDir, { PATH: `${bin}:${process.env.PATH}` }))
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Nouveau projet…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await dialog.getByLabel('Dossier parent').fill(repo)
+    await dialog.getByLabel('Nom du projet').fill('fige')
+    writeFileSync(slow, '')
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
+    for (const field of ['Dossier parent', 'Nom du projet']) await expect(dialog.getByLabel(field)).toBeDisabled()
+    await expect(dialog.getByLabel('Ajouter le gabarit minimal', { exact: false })).toBeDisabled()
+    await expect(dialog.getByRole('alert')).toContainText(`dépôt ${repo}`, { timeout: 15_000 })
+    await dialog.getByRole('button', { name: 'Créer quand même ici' }).click()
+    await expect(page.getByRole('treeitem', { name: 'fige', exact: true })).toBeVisible({ timeout: 15_000 })
+    expect(existsSync(join(repo, 'fige', '.git'))).toBe(true)
+  } finally {
+    await app.close()
+  }
+})

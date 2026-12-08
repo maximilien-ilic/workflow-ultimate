@@ -42,7 +42,7 @@ La couleur n'est jamais le seul indicateur : il y a toujours l'icône et le libe
 
 ## 4. Tokens visuels
 
-« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit », « Ville de nuit », « Sel » et « Crépuscule » sont fournis, ainsi que les thèmes à effet « Sakura », « Aurore », « Synthwave », « Phosphore », « Abysses », « Braises », « Pluie néon » et « Automne ».
+« Lac Rouge, jour » est le thème par défaut. « Lac Rouge, nuit », « Ville de nuit », « Sel » et « Crépuscule » sont fournis, ainsi que les thèmes à effet « Sakura », « Aurore », « Synthwave », « Phosphore », « Abysses », « Braises », « Pluie néon » et « Automne ». Quatre thèmes à habillage s'y ajoutent : « Néon » (sombre, fond Nuit, habillage `tube`), « Verre » (clair, fond Reflets, habillage `glass`), « Plan d’architecte » (sombre, fond Azur, habillage `blueprint`) et « HUD » (sombre, fond Nuit, étoiles, habillage `hud`). Ils suivent les mêmes règles de contraste AA que les autres thèmes fournis, et le fil projet ▸ branche y reste lisible (la branche est tronquée la première).
 
 | Groupe | Tokens | Lac Rouge, jour |
 |---|---|---|
