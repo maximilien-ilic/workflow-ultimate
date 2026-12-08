@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -107,6 +107,28 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
       agent_branch: branch,
       cwd: join(workspaces, 'projet', branch.replace('/', '-')),
     })
+  } finally {
+    await app.close()
+  }
+})
+
+test('transmet la vision et l’anti-vision du projet à l’agent lancé', async () => {
+  const { app, page, projectId, promptFile } = await launchTaskProject((repo) => {
+    mkdirSync(join(repo, 'docs'))
+    writeFileSync(join(repo, 'docs', 'MISSION.md'), '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz lente.\n')
+    execFileSync('git', ['-C', repo, 'add', 'docs'])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Mission'])
+  })
+  try {
+    await page.evaluate((id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Tester la vision', body: '' }), projectId)
+    const board = await openBoard(page)
+    await sendToCodex(board)
+    await expect(board.getByRole('region', { name: 'En cours' }).getByText('Tester la vision')).toBeVisible()
+    await expect.poll(() => existsSync(promptFile)).toBe(true)
+    const prompt = readFileSync(promptFile, 'utf8')
+    expect(prompt).toContain('Un atelier clair.')
+    expect(prompt).toContain('Une usine à gaz lente.')
+    expect(prompt.indexOf('Une usine à gaz lente.')).toBeLessThan(prompt.indexOf('Tester la vision'))
   } finally {
     await app.close()
   }
