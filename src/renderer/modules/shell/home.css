@@ -23,9 +23,12 @@
   font-weight: 400;
 }
 
+/* Les actions restent sur la ligne du titre pour que l’accueil tienne dans une fenêtre de 800 px. */
+.home-hero-actions { margin-inline-start: auto; }
+
 #home-title:focus { outline: none; }
 
-.home-hero p { margin: 0 0 10px; color: var(--muted); }
+.home-hero p { margin: 0; color: var(--muted); }
 
 .home-hero-actions,
 .home-hero-actions button {
