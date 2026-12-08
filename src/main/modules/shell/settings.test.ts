@@ -80,6 +80,16 @@ describe('settings', () => {
     expect(settingsSchema.parse({ ...settings, appearance: false }).appearance).toBeUndefined()
   })
 
+  it('accepte la densité et les ligatures, et écarte leurs valeurs invalides une à une', () => {
+    const valid = { density: 'comfortable', ligatures: true, panelOpacity: 84 }
+    const settings = { ...defaultSettings, appearance: valid }
+    writeFileSync(file, JSON.stringify(settings))
+    expect(readSettings(file)).toEqual(settings)
+    expect(settingsSchema.parse(settings).appearance).toEqual(valid)
+    const invalid = { ...settings, appearance: { ...valid, density: 'dense', ligatures: 'oui' } }
+    expect(settingsSchema.parse(invalid).appearance).toEqual({ panelOpacity: 84 })
+  })
+
   it('conserve les thèmes validés dans le même fichier de réglages', () => {
     const theme = { active: 'ville-de-nuit', custom: [] }
     writeFileSync(file, JSON.stringify({ ...defaultSettings, theme }))

@@ -9,7 +9,7 @@
 2. **L'attention va à ce qui attend.** Un agent bloqué sur une question est l'info la plus importante de l'écran : badge, son discret (désactivable), entrée en tête de liste.
 3. **Pas de modale bloquante** pour les actions courantes : on utilise des panneaux latéraux et des toasts avec « Annuler ».
 4. **État toujours visible** : branche, fichiers modifiés, agent en cours, CI. Pas besoin d'ouvrir quoi que ce soit pour savoir où on en est.
-5. **Densité réglable (après la v1)** : `compacte` (par défaut) ou `confortable`.
+5. **Densité réglable** : `compacte` (par défaut) ou `confortable`, dans Thèmes › Fond et tuiles. La densité confortable passe `--space` de 4 à 5 px et `--gap` de 10 à 14 px ; aucune vue ne doit alors afficher de barre de défilement ou de violation d’accessibilité en plus.
 6. **Mode Focus (après la v1)** : masquer les panneaux autour du terminal actif.
 7. **Réversible** : supprimer un worktree avec des changements non commités demande confirmation ; tout le reste peut s'annuler.
 
@@ -105,7 +105,7 @@ Dans un terminal, Ctrl+K, Ctrl+B et Ctrl+P restent disponibles pour readline. Ct
 - Contraste du texte d'au moins 4.5:1 (WCAG AA) dans tous les thèmes fournis ; on le vérifie dans les tests e2e (axe-core).
 - Focus clavier toujours visible (contour `--accent` de 2 px).
 - Tous les composants interactifs sont construits sur Radix (rôles ARIA, navigation au clavier).
-- Réglage des ligatures du terminal : après la v1.
+- Réglage « Ligatures du terminal » (Thèmes › Fond et tuiles, désactivé par défaut) : les séquences de code courantes sont dessinées en ligature par la police du terminal.
 
 ## 7. Intégration KDE Plasma
 

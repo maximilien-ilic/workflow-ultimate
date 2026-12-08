@@ -17,12 +17,14 @@ import { ansiColors } from './ansi-colors'
 import { writeChunks } from './chunks'
 import { unseen } from './unseen'
 import { localLinks } from './local-links'
+import { ligatureRanges } from './ligatures'
 
 type Props = {
   id: string
   cwd: string
   active: boolean
   opacity: number
+  ligatures: boolean
   header?: ReactNode
   focusRequest: number
   onFocus: () => void
@@ -85,7 +87,7 @@ function terminalTheme(opacity: number): ITheme {
   }
 }
 
-export function TerminalView({ id, cwd, active, opacity, header, focusRequest, onFocus }: Props) {
+export function TerminalView({ id, cwd, active, opacity, ligatures, header, focusRequest, onFocus }: Props) {
   const pane = useRef<HTMLDivElement>(null)
   const lastFocusRequest = useRef(focusRequest)
   const container = useRef<HTMLDivElement>(null)
@@ -98,7 +100,7 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
     const el = container.current
     if (!el) return
     const term = new Terminal({
-      fontFamily: '"JetBrains Mono", "Noto Sans Mono", monospace',
+      fontFamily: '"JetBrainsMono Nerd Font Mono", "JetBrains Mono", "Noto Sans Mono", monospace',
       fontSize: 13,
       theme: currentTheme(),
       allowTransparency: true,
@@ -301,6 +303,17 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
   }, [opacity])
 
   useEffect(() => {
+    const term = termRef.current
+    if (!term || !ligatures) return
+    const joiner = term.registerCharacterJoiner(ligatureRanges)
+    term.refresh(0, term.rows - 1)
+    return () => {
+      term.deregisterCharacterJoiner(joiner)
+      term.refresh(0, term.rows - 1)
+    }
+  }, [ligatures])
+
+  useEffect(() => {
     const requested = lastFocusRequest.current !== focusRequest
     lastFocusRequest.current = focusRequest
     if (active && (requested || !pane.current?.contains(document.activeElement))) {
@@ -309,7 +322,7 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
   }, [active, focusRequest])
 
   return (
-    <div ref={pane} className="terminal-pane" data-active={active} onFocus={onFocus}
+    <div ref={pane} className="terminal-pane" data-active={active} data-ligatures={ligatures} onFocus={onFocus}
       style={{ '--terminal-opacity': `${opacity}%` } as CSSProperties}>
       {header}
       {searching && (
