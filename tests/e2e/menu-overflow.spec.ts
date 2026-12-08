@@ -26,6 +26,18 @@ function scrollbars(root: Locator, vertical: string[] = []): Promise<string[]> {
   }, vertical)
 }
 
+// L’élément et ses ancêtres qui peuvent défiler : un seul doit rester, sinon les barres s’imbriquent.
+function scrollingAncestors(element: Locator): Promise<string[]> {
+  return element.evaluate((el) => {
+    const found: string[] = []
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const { overflowY } = getComputedStyle(node)
+      if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) found.push(node.className)
+    }
+    return found
+  })
+}
+
 async function chooseTheme(page: Page, theme: string) {
   const spaces = page.getByRole('navigation', { name: 'Espaces de travail' })
   await spaces.getByRole('button', { name: /Thèmes/ }).click()
@@ -85,15 +97,25 @@ test('les menus et popovers n’affichent pas de barre de défilement inutile', 
     }
 
     await app.evaluate(({ BrowserWindow }, { width, height }) => BrowserWindow.getAllWindows()[0]!.setSize(width, height), REVIEW_WINDOW)
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThanOrEqual(REVIEW_WINDOW.height)
     for (const theme of THEMES) {
       await chooseTheme(page, theme)
       await spaces.getByRole('button', { name: /Diff/ }).click()
       const review = page.getByRole('region', { name: 'Diff du worktree' })
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible()
+      await expect(page.getByRole('heading', { name: /Gabarit du projet/ })).toBeVisible()
       const tools = review.locator('.review-tools:not([hidden])')
       await expect(tools.first()).toBeVisible()
       for (const tool of await tools.all())
         expect(await scrollbars(tool), `outils de revue · ${theme}`).toEqual([])
+      for (const section of [review.locator('.review-comments'), review.locator('.review-checkpoints')])
+        if (await section.count()) expect((await scrollingAncestors(section)).length, `défilement imbriqué · ${theme}`).toBeLessThanOrEqual(1)
+      for (const name of ['Commiter', 'Pousser']) {
+        const button = review.getByRole('button', { name, exact: true })
+        await expect(button, `${name} · ${theme}`).toBeInViewport({ ratio: 1 })
+        // La barre de commit reste hors de toute zone qui défile : rien ne la coupe ni ne la fait défiler.
+        expect(await scrollingAncestors(button), `${name} dans une zone qui défile · ${theme}`).toEqual([])
+      }
       await spaces.getByRole('button', { name: /Atelier/ }).click()
     }
   } finally {

@@ -5,7 +5,8 @@
   flex-direction: column;
   min-height: 0;
   padding: 10px;
-  overflow: auto;
+  /* Pas de défilement au niveau du panneau : chaque zone défile seule et la barre de commit reste visible. */
+  overflow: hidden;
 }
 .review header {
   display: flex;
@@ -67,7 +68,7 @@
 }
 .review-editor {
   min-width: 0;
-  min-height: 150px;
+  min-height: 0;
   overflow: hidden;
   border: 2px solid transparent;
   border-radius: var(--radius);
@@ -75,12 +76,19 @@
     linear-gradient(var(--panel), var(--panel)) padding-box,
     var(--tile-outline) border-box;
 }
-/* Le plancher évite que les deux sections défilent dans des boîtes de quelques lignes quand le panneau est bas. */
 .review-tools {
-  max-height: max(42%, 14rem);
+  min-height: 0;
   margin-block-start: var(--gap);
   margin-inline-start: calc(var(--review-files) + var(--gap));
   border-top: 1px solid var(--line);
+}
+/* Commentaires et points de reprise se partagent cette zone, qui plafonne à 14 rem au moins ;
+   le formulaire de commit reste en dessous, hors de la zone qui défile. */
+.review-notes {
+  display: flex;
+  flex-direction: column;
+  min-height: 4.5rem;
+  max-height: max(32dvh, 14rem);
 }
 .review-tools:not([hidden]) {
   display: flex;

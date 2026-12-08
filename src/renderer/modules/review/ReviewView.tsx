@@ -352,20 +352,22 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         const visible = target !== null && key === worktreeKey(target)
         return (
           <div key={key} className="review-tools" hidden={!visible}>
-            <ReviewComments
-              {...worktree}
-              canReview={visible && count > 0}
-              ref={visible ? commentEditor : undefined}
-              filePath={visible ? file?.path : undefined}
-              anchor={visible ? activeAnchor : undefined}
-            />
-            <Checkpoints
-              {...worktree}
-              visible={visible}
-              onRestored={async () => {
-                if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
-              }}
-            />
+            <div className="review-notes">
+              <ReviewComments
+                {...worktree}
+                canReview={visible && count > 0}
+                ref={visible ? commentEditor : undefined}
+                filePath={visible ? file?.path : undefined}
+                anchor={visible ? activeAnchor : undefined}
+              />
+              <Checkpoints
+                {...worktree}
+                visible={visible}
+                onRestored={async () => {
+                  if (activeKey.current === key) await loadChanges(worktree, ++opening.current)
+                }}
+              />
+            </div>
             <CommitForm
               {...worktree}
               checkedPaths={visible ? checkedPaths : []}
