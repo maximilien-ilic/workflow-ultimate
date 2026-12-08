@@ -64,10 +64,10 @@ export function registerOrcaImport(db: DatabaseSync): void {
     saveOrcaImport()
     return null
   })
-  handle('projects:orcaImport', async ({ repos, worktrees, useWorkspace }, { sender }) => {
+  handle('projects:orcaImport', async ({ repos, worktrees, useWorkspace, resetWorkspace }, { sender }) => {
     const visible = visiblePreviews.get(sender)
-    const shown = useWorkspace ? (await visible)?.workspaceDir : undefined
-    if (useWorkspace && !shown) throw new Error('Rouvrez l’aperçu Orca pour confirmer le dossier.')
+    const shown = useWorkspace && !resetWorkspace ? (await visible)?.workspaceDir : undefined
+    if (useWorkspace && !resetWorkspace && !shown) throw new Error('Rouvrez l’aperçu Orca pour confirmer le dossier.')
     const source = await preview()
     if (!source) throw new Error('Aucun profil Orca détecté')
     const selectedWorktrees = new Set(worktrees)
@@ -84,7 +84,7 @@ export function registerOrcaImport(db: DatabaseSync): void {
         result.rejected.push({ path: repo.path, reason: (error as Error).message })
       }
     }
-    saveOrcaImport(shown ?? undefined)
+    saveOrcaImport(resetWorkspace ? null : shown ?? undefined)
     if (result.rejected.length === 0 && visiblePreviews.get(sender) === visible) visiblePreviews.delete(sender)
     return { ...result, activeWorktree: chosen.find(({ repoPath }) => imported.has(repoPath))?.path ?? null }
   })
