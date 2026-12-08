@@ -87,6 +87,10 @@ export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL
 
 // eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
 const PRINTABLE = /[^\x00-\x1f\x7f]/
+// Suivi du focus, réponses du terminal (CSI, SS3, OSC) : envoyés par xterm, jamais du texte saisi.
+// eslint-disable-next-line no-control-regex -- séquences d'échappement
+const TERMINAL_SEQUENCES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|\][^\x07\x1b]*(?:\x07|\x1b\\))/g
+const typedText = (data: string) => PRINTABLE.test(data.replace(TERMINAL_SEQUENCES, ''))
 
 function submitsPrompt(session: Live, data: string): boolean {
   const input = (session.pasteTail ?? '') + data
@@ -229,7 +233,7 @@ export function registerAgentHandlers(
     const session = live.get(id)
     if (!session) return
     session.lastEventAt = Date.now()
-    session.typedText ||= PRINTABLE.test(data)
+    session.typedText ||= typedText(data)
     if (!submitsPrompt(session, data)) return
     const saved = row(id)
     // Au démarrage, une Entrée sans texte saisi ne soumet rien.
