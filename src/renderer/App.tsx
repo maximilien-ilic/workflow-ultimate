@@ -194,7 +194,7 @@ export function App() {
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
-        focusRequest={taskFocus} onClose={showAtelier} />
+        focusRequest={taskFocus} />
       {page === 'memory' && <Memory key={`memory:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}
       {page === 'city' && (
         <Suspense fallback={<p role="status">Chargement de la ville…</p>}>

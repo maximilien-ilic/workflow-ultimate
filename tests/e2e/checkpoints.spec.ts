@@ -88,7 +88,7 @@ exec "$WU_REAL_GIT" "$@"
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('travail de l’agent\n')
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main')
 
-    await page.getByRole('region', { name: 'Diff du worktree' }).getByRole('button', { name: 'Fermer' }).click()
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: /Atelier/ }).click()
     const next = await page.evaluate((cwd) => window.wu.invoke('agents:start', {
       cwd, agent: 'claude-code', terminalId: crypto.randomUUID(), cols: 80, rows: 24,
     }), repo)
