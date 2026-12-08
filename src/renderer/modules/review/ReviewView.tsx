@@ -305,7 +305,6 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
       <header>
         <h2 ref={heading} tabIndex={-1}>Diff {target ? `par rapport à ${compareHead ? 'HEAD' : target.base}` : ''}</h2>
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
-        <button onClick={onClose}>Fermer</button>
       </header>
       <div role="status">{status && (!error || !projectId || !worktreePath) && <p>{status}</p>}</div>
       {error && projectId && worktreePath && <p role="alert">{error}</p>}

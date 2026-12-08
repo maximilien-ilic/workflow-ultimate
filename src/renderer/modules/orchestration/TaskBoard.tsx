@@ -115,12 +115,11 @@ function TaskCard({ task, onMove, onSave, onSend, onRecipe, queued, detail, curr
 // Tableau de tâches du projet sélectionné (Ctrl+Shift+K). Le parent le recrée à chaque changement de projet.
 type TaskFocus = { projectId: string; id: number }
 
-export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: {
+export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
   active: boolean
   onOpen: () => void
   projectId: string | undefined
   focusRequest?: TaskFocus | null
-  onClose?: () => void
 }) {
   const board = useRef<HTMLElement>(null)
   const focused = useRef<TaskFocus>(null)
@@ -298,7 +297,6 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest, onClose }: 
         )}
         {projectId && <TaskPlanner projectId={projectId} onAdded={setTasks} />}
         {queue && <TaskQueuePanel queue={queue} update={updateQueue} />}
-        <button type="button" onClick={onClose}>Fermer</button>
       </header>
       {!projectId && <p>Aucun projet sélectionné.</p>}
       <p role="status">{importing ? 'Import des issues…' : ''}</p>

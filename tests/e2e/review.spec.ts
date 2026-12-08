@@ -119,7 +119,7 @@ test('le diff suit la sélection dans la barre latérale et le worktree du termi
     const branch = page.getByRole('treeitem', { name: 'feat/lié', exact: true })
     const review = page.getByRole('region', { name: 'Diff du worktree' })
     const files = review.getByRole('list', { name: 'Fichiers modifiés' })
-    const close = () => review.getByRole('button', { name: 'Fermer' }).click()
+    const close = () => page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: /Atelier/ }).click()
 
     await branch.click()
     await page.keyboard.press('Control+Shift+G')
