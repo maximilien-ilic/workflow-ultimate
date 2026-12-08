@@ -1,4 +1,4 @@
-import { ArrowUpRight, FolderGit2, FolderOpen, FolderPlus, Map as MapIcon, Plus, Users, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, FolderGit2, FolderOpen, FolderPlus, Map as MapIcon, Moon, Plus, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { iconSize } from './icon-size'
 import { agentLabel } from '../../../shared/agent-label'
@@ -7,9 +7,11 @@ import type { Keybindings } from '../../../shared/keybindings'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { AgentPortrait } from '../agents/AgentPortrait'
 import { AgentStateIcon } from '../agents/AgentStateIcon'
+import { EveningReviewCard, MorningBriefingCard } from '../agents/BriefingCard'
 import { CreditsPanel } from '../agents/CreditsPanel'
 import { ScheduledPrompts } from '../agents/ScheduledPrompts'
 import { useAutomation } from '../agents/use-automation'
+import { useBriefing } from '../agents/use-briefing'
 import '../agents/automation.css'
 import { overviewShortcut, overviewTitle } from '../agents/AgentOverview'
 import { sortForOverview } from '../agents/overview'
@@ -54,6 +56,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
   const [resumeError, setResumeError] = useState('')
   const [resuming, setResuming] = useState(false)
   const automation = useAutomation()
+  const briefing = useBriefing(workspace.selected?.project.id)
   const resumePending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -119,8 +122,12 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
         <div className="home-hero-actions">
           {tabs.length > 0 && <button type="button" className="primary-action" onClick={onAtelier}>Ouvrir l’Atelier</button>}
           <button type="button" onClick={() => runCommand('city.open')}><MapIcon aria-hidden="true" size={iconSize.small} /> Voir la ville</button>
+          {workspace.selected && <button type="button" onClick={() => void briefing.review()}><Moon aria-hidden="true" size={iconSize.small} /> Bilan du soir</button>}
         </div>
       </header>
+      {briefing.error && <p role="alert">{briefing.error}</p>}
+      {briefing.morning && <MorningBriefingCard briefing={briefing.morning} onAcknowledge={() => void briefing.acknowledge()} />}
+      {briefing.evening && <EveningReviewCard review={briefing.evening} onClose={briefing.closeEvening} />}
       <div className="home-tile shell-tile">
         <section aria-labelledby="home-waiting">
           <h3 id="home-waiting">Agents en attente</h3>

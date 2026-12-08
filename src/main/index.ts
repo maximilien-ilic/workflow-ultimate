@@ -11,6 +11,7 @@ import { registerExternalLinks } from './modules/shell/external-links'
 import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
+import { registerBriefing } from './modules/agents/briefing'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { profileSocketPath } from './modules/agents/profile-socket'
@@ -116,6 +117,7 @@ async function startWhenReady(): Promise<void> {
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
   const automation = createAutomation(db, { codexBin: agentBins.codex })
+  registerBriefing(db, automation.activity)
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
     captureCheckpoint: async (sessionId) => {
