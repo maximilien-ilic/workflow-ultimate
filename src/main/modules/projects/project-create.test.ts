@@ -380,3 +380,33 @@ describe('appels Git', () => {
     for (const call of calls) expect(call).toContain('-c core.fsmonitor=false')
   })
 })
+
+describe('échec de l’inscription après l’écriture du dépôt', () => {
+  const breakRegistry = () => db.exec('ALTER TABLE projects RENAME TO projects_off')
+  const fixRegistry = () => db.exec('ALTER TABLE projects_off RENAME TO projects')
+
+  it('initProject indique où reprendre, puis « Ajouter un dépôt… » inscrit le dossier', async () => {
+    const folder = join(dir, 'a-initialiser')
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'notes.txt'), 'à garder')
+    breakRegistry()
+    await expect(initProject(db, folder, { allowNested: false })).rejects.toThrow(/Git est déjà initialisé dans .*a-initialiser.*Ajouter un dépôt/s)
+    fixRegistry()
+    await addChosenFolder(db, folder)
+    expect(listProjects(db)).toHaveLength(1)
+    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('à garder')
+  })
+
+  it('createProject avec gabarit indique où reprendre, garde les fichiers et ne se réutilise pas', async () => {
+    const request = { parent: dir, name: 'nouveau', template: true, allowNested: false }
+    breakRegistry()
+    await expect(createProject(db, request)).rejects.toThrow(/Git est déjà initialisé dans .*nouveau.*Ajouter un dépôt/s)
+    fixRegistry()
+    const files = readdirSync(join(dir, 'nouveau')).sort()
+    expect(files.length).toBeGreaterThan(1)
+    await expect(createProject(db, request)).rejects.toThrow(/existe déjà/)
+    await addChosenFolder(db, join(dir, 'nouveau'))
+    expect(listProjects(db)).toHaveLength(1)
+    expect(readdirSync(join(dir, 'nouveau')).sort()).toEqual(files)
+  })
+})

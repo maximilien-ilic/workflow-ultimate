@@ -24,7 +24,7 @@ const CLAUDE_POINTER = '@AGENTS.md'
 const UNREADABLE = `n’est pas un fichier ordinaire lisible (lien, tube nommé ou plus de ${MAX_READ_BYTES / 1024 / 1024} Mio) : à corriger à la main.`
 
 type Check = ProjectAuditItem & { templates: TemplateFile[] }
-type Context = { root: string; name: string; test: string | null }
+type Context = { root: string; name: string; test: string | null; baseUnreadable: boolean }
 
 const lineCount = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
 
@@ -123,7 +123,10 @@ async function checkHardRules(context: Context): Promise<Check> {
   const file = await readRegular(context.root, '.claude/settings.json')
   if (file === 'absent') {
     const hook = generated(context, '.claude/settings.json')
-    const detail = hook.length ? '.claude/settings.json est absent.' : 'Aucune commande de test détectée : pas de hook proposé.'
+    const noTest = context.baseUnreadable
+      ? 'La détection de la commande de test était indisponible (branche de base illisible) : pas de hook proposé.'
+      : 'Aucune commande de test détectée : pas de hook proposé.'
+    const detail = hook.length ? '.claude/settings.json est absent.' : noTest
     return check('hard-rules', label, detail, hook)
   }
   if (file === 'unreadable') return check('hard-rules', label, `.claude/settings.json ${UNREADABLE}`)
@@ -182,8 +185,9 @@ const parentsOf = (path: string) => path.split('/').slice(0, -1).map((_, index, 
 // proposés ni écrits. Le plafond du canal s'applique ensuite, sur ce qui reste à ajouter. Une lecture Git en échec
 // lève une erreur : elle n'est jamais prise pour un fichier absent.
 async function limitToBase(root: string, baseRevision: string | null, item: Check): Promise<Check> {
+  // Sans base lisible, le point n'est pas vérifié, même s'il n'a rien à ajouter : jamais un « OK » trompeur.
+  if (!baseRevision) return { ...unverified(item), ok: false }
   if (!item.templates.length) return item
-  if (!baseRevision) return unverified(item)
   const notes: string[] = []
   let templates: TemplateFile[] = []
   // Un seul passage groupé sur la base : un parent qui n'y est pas un dossier (fichier, lien) empêche d'y écrire.
@@ -216,7 +220,7 @@ const checks: Record<StructureCheckId, (context: Context) => Promise<Check>> = {
 // Le hook s'installe sur la branche de base : la commande de test se lit dans cette révision, pas dans le checkout.
 async function contextOf(root: string, baseRevision: string | null): Promise<Context> {
   const test = baseRevision ? await detectTestCommand(refReader(root, baseRevision)) : null
-  return { root, name: basename(root), test }
+  return { root, name: basename(root), test, baseUnreadable: !baseRevision }
 }
 
 // La base n'a pas pu être lue : aucune correction n'est proposée.

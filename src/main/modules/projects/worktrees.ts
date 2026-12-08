@@ -139,7 +139,10 @@ export async function createWorktree(
   if (await insideCheckout(parent)) {
     parent = resolve(workspaces, WORKTREE_FALLBACK_DIR, projectName)
     if (await insideCheckout(parent))
-      throw new Error(`Le dossier des worktrees ${parent} se trouve dans un dépôt Git. Choisissez un autre dossier de workspaces.`)
+      throw new Error(
+        `Le dossier des worktrees ${parent} se trouve dans un dépôt Git. Choisissez un autre dossier de workspaces, ` +
+        'ou revenez au dossier par défaut : « Réimporter depuis Orca » (palette), puis « Revenir au dossier des workspaces par défaut ».',
+      )
   }
   await mkdir(parent, { recursive: true })
   // Chemin réel du parent : git enregistre un chemin sans lien symbolique (HOME peut en être un),
