@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -366,6 +366,13 @@ describe('envoi d’un prompt en file', () => {
     expect(agents.promptable(id)).toBe(true)
     await expect(agents.writeReview(id, dir, event.sender as never, 'Revue')).resolves.toBeUndefined()
     expect(writeConfirmed).toHaveBeenCalledTimes(2)
+  })
+
+  it('reconnaît un tour en cours lancé par un lien symbolique vers le worktree', async () => {
+    const link = join(dir, 'lien')
+    symlinkSync(dir, link)
+    await startClaude(link)
+    expect(agents.hasActiveTurn(dir)).toBe(true)
   })
 
   it('ne connaît l’état que d’une session dont le processus vit', async () => {

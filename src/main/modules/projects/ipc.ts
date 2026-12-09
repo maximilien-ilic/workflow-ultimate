@@ -11,6 +11,7 @@ import { addChosenFolder, createProject, initProject, inspectFolder } from './pr
 import { applyAuditFix, auditProject } from './project-audit'
 import { applyTemplate, previewTemplate } from './project-template'
 import { checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
+import { assertWorktreeIdle, type WorktreeActivity } from './worktree-busy'
 import {
   issueBranch,
   createWorktree,
@@ -58,6 +59,21 @@ async function addAll(db: DatabaseSync, paths: string[]): Promise<PickResult> {
   return result
 }
 
+// Enregistré après les agents et les terminaux : la suppression vérifie d'abord que rien ne tourne dans ce worktree.
+export function registerWorktreeRemoval(db: DatabaseSync, activity: WorktreeActivity): void {
+  handle('worktrees:remove', async ({ projectId, path, force }) => {
+    // shortcut: un agent ou un terminal lancé entre ce contrôle et la suppression n'est pas vu, faute de verrou ; en poser un si ce cas se produit.
+    assertWorktreeIdle(path, activity)
+    try {
+      await removeWorktree(getProject(db, projectId).path, path, { force })
+      return { removed: true, dirtyFiles: 0 }
+    } catch (error) {
+      if (error instanceof DirtyWorktreeError) return { removed: false, dirtyFiles: error.files }
+      throw error
+    }
+  })
+}
+
 export function registerProjectHandlers(db: DatabaseSync): void {
   registerOrcaImport(db)
   handle('projects:list', () => listProjects(db))
@@ -100,15 +116,6 @@ export function registerProjectHandlers(db: DatabaseSync): void {
     const repo = repoOf(projectId)
     const branch = await issueBranch(repo, issue)
     return createWorktree(repo, projectWorkspaces(), { branch })
-  })
-  handle('worktrees:remove', async ({ projectId, path, force }) => {
-    try {
-      await removeWorktree(repoOf(projectId), path, { force })
-      return { removed: true, dirtyFiles: 0 }
-    } catch (error) {
-      if (error instanceof DirtyWorktreeError) return { removed: false, dirtyFiles: error.files }
-      throw error
-    }
   })
 
   // Lecture seule : l'aperçu ne crée rien. L'application écrit sur une branche neuve, jamais dans le dépôt.
