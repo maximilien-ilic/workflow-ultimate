@@ -13,6 +13,7 @@ import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
+import { createInitialPrompts } from './initial-prompt'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
@@ -82,9 +83,11 @@ export type AgentSessions = {
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
+// Contrôles C0 et C1 : xterm lit U+009B comme CSI et U+009D comme OSC, comme ESC [ et ESC ].
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
-const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
-export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END + '\r'
+const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+const withoutControl = (text: string) => text.replace(CONTROL_CHARACTERS, '')
+export const pastedPrompt = (text: string) => PASTE_START + withoutControl(text) + PASTE_END + '\r'
 
 // eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
 const PRINTABLE = /[^\x00-\x1f\x7f]/
@@ -227,6 +230,46 @@ export function registerAgentHandlers(
     }
   }
 
+  // Le texte reste copiable : il est affiché dans le terminal de l'agent avec la raison de l'échec.
+  function showUnsentPrompt(sessionId: string, text: string, reason: string) {
+    const session = live.get(sessionId)
+    if (!session || session.owner.isDestroyed()) return
+    // Le texte peut venir d'une issue : mêmes caractères de contrôle retirés que pour le collage.
+    const copyable = withoutControl(text).replace(/\n/g, '\r\n')
+    session.owner.send('terminal:event', {
+      type: 'error',
+      id: session.terminalId,
+      message: `Prompt initial non envoyé : ${withoutControl(reason)}\r\nÀ copier :\r\n${copyable}`,
+    })
+  }
+
+  function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
+    if (!live.has(sessionId)) return
+    apply(sessionId, { type: 'error' })
+    showUnsentPrompt(sessionId, text, reason)
+  }
+
+  const initialPrompts = createInitialPrompts({
+    stateOf: (sessionId) => (live.has(sessionId) ? row(sessionId)?.state : undefined),
+    // Sans signal, ou sur l'écran de confiance de Codex : l'utilisateur voit que l'agent attend sa réponse.
+    askAttention(sessionId) {
+      if (row(sessionId)?.state === 'starting') apply(sessionId, { type: 'needs-input' })
+    },
+    send(sessionId, text) {
+      const session = live.get(sessionId)
+      const saved = row(sessionId)
+      if (!session || !saved) return Promise.resolve()
+      return deliver(sessionId, session, saved, pastedPrompt(text))
+    },
+    fail: reportUnsentPrompt,
+    unsent: showUnsentPrompt,
+  })
+
+  terminals.onOutput((terminalId, data) => {
+    const sessionId = byTerminal.get(terminalId)
+    if (sessionId) initialPrompts.output(sessionId, data)
+  })
+
   // Une saisie de l'utilisateur change la session sans hook (Codex n'en a pas au début d'un tour).
   terminals.onUserInput((terminalId, data) => {
     const id = byTerminal.get(terminalId)
@@ -248,6 +291,7 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!session) return
     const { hookId, propose } = session
+    initialPrompts.forget(sessionId)
     if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(hookId, { sessionId, propose })
     apply(sessionId, { type: 'pty-exit', code: exitCode })
     // Processus fini : la session n'est plus « ouverte » et peut être reprise (--resume).
@@ -296,13 +340,12 @@ export function registerAgentHandlers(
       agent === 'codex'
         ? codexArgs({
             resumeId: resume ? (externalId ?? undefined) : undefined,
-            prompt,
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
           })
         : claudeArgs({
-            sessionId: id, resume, prompt, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, notify: opts.notify, model: req.model, effort: req.effort,
             statusLine: ownStatusLine(cwd),
           })
     const now = Date.now()
@@ -318,6 +361,7 @@ export function registerAgentHandlers(
     const hookId = agent === 'codex' && resume ? randomUUID() : id
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
     live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, checkpointsPending: 0 })
+    if (prompt) initialPrompts.register(id, prompt)
     byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
     try {
@@ -339,6 +383,7 @@ export function registerAgentHandlers(
     } catch (error) {
       const active = live.get(id)
       if (active) clearActivity(active)
+      initialPrompts.forget(id)
       live.delete(id)
       byTerminal.delete(req.terminalId)
       pendingCodexIds.delete(hookId)
@@ -355,9 +400,7 @@ export function registerAgentHandlers(
       throw error
     }
     memory?.started()
-    // Codex n'a pas de hook de début de tour : le prompt passé en argument part dès le lancement.
-    // Un hook arrivé avant l'acquittement du PTY a déjà fait avancer l'état : on ne le recule pas.
-    if (agent === 'codex' && prompt && row(id)?.state === 'starting') apply(id, { type: 'prompt-submitted' })
+    initialPrompts.started(id)
     return toSession(row(id)!)
   }
 
@@ -488,6 +531,10 @@ export function registerAgentHandlers(
       const sessionId = activeId ?? late?.sessionId ?? pendingId
       if (!sessionId) return
       const session = activeId ? live.get(activeId) : undefined
+      if (event.type === 'session-ready') {
+        if (activeId) void initialPrompts.ready(activeId)
+        return
+      }
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
         if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)

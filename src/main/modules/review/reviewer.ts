@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { routeFor } from '../../../shared/model-routing'
 import { modelName } from '../../../shared/routing-settings'
-import { readOnlyArgs, restrictedArgs, runReadOnlyAgent } from '../agents/read-only'
+import { readOnlyArgs, restrictedArgs, runReadOnlyAgent, stdinPromptArgs } from '../agents/read-only'
 import type { AgentKind } from '../agents/socket'
 import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { readVisionContext } from '../projects/mission-file'
@@ -72,8 +72,7 @@ export async function requestReview(repo: string, reviewer: AgentKind, bins: Rec
   const models = reviewer === 'codex' ? await listCodexModels(bins.codex) : []
   const { model, effort } = routeFor(reviewer, size, readModelRouting().routes, models)
   const args = readOnlyArgs(reviewer, { model: modelName.safeParse(model).data, effort })
-  args.push(...restrictedArgs(reviewer))
-  if (reviewer === 'codex') args.push('--', '-')
+  args.push(...restrictedArgs(reviewer), ...stdinPromptArgs(reviewer))
   const output = await runReadOnlyAgent(reviewer, bins[reviewer], args, repo, prompt + spec + vision + diff.map(({ patch }) => patch).join('\n'))
   const findings = parseFindings(output)
   const byPath = new Map(diff.map(({ path, hunks }) => [path, hunks]))

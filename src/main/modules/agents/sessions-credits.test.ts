@@ -33,6 +33,7 @@ const spawn = vi.fn()
 const writeConfirmed = vi.fn()
 const onUserInput = vi.fn()
 const memory = vi.fn()
+let emitOutput: (terminalId: string, data: string) => void = () => {}
 const credits = { reportClaude: vi.fn(), claudeStatusLineIsUsers: vi.fn() }
 
 beforeEach(() => {
@@ -49,7 +50,7 @@ beforeEach(() => {
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = registerAgentHandlers(
     db,
-    { spawn, writeConfirmed, onExit: vi.fn(), onUserInput, holdInput: () => () => {} },
+    { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: vi.fn(), onUserInput, holdInput: () => () => {} },
     { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits, memory },
   )
 })
@@ -110,6 +111,10 @@ it('envoie un prompt seulement à une session ouverte dans un état permis', asy
 
 it('retire les caractères de contrôle d’un prompt collé', () => {
   expect(pastedPrompt('a\nb\tc\x1b\x07')).toBe('\x1b[200~a\nb\tc\x1b[201~\r')
+})
+
+it('retire aussi les caractères C1 : xterm lit U+009B comme CSI et U+009D comme OSC', () => {
+  expect(pastedPrompt('a\x9b31mb\x9d0;x\x07c\x80\x9f')).toBe('\x1b[200~a31mb0;xc\x1b[201~\r')
 })
 
 describe('réservation du tour', () => {
@@ -270,11 +275,14 @@ describe('reprise après un arrêt sur limite', () => {
     expect(agents.liveState(id)).toBe('starting')
   })
 
-  it('passe à « working » dès le lancement quand le prompt est passé en argument', async () => {
+  it('passe à « working » quand le prompt initial part par le PTY, jamais en argument', async () => {
+    const terminalId = crypto.randomUUID()
     const { id } = (await call('agents:start', {
-      terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,
+      terminalId, cwd: dir, agent: 'codex', prompt: 'Premier prompt', ...size,
     })) as { id: string }
-    expect(agents.liveState(id)).toBe('working')
+    expect(agents.liveState(id)).toBe('starting')
+    emitOutput(terminalId, '\x1b]7501;state=idle:app=codex\x1b\\')
+    await vi.waitFor(() => expect(agents.liveState(id)).toBe('working'))
     codexEvent(id, 'turn-finished')
     expect(agents.liveState(id)).toBe('done')
   })

@@ -9,7 +9,7 @@ import { startAgentSocket, type AgentKind, type AgentSocketEvent } from './socke
 
 const fixture = resolve('tests/fixtures/fake-agent')
 const scenarios = [
-  ['success', 'claude-code', ['prompt-submitted', 'turn-finished'], 0],
+  ['success', 'claude-code', ['session-ready', 'prompt-submitted', 'turn-finished'], 0],
   ['error', 'codex', ['prompt-submitted', 'error'], 1],
   ['question', 'codex', ['prompt-submitted', 'needs-input', 'prompt-submitted', 'turn-finished'], 0],
 ] as const satisfies readonly (readonly [

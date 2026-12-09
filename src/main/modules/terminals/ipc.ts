@@ -48,10 +48,13 @@ export type SpawnSpec = {
 // Lancement d'un processus dans un terminal (shell ou agent) ; `onExit` permet aux agents de suivre la fin.
 type ExitListener = (id: string, exitCode: number) => void
 type UserInputListener = (id: string, data: string) => void
+type OutputListener = (id: string, data: string) => void
 export type Terminals = {
   spawn(spec: SpawnSpec): Promise<number>
   writeConfirmed(id: string, owner: WebContents, data: string): Promise<void>
   onExit(listener: ExitListener): void
+  // Sortie brute de chaque terminal ouvert, avant tout filtrage du renderer.
+  onOutput(listener: OutputListener): void
   // Saisie de l'utilisateur dans un terminal (jamais les écritures de l'appli elle-même).
   onUserInput(listener: UserInputListener): void
   // Retient la saisie du terminal jusqu'à l'appel de la fonction rendue, qui la rejoue dans l'ordre.
@@ -61,6 +64,7 @@ export type Terminals = {
 export function registerTerminalHandlers(host: PtyHost) {
   const exitListeners: ExitListener[] = []
   const inputListeners: UserInputListener[] = []
+  const outputListeners: OutputListener[] = []
   const held = new Map<string, { since: number; chunks: string[]; size: number; refused: boolean }>()
   const pastes = new Map<string, { open: boolean; tail: string }>() // collage encadré livré au PTY, par terminal
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
@@ -95,6 +99,7 @@ export function registerTerminalHandlers(host: PtyHost) {
       return
     }
     if (!owners.has(event.id)) return
+    if (event.type === 'data') for (const listener of outputListeners) listener(event.id, event.data)
     if (event.type === 'data' && flow.onData(event.id, event.data.length) === 'pause')
       host.send({ type: 'pause', id: event.id })
     if (event.type === 'exit') {
@@ -264,6 +269,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     spawn,
     writeConfirmed,
     onExit: (listener: ExitListener) => void exitListeners.push(listener),
+    onOutput: (listener: OutputListener) => void outputListeners.push(listener),
     onUserInput: (listener: UserInputListener) => void inputListeners.push(listener),
     holdInput,
     isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,

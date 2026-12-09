@@ -18,6 +18,7 @@ vi.mock('electron', () => ({
 vi.mock('../shell/quick-launch', () => ({ quickLaunchWindowFor: vi.fn(), finishQuickLaunch: vi.fn() }))
 const { quickLaunchWindowFor, finishQuickLaunch } = await import('../shell/quick-launch')
 const { registerAgentHandlers } = await import('./sessions')
+const { PROMPT_READY_TIMEOUT_MS, PROMPT_WAIT_NOTICE_MS } = await import('./initial-prompt')
 const { openDatabase } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
 const { rendererUrl } = await import('../shell/window')
@@ -34,6 +35,7 @@ let dir: string
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
+let emitOutput: (terminalId: string, data: string) => void = () => {}
 const release = vi.fn()
 const holdInput = vi.fn(() => release)
 const onStateChange = vi.fn()
@@ -46,6 +48,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
     {
       spawn,
       writeConfirmed,
+      onOutput: (listener) => { emitOutput = listener },
       onExit: (listener) => { terminalExited = listener },
       onUserInput: () => {},
       holdInput,
@@ -95,7 +98,16 @@ it('liste les sessions reprenables sans divulguer les identifiants des CLI', asy
 
 describe('vision du projet transmise au lancement', () => {
   const MISSION = '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz lente.\n'
-  const launchedPrompt = () => (spawn.mock.lastCall![0].args as string[]).at(-1)!
+  const IDLE = '\x1b]7501;state=idle:app=codex\x1b\\'
+  // La vision part dans le collage initial (jamais en argument) : on rend l'invite atteignable et on lit ce qui est collé.
+  const startAndPaste = async (agent: 'claude-code' | 'codex', prompt: string) => {
+    const terminalId = crypto.randomUUID()
+    await call('agents:start', { terminalId, cwd: dir, agent, prompt, ...size })
+    expect(JSON.stringify(spawn.mock.lastCall![0].args)).not.toContain('atelier')
+    emitOutput(terminalId, IDLE)
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    return (writeConfirmed.mock.lastCall![2] as string).slice('\x1b[200~'.length, -'\x1b[201~\r'.length)
+  }
 
   beforeEach(() => {
     mkdirSync(join(dir, 'docs'))
@@ -104,8 +116,7 @@ describe('vision du projet transmise au lancement', () => {
   })
 
   it.each(['claude-code', 'codex'] as const)('place vision et anti-vision avant le prompt de %s', async (agent) => {
-    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent, prompt: 'Corriger le bug', ...size })
-    const prompt = launchedPrompt()
+    const prompt = await startAndPaste(agent, 'Corriger le bug')
     expect(prompt).toContain('Un atelier clair.')
     expect(prompt).toContain('Une usine à gaz lente.')
     expect(prompt.indexOf('Une usine à gaz lente.')).toBeLessThan(prompt.indexOf('Corriger le bug'))
@@ -114,19 +125,22 @@ describe('vision du projet transmise au lancement', () => {
 
   it('ne transmet aucun caractère de contrôle de la mission à l’agent', async () => {
     writeFileSync(join(dir, 'docs', 'MISSION.md'), '## Vision\nUn \u0000atelier\u001b[31m clair\n')
-    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', prompt: 'Corriger', ...size })
-    const prompt = launchedPrompt()
+    const prompt = await startAndPaste('codex', 'Corriger')
     expect(prompt).toContain('Un atelier[31m clair')
     expect(prompt).not.toContain('\u0000')
     expect(prompt).not.toContain('\u001b')
   })
 
-  it('ne change rien sans prompt ni sans fichier de mission', async () => {
-    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', ...size })
-    expect(JSON.stringify(spawn.mock.lastCall![0].args)).not.toContain('atelier')
+  it('ne change rien sans fichier de mission', async () => {
     rmSync(join(dir, 'docs'), { recursive: true })
-    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', prompt: 'Seul', ...size })
-    expect(launchedPrompt()).toBe('Seul')
+    expect(await startAndPaste('claude-code', 'Seul')).toBe('Seul')
+  })
+
+  it('n’ajoute aucun prompt sans prompt initial', async () => {
+    const terminalId = crypto.randomUUID()
+    await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size })
+    emitOutput(terminalId, IDLE)
+    expect(writeConfirmed).not.toHaveBeenCalled()
   })
 })
 
@@ -379,7 +393,7 @@ describe('sessions refusées par le PTY', () => {
     db.prepare("UPDATE agent_sessions SET state = 'done', updated_at = 42 WHERE id = ?").run(session.id)
     // Le processus est fini (sinon la reprise serait refusée comme « déjà ouverte »).
     handlers.clear()
-    registerAgentHandlers(db, { spawn, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
+    registerAgentHandlers(db, { spawn, onOutput: () => {}, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
       notify: { node: '/n', script: '/s' },
       socketPath: '/tmp/x.sock',
       bins: { 'claude-code': 'claude', codex: 'codex' },
@@ -616,7 +630,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex(capture?: typeof captureCheckpoint) {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
         socketPath: '/tmp/x.sock',
@@ -735,6 +749,173 @@ describe('proposition mémoire de Codex', () => {
     } finally {
       vi.useRealTimers()
       await server.close()
+    }
+  })
+})
+
+describe('prompt initial', () => {
+  const task = 'Incident privé\nligne 2 \x1b[201~ confidentielle'
+  const pasted = '\x1b[200~Incident privé\nligne 2 [201~ confidentielle\x1b[201~\r'
+  const idle = '\x1b]7501;state=idle:app=codex\x1b\\'
+  const trust = '\x1b]7501;state=blocked:app=codex:kind=permission:id=startup/trust\x1b\\'
+  const argsOf = () => JSON.stringify(spawn.mock.lastCall?.[0].args)
+  const hookId = () => spawn.mock.lastCall?.[0].env.WU_SESSION_ID as string
+  const sessionReady = () => agents.onSocketEvent({
+    agent: 'claude-code', sessionId: hookId(), ts: Date.now(), event: { type: 'session-ready' },
+  })
+  // Le signal « prêt » propre à chaque agent : hook SessionStart pour Claude Code, OSC « idle » pour Codex.
+  const signalReady = (agent: 'claude-code' | 'codex', terminalId: string) =>
+    agent === 'claude-code' ? sessionReady() : emitOutput(terminalId, idle)
+  const terminalErrors = () =>
+    vi.mocked(event.sender.send).mock.calls.filter(([channel, payload]) => channel === 'terminal:event' && payload.type === 'error')
+
+  async function start(agent: 'claude-code' | 'codex', prompt: string | null = task) {
+    spawn.mockResolvedValue(1)
+    const terminalId = crypto.randomUUID()
+    const { id } = (await call('agents:start', { terminalId, cwd: dir, agent, prompt: prompt ?? undefined, ...size })) as { id: string }
+    return { id, terminalId }
+  }
+
+  beforeEach(() => vi.mocked(event.sender.send).mockClear())
+
+  it.each(['claude-code', 'codex'] as const)(
+    '%s : le texte multiligne ne passe pas dans les arguments et part en collage une fois l’invite atteignable',
+    async (agent) => {
+      const { id, terminalId } = await start(agent)
+      expect(argsOf()).not.toContain('Incident')
+      expect(argsOf()).not.toContain('ligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      expect(agents.liveState(id)).toBe('starting')
+
+      signalReady(agent, terminalId)
+      await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+      expect(writeConfirmed).toHaveBeenCalledWith(terminalId, event.sender, pasted)
+      expect(agents.liveState(id)).toBe('working')
+    },
+  )
+
+  it('Codex : n’envoie rien sur l’écran de confiance, signale l’attente, puis envoie une fois l’écran passé', async () => {
+    const { id, terminalId } = await start('codex')
+    emitOutput(terminalId, 'Trust this folder? ' + trust.slice(0, 40))
+    emitOutput(terminalId, trust.slice(40)) // la séquence arrive coupée en deux morceaux
+    expect(agents.liveState(id)).toBe('waiting')
+    expect(writeConfirmed).not.toHaveBeenCalled()
+
+    emitOutput(terminalId, idle)
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, event.sender, pasted))
+    expect(agents.liveState(id)).toBe('working')
+    emitOutput(terminalId, idle) // un second « idle » n’envoie rien de plus
+    expect(writeConfirmed).toHaveBeenCalledOnce()
+  })
+
+  describe('sans signal', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('Claude Code : signale l’attente après un court délai (écran de confiance), sans rien envoyer, puis envoie au signal', async () => {
+      const { id } = await start('claude-code')
+      await vi.advanceTimersByTimeAsync(PROMPT_WAIT_NOTICE_MS - 1)
+      expect(agents.liveState(id)).toBe('starting')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(agents.liveState(id)).toBe('waiting')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+
+      sessionReady()
+      await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+      expect(agents.liveState(id)).toBe('working')
+    })
+
+    it('passe la session en erreur visible et rend le prompt copiable quand l’invite n’est jamais atteinte', async () => {
+      const { id, terminalId } = await start('claude-code')
+      await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
+      expect(agents.liveState(id)).toBe('error')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      expect(agents.isOpen(id)).toBe(true)
+      const shown = terminalErrors()[0]![1]
+      expect(shown).toMatchObject({ type: 'error', id: terminalId })
+      expect(shown.message).toContain('Prompt initial non envoyé')
+      expect(shown.message).toContain('Incident privé\r\nligne 2')
+
+      sessionReady() // un signal tardif n’envoie plus rien
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+
+    it('n’agit plus quand le terminal s’est fermé avant le signal', async () => {
+      const { id, terminalId } = await start('codex')
+      terminalExited(terminalId, 0)
+      await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
+      expect(agents.liveState(id)).toBeUndefined()
+      expect(terminalErrors()).toHaveLength(0)
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+  })
+
+  it('signale aussi une écriture refusée par le terminal, avec le prompt à copier', async () => {
+    writeConfirmed.mockRejectedValueOnce(new Error('terminal fermé'))
+    const { id, terminalId } = await start('codex')
+    emitOutput(terminalId, idle)
+    await vi.waitFor(() => expect(terminalErrors()).toHaveLength(1))
+    expect(agents.liveState(id)).toBe('error')
+    expect(terminalErrors()[0]![1].message).toContain('terminal fermé')
+    expect(terminalErrors()[0]![1].message).toContain('Incident privé')
+  })
+
+  it('ne recule pas l’état quand la session a déjà avancé avant le signal, mais rend le prompt copiable', async () => {
+    const { id, terminalId } = await start('codex')
+    agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type: 'turn-finished' } })
+    emitOutput(terminalId, idle)
+    await vi.waitFor(() => expect(terminalErrors()).toHaveLength(1))
+    expect(writeConfirmed).not.toHaveBeenCalled()
+    expect(agents.liveState(id)).toBe('done') // la session continue : seul le message est affiché
+    const message = terminalErrors()[0]![1].message
+    expect(message).toContain('Prompt initial non envoyé')
+    expect(message).toContain('Incident privé\r\nligne 2')
+  })
+
+  it('n’affiche aucune séquence de contrôle du prompt dans le message d’erreur', async () => {
+    vi.useFakeTimers()
+    try {
+      // Les C1 comptent aussi : xterm lit U+009B comme CSI et U+009D comme OSC.
+      const hostile = 'Titre\x1b[c\x1b]0;piégé\x07\nLigne 2\ttabulée\x00\x9b31mrouge\x9d0;x\x07'
+      const { terminalId } = await start('claude-code', hostile)
+      await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
+      const { message } = terminalErrors().find(([, payload]) => payload.id === terminalId)![1]
+      expect(message).toContain('Titre[c]0;piégé\r\nLigne 2\ttabulée31mrouge0;x')
+      const controls = [...message.replace(/\r\n|\t/g, '')].filter((char) => char < ' ' || (char >= '\x7f' && char <= '\x9f'))
+      expect(controls).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('envoie aussi le contexte mémoire par le collage, jamais par les arguments', async () => {
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput },
+      {
+        notify: { node: '/n', script: '/s' },
+        socketPath: '/tmp/x.sock',
+        bins: { 'claude-code': 'claude', codex: 'codex' },
+        memory: async () => ({ text: 'Note factice : clé du coffre', started: () => {}, propose: () => {} }),
+      },
+    )
+    const { terminalId } = await start('claude-code')
+    expect(argsOf()).not.toContain('Note factice')
+    expect(argsOf()).not.toContain('Incident')
+    sessionReady()
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    expect(writeConfirmed.mock.lastCall).toEqual([terminalId, event.sender, '\x1b[200~Note factice : clé du coffre\n\n' + pasted.slice('\x1b[200~'.length)])
+  })
+
+  it('n’attend aucun signal et ne change pas l’état quand il n’y a pas de prompt', async () => {
+    vi.useFakeTimers()
+    try {
+      const { id } = await start('claude-code', null)
+      await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
+      expect(agents.liveState(id)).toBe('starting')
+      expect(terminalErrors()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

@@ -28,6 +28,10 @@ export function restrictedArgs(agent: AgentKind): string[] {
     : ['-c', 'approval_policy="never"', '--ephemeral']
 }
 
+// Le prompt arrive sur l'entrée standard, jamais en argument : tout le système peut lire les arguments d'un processus.
+// Claude Code lit son entrée sans prompt positionnel ; `codex exec` la lit avec `-`.
+export const stdinPromptArgs = (agent: AgentKind): string[] => (agent === 'codex' ? ['--', '-'] : [])
+
 const FAILURE_MESSAGE = 'Le lancement de l’agent en lecture seule a échoué.'
 const TIMEOUT_MESSAGE = 'L’agent en lecture seule a dépassé le délai imparti.'
 

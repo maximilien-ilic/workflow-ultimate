@@ -24,6 +24,32 @@ notify() {
   "$root/resources/wu-notify" "$agent" "$@"
 }
 
+# Comme un vrai CLI : le collage encadré est activé dès le départ, avant même l'écran de confiance du dossier.
+# Le signal « prêt » n'arrive qu'une fois cet écran passé : hook SessionStart pour Claude Code, OSC 7501 pour Codex.
+# Le prompt initial arrive alors par le PTY (jamais en argument). Sans WU_FAKE_AGENT_PROMPT, rien n'est lu.
+esc=$(printf '\033')
+printf '%s[?2004h' "$esc"
+if [ -n "${WU_FAKE_AGENT_TRUST:-}" ]; then
+  printf '%s\n' 'Do you trust the files in this folder ? (1 : oui)'
+  if [ "$agent" = codex ]; then printf '%s]7501;state=blocked:app=codex:kind=permission:id=startup/trust%s\\' "$esc" "$esc"; fi
+  IFS= read -r trusted || exit 1
+fi
+if [ "$agent" = codex ]; then printf '%s]7501;state=idle:app=codex%s\\' "$esc" "$esc"; else notify session-ready; fi
+if [ -n "${WU_FAKE_AGENT_PROMPT:-}" ]; then
+  printf '%s\n' "$@" > "$WU_FAKE_AGENT_PROMPT.args"
+  text=
+  while IFS= read -r line; do
+    text="$text$line
+"
+    case "$line" in *"$esc[201~") break ;; esac
+  done
+  text=${text#"$esc[200~"}
+  text=${text%"
+"}
+  text=${text%"$esc[201~"}
+  printf '%s' "$text" > "$WU_FAKE_AGENT_PROMPT"
+  printf 'Prompt : %s\n' "$text"
+fi
 printf '%s\n' "$agent démarre" 'Travail en cours'
 notify prompt-submitted
 case "$scenario" in

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import {
   MAX_PLANNED_TASKS, plannedTaskSchema, type IpcRequest, type PlannedTask,
 } from '../../../shared/ipc'
-import { readOnlyArgs, runReadOnlyAgent } from '../agents/read-only'
+import { readOnlyArgs, runReadOnlyAgent, stdinPromptArgs } from '../agents/read-only'
 
 type PlanRequest = IpcRequest<'tasks:plan'>
 type Choice = Pick<PlanRequest, 'model' | 'effort'> | undefined
@@ -17,8 +17,8 @@ const plannerPrompt = (goal: string) =>
   `Objectif :\n${goal}`
 
 // Lecture seule : le planificateur propose, il ne touche pas au dépôt.
-export function plannerArgs(agent: PlanRequest['agent'], goal: string, choice: Choice): string[] {
-  return [...readOnlyArgs(agent, choice), '--', plannerPrompt(goal)]
+export function plannerArgs(agent: PlanRequest['agent'], choice: Choice): string[] {
+  return [...readOnlyArgs(agent, choice), ...stdinPromptArgs(agent)]
 }
 
 type Frame = {
@@ -127,5 +127,5 @@ export async function planTasks(
   bins: Record<PlanRequest['agent'], string>,
   run = runReadOnlyAgent,
 ): Promise<PlannedTask[]> {
-  return parsePlan(await run(agent, bins[agent], plannerArgs(agent, goal, { model, effort }), cwd))
+  return parsePlan(await run(agent, bins[agent], plannerArgs(agent, { model, effort }), cwd, plannerPrompt(goal)))
 }
