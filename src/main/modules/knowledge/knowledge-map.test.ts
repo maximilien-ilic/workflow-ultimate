@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env['FAKE_GRAPHIFY_LOG']
   delete process.env['FAKE_GRAPHIFY_SLEEP']
+  delete process.env['FAKE_GRAPHIFY_FAIL']
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -57,6 +58,37 @@ it('garde l’ancienne carte si la nouvelle ne peut pas prendre sa place', async
   }
   expect(readFileSync(html, 'utf8')).toBe('ancienne carte')
   expect(await map.openable('a')).toBe(html)
+})
+
+// Plantage entre la mise de côté de l'ancienne carte et l'arrivée de la nouvelle.
+const crashDuringReplace = () => renameSync(join(dir, 'knowledge/a/graphify-out'), join(dir, 'knowledge/a/graphify-out.old'))
+
+it('rouvre la carte mise de côté par une construction interrompue', async () => {
+  const map = create()
+  await map.build('a')
+  crashDuringReplace()
+  const html = join(dir, 'knowledge/a/graphify-out/graph.html')
+  expect(await map.openable('a')).toBe(html)
+  expect(existsSync(join(dir, 'knowledge/a/graphify-out.old'))).toBe(false)
+})
+
+it('restaure la carte mise de côté avant une nouvelle construction qui échoue', async () => {
+  const map = create()
+  await map.build('a')
+  const html = join(dir, 'knowledge/a/graphify-out/graph.html')
+  writeFileSync(html, 'ancienne carte')
+  crashDuringReplace()
+  process.env['FAKE_GRAPHIFY_FAIL'] = '1'
+  await expect(create().build('a')).rejects.toThrow()
+  expect(readFileSync(html, 'utf8')).toBe('ancienne carte')
+})
+
+it('supprime une copie mise de côté restée à côté d’une carte valide', async () => {
+  const map = create()
+  await map.build('a')
+  cpSync(join(dir, 'knowledge/a/graphify-out'), join(dir, 'knowledge/a/graphify-out.old'), { recursive: true })
+  expect(await map.openable('a')).toBe(join(dir, 'knowledge/a/graphify-out/graph.html'))
+  expect(existsSync(join(dir, 'knowledge/a/graphify-out.old'))).toBe(false)
 })
 
 it('retombe sur le rapport quand le HTML manque', async () => {
