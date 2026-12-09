@@ -146,16 +146,52 @@ it('le bilan du soir ne garde que les agents et les PR du projet, sans rien écr
   expect(dailyNotePath).toHaveBeenCalledWith(db, projectId, '2026-12-08')
 })
 
+const NOTE = '/coffre/Journal/2026-12-08.md'
+
 it("l'écriture du bilan se fait sur demande, avec la note ou la raison du refus", async () => {
   setup()
-  vi.mocked(dailyNotePath).mockReturnValue('/coffre/Journal/2026-12-08.md')
-  vi.mocked(writeDailyNote).mockReturnValue('/coffre/Journal/2026-12-08.md')
+  vi.mocked(dailyNotePath).mockReturnValue(NOTE)
+  vi.mocked(writeDailyNote).mockReturnValue(NOTE)
+  const preview = await call<EveningReview>('briefing:evening', { projectId })
   const written = await call<EveningReview>('briefing:writeEvening', { projectId })
-  expect(written.note).toBe('/coffre/Journal/2026-12-08.md')
-  expect(writeDailyNote).toHaveBeenCalledWith(db, projectId, '2026-12-08', written.text)
+  expect(written.note).toBe(NOTE)
+  expect(writeDailyNote).toHaveBeenCalledWith(db, projectId, '2026-12-08', preview.text)
 
   vi.mocked(writeDailyNote).mockImplementation(() => { throw new Error('Bilan refusé') })
   expect(await call<EveningReview>('briefing:writeEvening', { projectId })).toMatchObject({ note: null, noteError: 'Bilan refusé' })
+})
+
+it("le clic écrit le texte et la date de l'aperçu, même si l'activité ou le jour ont changé depuis", async () => {
+  const activity = setup()
+  vi.mocked(dailyNotePath).mockReturnValue(NOTE)
+  vi.mocked(writeDailyNote).mockReturnValue(NOTE)
+  now = new Date(2026, 11, 8, 23, 59).getTime()
+  const preview = await call<EveningReview>('briefing:evening', { projectId })
+  expect(preview.done).toEqual([])
+
+  activity.recordSession(session('/w/agent-fini', 'done'))
+  addTasks('Nouvelle tâche')
+  now = new Date(2026, 11, 9, 0, 1).getTime()
+  await call('briefing:writeEvening', { projectId })
+  expect(writeDailyNote).toHaveBeenCalledOnce()
+  expect(writeDailyNote).toHaveBeenCalledWith(db, projectId, '2026-12-08', preview.text)
+  expect(preview.text).not.toContain('Nouvelle tâche')
+})
+
+it("un coffre changé depuis l'aperçu n'est jamais écrit : un nouvel aperçu est demandé", async () => {
+  setup()
+  vi.mocked(dailyNotePath).mockReturnValue(NOTE)
+  await call('briefing:evening', { projectId })
+  vi.mocked(dailyNotePath).mockReturnValue('/autre-coffre/Journal/2026-12-08.md')
+  expect(await call<EveningReview>('briefing:writeEvening', { projectId })).toMatchObject({ note: null, noteError: expect.stringContaining('nouvel aperçu') as string })
+  expect(writeDailyNote).not.toHaveBeenCalled()
+})
+
+it("rien n'est écrit sans aperçu préalable du projet", async () => {
+  setup()
+  await call('briefing:evening', { projectId: otherProjectId })
+  await expect(call('briefing:writeEvening', { projectId })).rejects.toThrow('aperçu')
+  expect(writeDailyNote).not.toHaveBeenCalled()
 })
 
 it("sans coffre configuré, le bilan n'a pas de destination", async () => {
