@@ -33,9 +33,9 @@ describe('ensureDirectory', () => {
     expect(await ensureDirectory(root, 'docs/specs')).toBe(true)
   })
 
-  it('refuse un segment « .. » et ne crée rien hors de la racine', async () => {
-    expect(await ensureDirectory(root, 'docs/../../dehors')).toBe(false)
-    expect(existsSync(join(root, 'docs'))).toBe(true)
+  it('refuse un segment « .. » avant de créer le moindre dossier', async () => {
+    expect(await ensureDirectory(root, 'docs/specs/../../../dehors')).toBe(false)
+    expect(existsSync(join(root, 'docs'))).toBe(false)
     expect(existsSync(join(dir, 'dehors'))).toBe(false)
   })
 
