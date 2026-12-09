@@ -3,12 +3,15 @@ import type { ChangedFile, ReviewCommentSide } from '../../../shared/ipc'
 import { agentStore, startAgent } from '../agents/agent-store'
 import { registerCommand } from '../palette/commands'
 import { Checkpoints } from './Checkpoints'
+import { FileTab } from './FileTab'
+import { closeTab, openTabs, type FileTabs } from './file-tabs'
 import { CommitForm } from './CommitForm'
 import { ReviewComments, type CommentAnchor, type ReviewCommentEditor } from './ReviewComments'
 import { terminalStore } from '../terminals/terminal-store'
 import './review.css'
 
 type Worktree = { projectId: string; worktreePath: string }
+const worktreeOf = ({ projectId, worktreePath }: Worktree) => ({ projectId, worktreePath })
 const worktreeKey = ({ projectId, worktreePath }: Worktree) => JSON.stringify([projectId, worktreePath])
 
 type Target = Worktree & {
@@ -57,12 +60,6 @@ function createDiffEditor(monaco: Monaco, container: HTMLElement, inline: boolea
   return diff
 }
 
-function languageOf(monaco: Monaco, path: string): string | undefined {
-  return monaco.languages
-    .getLanguages()
-    .find((language: { extensions?: string[] }) => language.extensions?.some((ext) => path.endsWith(ext)))?.id
-}
-
 function clearVersions(diff: import('monaco-editor').editor.IStandaloneDiffEditor) {
   const model = diff.getModel()
   diff.setModel(null)
@@ -73,10 +70,9 @@ function clearVersions(diff: import('monaco-editor').editor.IStandaloneDiffEdito
 function showVersions(
   monaco: Monaco,
   diff: import('monaco-editor').editor.IStandaloneDiffEditor,
-  path: string,
+  language: string | undefined,
   versions: { before: string; after: string },
 ) {
-  const language = languageOf(monaco, path)
   diff.setModel({
     original: monaco.editor.createModel(versions.before, language),
     modified: monaco.editor.createModel(versions.after, language),
@@ -109,6 +105,14 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
   const [fileMessage, setFileMessage] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<CommentAnchor & { file: ChangedFile }>()
   const commentEditor = useRef<ReviewCommentEditor>(null)
+
+  const [tabs, setTabs] = useState<FileTabs>({ paths: [], current: null })
+  const [tabsOwner, setTabsOwner] = useState(projectId && worktreePath && worktreeKey({ projectId, worktreePath }))
+  const currentOwner = projectId && worktreePath && worktreeKey({ projectId, worktreePath })
+  if (tabsOwner !== currentOwner) {
+    setTabsOwner(currentOwner)
+    setTabs({ paths: [], current: null })
+  }
 
   const [excluded, setExcluded] = useState<Set<string>>(new Set()) // fichiers décochés pour le commit
 
@@ -203,7 +207,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
     const request = opening.current
     const stillSelected = () => !cancelled && request === opening.current
     void (async () => {
-      const [{ monaco }, versions] = await Promise.all([
+      const [{ monaco, languageOf }, versions] = await Promise.all([
         import('./monaco'),
         window.wu.invoke('review:file', {
           projectId: target.projectId,
@@ -215,7 +219,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
       if (!stillSelected()) return
       if (!versions.binary) {
         editor.current ??= createDiffEditor(monaco, container, inlineRef.current)
-        showVersions(monaco, editor.current, file.path, versions)
+        showVersions(monaco, editor.current, languageOf(file.path), versions)
         const defaultSide = file.status === 'deleted' ? 'before' : 'after'
         const bindSide = (side: ReviewCommentSide, pane: import('monaco-editor').editor.ICodeEditor) => {
           const maxLine = pane.getModel()?.getLineCount() ?? 1
@@ -269,6 +273,11 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
   }, [active, cancelReview])
 
   const count = target?.files.length ?? 0
+  const openableFiles = target?.files.filter(({ status }) => status !== 'deleted').map(({ path }) => path) ?? []
+  const showDiffOf = (path: string) => {
+    setSelected(Math.max(0, target?.files.findIndex((other) => other.path === path) ?? 0))
+    setTabs((previous) => ({ ...previous, current: null }))
+  }
   const status = projectId && worktreePath
     ? message || (file && (fileMessage ?? `Chargement du diff de ${file.path}…`))
     : MESSAGE_NO_WORKTREE
@@ -305,10 +314,40 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
       <header>
         <h2 ref={heading} tabIndex={-1}>Diff {target ? `par rapport à ${compareHead ? 'HEAD' : target.base}` : ''}</h2>
         <button onClick={() => setInline((v) => !v)}>{inline ? 'Côte à côte' : 'En ligne'}</button>
+        {file && file.status !== 'deleted' && (
+          <button onClick={() => setTabs((previous) => openTabs(previous, [file.path]))}>
+            Ouvrir {file.path} dans un onglet
+          </button>
+        )}
+        <button disabled={openableFiles.length === 0} onClick={() => setTabs((previous) => openTabs(previous, openableFiles))}>
+          Ouvrir tous les fichiers modifiés
+        </button>
       </header>
+      <div role="tablist" aria-label="Onglets de la revue" className="review-tabs">
+        <button role="tab" aria-selected={tabs.current === null} onClick={() => setTabs({ ...tabs, current: null })}>Diff</button>
+        {tabs.paths.map((path) => (
+          <span key={path} className="review-tab">
+            <button role="tab" aria-selected={tabs.current === path} title={path} onClick={() => setTabs({ ...tabs, current: path })}>
+              {path.slice(path.lastIndexOf('/') + 1)}
+            </button>
+            <button aria-label={`Fermer ${path}`} onClick={() => setTabs(closeTab(tabs, path))}>×</button>
+          </span>
+        ))}
+      </div>
       <div role="status">{status && (!error || !projectId || !worktreePath) && <p>{status}</p>}</div>
       {error && projectId && worktreePath && <p role="alert">{error}</p>}
-      <div className="review-body">
+      {target && tabs.paths.map((path) => (
+        <FileTab
+          key={`${worktreeKey(target)}:${path}`}
+          {...worktreeOf(target)}
+          path={path}
+          visible={tabs.current === path}
+          changed={target.files.some((other) => other.path === path)}
+          onShowDiff={() => showDiffOf(path)}
+          onSaved={() => void loadChanges(worktreeOf(target), ++opening.current)}
+        />
+      ))}
+      <div className="review-body" hidden={tabs.current !== null}>
         <ul ref={filesList} aria-label="Fichiers modifiés">
           {target?.files.map((file, i) => {
             const separator = file.path.lastIndexOf('/')

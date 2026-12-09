@@ -456,3 +456,22 @@ it('limite la fusion à un SHA complet', async () => {
   await expect(invoke('review:mergePr', { ...request, url: 'https://github.com/autre/projet/pull/9' }))
     .rejects.toThrow(/Requête IPC invalide/)
 })
+
+it('lit et écrit un fichier du worktree sans sortir du projet', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-ipc-'))
+  const repo = join(realpathSync(directory.path), 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  writeFileSync(join(repo, 'a.txt'), 'un\n')
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const project = await addProject(db, repo)
+  registerReviewHandlers(db, agents, () => false, bins)
+  const target = { projectId: project.id, worktreePath: repo }
+
+  await expect(invoke('review:readFile', { ...target, path: 'a.txt' })).resolves.toEqual({ binary: false, content: 'un\n' })
+  await invoke('review:writeFile', { ...target, path: 'a.txt', content: 'deux\n' })
+  await expect(invoke('review:readFile', { ...target, path: 'a.txt' })).resolves.toEqual({ binary: false, content: 'deux\n' })
+  await expect(invoke('review:readFile', { ...target, path: '../a.txt' })).rejects.toThrow(/hors du worktree/)
+  await expect(invoke('review:writeFile', { ...target, path: '.git/config', content: '' })).rejects.toThrow(/hors du worktree/)
+  await expect(invoke('review:readFile', { ...target, worktreePath: join(repo, 'src') , path: 'a.txt' })).rejects.toThrow()
+})

@@ -69,7 +69,7 @@ export async function changedFiles(repo: string) {
   return { base, mergeBase, files, head, headFiles }
 }
 
-const MAX_FILE_MIB = 2
+export const MAX_FILE_MIB = 2
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
 
 export function insideWorktree(repo: string, path: string): string {
@@ -125,7 +125,7 @@ async function readSubmodule(repo: string, path: string): Promise<Buffer | null>
   return subprojectCommit(checkedOut ?? indexed)
 }
 
-async function withWorktreeEntry<T>(repo: string, path: string, read: (fullPath: string) => Promise<T>): Promise<T> {
+export async function withWorktreeEntry<T>(repo: string, path: string, read: (fullPath: string) => Promise<T>): Promise<T> {
   const parts = path.split(sep)
   const name = parts.pop()
   const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW

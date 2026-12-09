@@ -83,4 +83,10 @@ function syncTheme() {
 syncTheme()
 subscribeTheme(syncTheme)
 
+export function languageOf(path: string): string | undefined {
+  return monaco.languages
+    .getLanguages()
+    .find((language: { extensions?: string[] }) => language.extensions?.some((ext) => path.endsWith(ext)))?.id
+}
+
 export { monaco }

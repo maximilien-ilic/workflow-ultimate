@@ -126,6 +126,7 @@ const reviewGuardTarget = z.object({
   worktreePath: absolutePath,
   paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
 }).strict()
+const reviewFileShape = { projectId: z.uuid(), worktreePath: absolutePath, path: z.string().min(1).max(4096) }
 const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
 
 export const ipcRequestSchemas = {
@@ -260,6 +261,8 @@ export const ipcRequestSchemas = {
   // Diff d'un worktree par rapport au point de départ de sa branche.
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
+  'review:readFile': z.strictObject(reviewFileShape),
+  'review:writeFile': z.strictObject({ ...reviewFileShape, content: z.string() }),
   'review:guards': reviewGuardTarget,
   'review:guardAnalysis': reviewGuardTarget,
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
@@ -586,6 +589,8 @@ interface IpcResponses {
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
+  'review:readFile': { binary: boolean; content: string }
+  'review:writeFile': null
   'review:guards': ReviewGuardAlert[]
   'review:guardAnalysis': { alerts: ReviewGuardAlert[]; fingerprint: string }
   'review:commit': { sha: string }

@@ -174,3 +174,16 @@
   font-family: var(--font-mono, monospace);
   white-space: pre;
 }
+.review-tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+.review-tab { display: inline-flex; }
+.review-tabs [aria-selected='true'] { border-color: var(--accent); font-weight: 700; }
+.review-file {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: var(--review-diff-min);
+}
+.review-file[hidden] { display: none; }
+.review-file-bar { display: flex; gap: var(--gap); align-items: center; }
+.review-file-editor { flex: 1; min-height: 0; border: 2px solid transparent; border-radius: var(--radius); overflow: hidden; }

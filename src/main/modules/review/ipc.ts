@@ -15,6 +15,7 @@ import { reviewGuards } from './guards'
 import { createPullRequest, mergePullRequest, readMergeState, readPullRequest, readWorktreePrState } from './pull-request'
 import { requestReview } from './reviewer'
 import { createWorktreePrCache } from './worktree-pr-cache'
+import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
 
 // Le renderer désigne un worktree ; on vérifie qu'il appartient bien à ce projet avant toute lecture.
 async function checkedWorktreeRecord(projectPath: string, worktreePath: string) {
@@ -143,5 +144,14 @@ export function registerReviewHandlers(
   handle('review:file', async ({ projectId, worktreePath, mergeBase, file }) => {
     const { binary, before, after } = await fileVersions(await checkedWorktree(db, projectId, worktreePath), mergeBase, file)
     return { binary, before, after }
+  })
+  handle('review:readFile', async ({ projectId, worktreePath, path }) =>
+    readWorktreeFile(await checkedWorktree(db, projectId, worktreePath), path),
+  )
+  handle('review:writeFile', async ({ projectId, worktreePath, path, content }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    assertNotRestoring(worktree)
+    await writeWorktreeFile(worktree, path, content)
+    return null
   })
 }
