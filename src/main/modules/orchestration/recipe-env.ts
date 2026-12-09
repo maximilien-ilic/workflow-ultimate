@@ -38,7 +38,7 @@ export function runTests(worktreePath: string, signal: AbortSignal, timeoutMs = 
       signal.removeEventListener('abort', stop)
       if (code !== 0) stop()
       if (signal.aborted) return reject(signal.reason)
-      if (code === 0) return resolve({ ok: true, output: '' })
+      if (code === 0 && !timedOut) return resolve({ ok: true, output: '' })
       const reason = timedOut ? TEST_TIMEOUT_MESSAGE : failure
       resolve({ ok: false, output: [output.trim(), reason].filter(Boolean).join('\n') || `npm test a échoué (code ${code}).` })
     }
