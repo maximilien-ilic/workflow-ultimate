@@ -3,7 +3,13 @@ import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createKnowledgeMap } from './knowledge-map'
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...actual, rename: vi.fn(actual.rename) }
+})
+const { rename } = await import('node:fs/promises')
+const { createKnowledgeMap } = await import('./knowledge-map')
 
 const fake = resolve('tests/fixtures/fake-graphify')
 let dir: string
@@ -32,6 +38,25 @@ it('écrit la carte dans le dossier de données, jamais dans le projet', async (
   await map.build('a')
   expect(await map.openable('a')).toBe(join(dir, 'knowledge/a/graphify-out/graph.html'))
   expect(extractions()[0]).toContain(`--out ${join(dir, 'knowledge/a/build-')}`)
+})
+
+it('garde l’ancienne carte si la nouvelle ne peut pas prendre sa place', async () => {
+  const map = create()
+  await map.build('a')
+  const html = join(dir, 'knowledge/a/graphify-out/graph.html')
+  writeFileSync(html, 'ancienne carte')
+  const actual = vi.mocked(rename).getMockImplementation()!
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (String(from).includes('/build-')) throw new Error('renommage refusé')
+    return actual(from, to)
+  })
+  try {
+    await expect(map.build('a')).rejects.toThrow('renommage refusé')
+  } finally {
+    vi.mocked(rename).mockImplementation(actual)
+  }
+  expect(readFileSync(html, 'utf8')).toBe('ancienne carte')
+  expect(await map.openable('a')).toBe(html)
 })
 
 it('retombe sur le rapport quand le HTML manque', async () => {

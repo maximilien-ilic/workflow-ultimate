@@ -8,6 +8,22 @@ import { BACKGROUND_NICE, buildGraph, GRAPHIFY_TIMEOUT_MS, remainingTime } from 
 type Options = { bin: string; root: string; projectPath: (projectId: string) => Promise<string> }
 
 const exists = (path: string) => access(path).then(() => true, () => false)
+const PREVIOUS_SUFFIX = '.old'
+
+// L'ancienne carte est mise de côté puis restaurée si la nouvelle ne peut pas prendre sa place.
+async function replaceGraph(built: string, graph: string): Promise<void> {
+  const previous = graph + PREVIOUS_SUFFIX
+  await rm(previous, { recursive: true, force: true })
+  const hadGraph = await exists(graph)
+  if (hadGraph) await rename(graph, previous)
+  try {
+    await rename(built, graph)
+  } catch (error) {
+    if (hadGraph) await rename(previous, graph)
+    throw error
+  }
+  await rm(previous, { recursive: true, force: true })
+}
 
 // Résout aussi les liens parmi les ancêtres d'une destination qui n'existe pas encore.
 async function realDestination(path: string): Promise<string> {
@@ -73,8 +89,7 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
       const graph = join(destination, 'graphify-out')
       await access(join(built, 'graph.json'))
       remainingTime(deadline)
-      await rm(graph, { recursive: true, force: true })
-      await rename(built, graph)
+      await replaceGraph(built, graph)
     } finally {
       await rm(staging, { recursive: true, force: true })
     }
