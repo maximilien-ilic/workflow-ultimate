@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('../review/pull-request', () => ({ gh: vi.fn() }))
 vi.mock('./github-sync', () => ({ readGithubRepo: vi.fn(async () => 'example/projet') }))
 const { gh } = await import('../review/pull-request')
-const { readMission } = await import('./mission')
+const { readMission, readMissionBoss } = await import('./mission')
 
 const DOC = `# Mission
 
@@ -41,21 +41,31 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 it('calcule la barre de vie du boss depuis le jalon GitHub du même titre', async () => {
   write(DOC)
   milestones([{ title: 'Autre', open_issues: 9, closed_issues: 0 }, { title: 'jalon décembre', open_issues: 3, closed_issues: 5 }])
-  expect((await readMission(root))?.boss).toEqual({ title: 'jalon décembre', open: 3, closed: 5 })
+  expect(await readMissionBoss(root)).toEqual({ title: 'jalon décembre', open: 3, closed: 5 })
   expect(gh).toHaveBeenCalledWith(root, expect.arrayContaining(['api', '--hostname', 'github.com']))
 })
 
-it('garde le texte du fichier quand le jalon est introuvable ou que gh échoue', async () => {
+it('lit le texte du fichier sans attendre GitHub', async () => {
   write(DOC)
-  milestones([])
-  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', bossTitle: 'Jalon décembre', boss: null })
-  vi.mocked(gh).mockResolvedValue({ code: 1, error: 'hors ligne', stdout: '' })
-  expect((await readMission(root))?.boss).toBeNull()
+  expect(await readMission(root)).toEqual({
+    vision: 'Un poste de pilotage rapide.', antiVision: 'Une usine à gaz lente.', mission: 'v1 utilisée tous les jours.', bossTitle: 'Jalon décembre',
+  })
+  expect(gh).not.toHaveBeenCalled()
 })
 
-it('n’appelle pas GitHub sans boss', async () => {
+it('laisse le boss à null quand le jalon est introuvable ou que gh échoue', async () => {
+  write(DOC)
+  milestones([])
+  expect(await readMissionBoss(root)).toBeNull()
+  vi.mocked(gh).mockResolvedValue({ code: 1, error: 'hors ligne', stdout: '' })
+  expect(await readMissionBoss(root)).toBeNull()
+})
+
+it('n’appelle pas GitHub sans boss ni fichier', async () => {
+  expect(await readMissionBoss(root)).toBeNull()
   write('## Vision\nSeule\n')
-  expect(await readMission(root)).toMatchObject({ vision: 'Seule', bossTitle: '', boss: null })
+  expect(await readMission(root)).toMatchObject({ vision: 'Seule', bossTitle: '' })
+  expect(await readMissionBoss(root)).toBeNull()
   expect(gh).not.toHaveBeenCalled()
 })
 
@@ -69,24 +79,24 @@ it('trouve le jalon sur une page suivante de GitHub', async () => {
   vi.mocked(gh)
     .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
     .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify([{ title: 'Jalon décembre', open_issues: 2, closed_issues: 6 }]) })
-  expect((await readMission(root))?.boss).toEqual({ title: 'Jalon décembre', open: 2, closed: 6 })
+  expect(await readMissionBoss(root)).toEqual({ title: 'Jalon décembre', open: 2, closed: 6 })
   expect(vi.mocked(gh).mock.calls.map(([, args]) => args[3])).toEqual([
     `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=1`,
     `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=2`,
   ])
 })
 
-it('borne les pages lues et laisse le boss à null sans perdre le texte du fichier', async () => {
+it('borne les pages lues et laisse le boss à null', async () => {
   write(DOC)
   vi.mocked(gh).mockImplementation(async () => ({ code: 0, error: '', stdout: JSON.stringify(fullPage()) }))
-  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
+  expect(await readMissionBoss(root)).toBeNull()
   expect(gh).toHaveBeenCalledTimes(MAX_MILESTONE_PAGES)
 })
 
-it('garde le texte du fichier quand une page suivante échoue', async () => {
+it('laisse le boss à null quand une page suivante échoue', async () => {
   write(DOC)
   vi.mocked(gh)
     .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
     .mockResolvedValueOnce({ code: 1, error: 'limite atteinte', stdout: '' })
-  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
+  expect(await readMissionBoss(root)).toBeNull()
 })

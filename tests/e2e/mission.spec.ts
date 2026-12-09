@@ -18,10 +18,17 @@ La v1 utilisée tous les jours.
 ## Boss
 Jalon décembre
 `
-const FAKE_GH = `#!/bin/sh
+const OTHER_MILESTONES = JSON.stringify(Array.from({ length: 100 }, (_, index) => ({ title: `Autre ${index}`, open_issues: 0, closed_issues: 1 })))
+// La page 2 des jalons attend le fichier de libération : le test observe le panneau pendant la recherche du boss.
+const fakeGh = (dir: string) => `#!/bin/sh
 case "$1 $2" in
   'repo view') echo '{"nameWithOwner":"example/projet","url":"https://github.com/example/projet"}' ;;
-  'api --hostname') echo '[{"title":"Jalon décembre","open_issues":3,"closed_issues":1}]' ;;
+  'api --hostname')
+    case "$4" in
+      *page=1) cat '${join(dir, 'page-1.json')}' ;;
+      *) while [ ! -f '${join(dir, 'release')}' ]; do sleep 0.1; done
+         echo '[{"title":"Jalon décembre","open_issues":3,"closed_issues":1}]' ;;
+    esac ;;
   *) exit 2 ;;
 esac
 `
@@ -32,7 +39,8 @@ test('le panneau Mission affiche le fichier, la vie du boss et les quêtes en co
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
   const bin = join(profileDir, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'gh'), FAKE_GH, { mode: 0o700 })
+  writeFileSync(join(bin, 'page-1.json'), OTHER_MILESTONES)
+  writeFileSync(join(bin, 'gh'), fakeGh(bin), { mode: 0o700 })
   const app = await _electron.launch(electronOptions(profileDir, { PATH: `${bin}:${process.env.PATH}` }))
   try {
     const page = await app.firstWindow()
@@ -58,6 +66,10 @@ test('le panneau Mission affiche le fichier, la vie du boss et les quêtes en co
     await expect(panel.getByText('Un poste de pilotage rapide.')).toBeVisible()
     await expect(panel.getByText('Une usine à gaz lente.')).toBeVisible()
     await expect(panel.getByText('La v1 utilisée tous les jours.')).toBeVisible()
+    await expect(panel.getByRole('list').getByText('Écrire le panneau')).toBeVisible()
+    await expect(panel.getByRole('status')).toHaveText('Recherche du jalon « Jalon décembre »…')
+
+    writeFileSync(join(bin, 'release'), '')
     await expect(panel.getByRole('progressbar', { name: 'Points de vie du boss' })).toHaveAttribute('value', '3')
     await expect(panel.getByText('3 tickets ouverts sur 4')).toBeVisible()
     await expect(panel.getByRole('list').getByText('Écrire le panneau')).toBeVisible()
