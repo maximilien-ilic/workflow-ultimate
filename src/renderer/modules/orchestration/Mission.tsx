@@ -42,9 +42,15 @@ export function Mission({ projectId }: { projectId?: string }) {
     const fail = (reason: unknown) => { if (current) setError(String(reason)) }
     const loadQuests = () => void window.wu.invoke('tasks:list', { projectId })
       .then((tasks) => { if (current) setQuests(tasks.filter(({ status }) => status === 'doing')) }, fail)
-    void window.wu.invoke('mission:read', { projectId }).then((data) => { if (current) setMission(data) }, fail)
+    // Le boss se cherche après la lecture du texte : le processus principal reprend le titre de ce même texte.
     // Une réponse arrivée après un changement de projet est ignorée : `current` est déjà faux.
-    void window.wu.invoke('mission:boss', { projectId }).then((data) => { if (current) setBoss(data) }, () => { if (current) setBoss(null) })
+    const loadBoss = () => void window.wu.invoke('mission:boss', { projectId })
+      .then((data) => { if (current) setBoss(data) }, () => { if (current) setBoss(null) })
+    void window.wu.invoke('mission:read', { projectId }).then((data) => {
+      if (!current) return
+      setMission(data)
+      if (data) loadBoss()
+    }, fail)
     loadQuests()
     const unsubscribe = window.wu.onTasksChanged((change) => { if (change.projectId === projectId) loadQuests() })
     return () => { current = false; unsubscribe() }
