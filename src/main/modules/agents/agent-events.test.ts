@@ -167,6 +167,18 @@ describe('agent events socket', () => {
     }))
   })
 
+  it('transmet le signal de session prête de Claude Code, mais pas celui de Codex', async () => {
+    server = await start()
+    const sessionReady = (agent: string) => exec(notify, [agent, 'session-ready'], { env: hookEnv() })
+    await sessionReady('codex')
+    expect(onEvent).not.toHaveBeenCalled()
+    await sessionReady('claude-code')
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+      sessionId, agent: 'claude-code', ts: expect.any(Number), event: { type: 'session-ready' },
+    }))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('ignore une barre d’état sans limites ou illisible', async () => {
     server = await start()
     await notifyRateLimits(JSON.stringify({ model: 'x' }))

@@ -123,6 +123,8 @@ async function notify() {
     const windows = await rateLimits()
     if (!windows) return
     event.windows = windows
+  } else if (type === 'session-ready') {
+    if (agent !== 'claude-code') return
   } else if (!hookEvents.includes(type)) {
     return
   }

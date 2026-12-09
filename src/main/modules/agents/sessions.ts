@@ -12,6 +12,7 @@ import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
+import { createInitialPrompts } from './initial-prompt'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
@@ -226,6 +227,39 @@ export function registerAgentHandlers(
     }
   }
 
+  // Le texte reste copiable : il est affiché dans le terminal de l'agent avec la raison de l'échec.
+  function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
+    const session = live.get(sessionId)
+    if (!session) return
+    apply(sessionId, { type: 'error' })
+    if (session.owner.isDestroyed()) return
+    session.owner.send('terminal:event', {
+      type: 'error',
+      id: session.terminalId,
+      message: `Prompt initial non envoyé : ${reason}\r\nÀ copier :\r\n${text.replace(/\r?\n/g, '\r\n')}`,
+    })
+  }
+
+  const initialPrompts = createInitialPrompts({
+    stateOf: (sessionId) => (live.has(sessionId) ? row(sessionId)?.state : undefined),
+    // Sans signal, ou sur l'écran de confiance de Codex : l'utilisateur voit que l'agent attend sa réponse.
+    askAttention(sessionId) {
+      if (row(sessionId)?.state === 'starting') apply(sessionId, { type: 'needs-input' })
+    },
+    send(sessionId, text) {
+      const session = live.get(sessionId)
+      const saved = row(sessionId)
+      if (!session || !saved) return Promise.resolve()
+      return deliver(sessionId, session, saved, pastedPrompt(text))
+    },
+    fail: reportUnsentPrompt,
+  })
+
+  terminals.onOutput((terminalId, data) => {
+    const sessionId = byTerminal.get(terminalId)
+    if (sessionId) initialPrompts.output(sessionId, data)
+  })
+
   // Une saisie de l'utilisateur change la session sans hook (Codex n'en a pas au début d'un tour).
   terminals.onUserInput((terminalId, data) => {
     const id = byTerminal.get(terminalId)
@@ -247,6 +281,7 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!session) return
     const { hookId, propose } = session
+    initialPrompts.forget(sessionId)
     if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(hookId, { sessionId, propose })
     apply(sessionId, { type: 'pty-exit', code: exitCode })
     // Processus fini : la session n'est plus « ouverte » et peut être reprise (--resume).
@@ -315,6 +350,7 @@ export function registerAgentHandlers(
     const hookId = agent === 'codex' && resume ? randomUUID() : id
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
     live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, checkpointsPending: 0 })
+    if (prompt) initialPrompts.register(id, prompt)
     byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
     try {
@@ -336,6 +372,7 @@ export function registerAgentHandlers(
     } catch (error) {
       const active = live.get(id)
       if (active) clearActivity(active)
+      initialPrompts.forget(id)
       live.delete(id)
       byTerminal.delete(req.terminalId)
       pendingCodexIds.delete(hookId)
@@ -352,25 +389,8 @@ export function registerAgentHandlers(
       throw error
     }
     memory?.started()
-    if (prompt) void sendInitialPrompt(id, prompt)
+    initialPrompts.started(id)
     return toSession(row(id)!)
-  }
-
-  // Le prompt (mémoire comprise) ne passe jamais par les arguments du processus : il part en collage neutralisé
-  // dès que le programme accepte un collage. Sans signal avant le délai, la session reste ouverte sans prompt.
-  // shortcut: le prompt n'est pas renvoyé automatiquement, à revoir si un agent tarde à activer le collage.
-  async function sendInitialPrompt(sessionId: string, prompt: string): Promise<void> {
-    const session = live.get(sessionId)
-    if (!session) return
-    try {
-      await terminals.whenPasteReady(session.terminalId, session.owner)
-      const saved = row(sessionId)
-      // Un hook déjà reçu a fait avancer l'état : on ne le recule pas.
-      if (live.get(sessionId) === session && saved?.state === 'starting')
-        await deliver(sessionId, session, saved, pastedPrompt(prompt))
-    } catch (error) {
-      console.warn(`Prompt initial non envoyé à la session ${sessionId} : ${(error as Error).message}`)
-    }
   }
 
   function start({ cwd, agent, ...req }: IpcRequest<'agents:start'>, owner: WebContents) {
@@ -500,6 +520,10 @@ export function registerAgentHandlers(
       const sessionId = activeId ?? late?.sessionId ?? pendingId
       if (!sessionId) return
       const session = activeId ? live.get(activeId) : undefined
+      if (event.type === 'session-ready') {
+        if (activeId) void initialPrompts.ready(activeId)
+        return
+      }
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
         if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)

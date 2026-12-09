@@ -9,7 +9,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: true },
   BrowserWindow: class {},
 }))
-const { MAX_HELD_INPUT_CHARS, MAX_HOLD_MS, PASTE_READY_TIMEOUT_MS, registerTerminalHandlers, shellEnv } = await import('./ipc')
+const { MAX_HELD_INPUT_CHARS, MAX_HOLD_MS, registerTerminalHandlers, shellEnv } = await import('./ipc')
 const { rendererUrl } = await import('../shell/window')
 
 describe('shellEnv', () => {
@@ -212,55 +212,33 @@ describe('saisie retenue pendant un point de reprise', () => {
   })
 })
 
-describe('attente du collage encadré', () => {
+describe('sortie des terminaux', () => {
   async function openTerminal() {
     const host = Object.assign(new EventEmitter(), { send: vi.fn() })
     const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
     const sender = { send: vi.fn(), isDestroyed: () => false }
     const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
     const id = crypto.randomUUID()
-    const started = handlers.get('terminal:create')!(event, { id, cwd: '/tmp/prêt', cols: 80, rows: 24 })
+    const started = handlers.get('terminal:create')!(event, { id, cwd: '/tmp/sortie', cols: 80, rows: 24 })
     host.emit('event', { type: 'spawned', id, pid: 1 })
     await started
-    const output = (data: string) => host.emit('event', { type: 'data', id, data })
-    return { host, terminals, sender, id, output }
+    return { host, terminals, id }
   }
 
-  it('se résout quand le programme active le collage encadré, même coupé entre deux morceaux', async () => {
-    const { terminals, sender, id, output } = await openTerminal()
-    const ready = vi.fn()
-    const waiting = terminals.whenPasteReady(id, sender as never).then(ready)
-    output('Bienvenue \x1b[?20')
-    await Promise.resolve()
-    expect(ready).not.toHaveBeenCalled()
-    output('04h')
-    await waiting
-    expect(ready).toHaveBeenCalledOnce()
+  it('prévient les écouteurs de chaque morceau de sortie d’un terminal ouvert, dans l’ordre', async () => {
+    const { host, terminals, id } = await openTerminal()
+    const seen = vi.fn()
+    terminals.onOutput(seen)
+    host.emit('event', { type: 'data', id, data: 'un' })
+    host.emit('event', { type: 'data', id, data: 'deux' })
+    expect(seen.mock.calls).toEqual([[id, 'un'], [id, 'deux']])
   })
 
-  it('se résout tout de suite quand le collage encadré était déjà actif avant l’attente', async () => {
-    const { terminals, sender, id, output } = await openTerminal()
-    output('\x1b[?2004h')
-    await expect(terminals.whenPasteReady(id, sender as never)).resolves.toBeUndefined()
-  })
-
-  it('échoue à la fermeture du terminal et au délai maximal, sans rien écrire', async () => {
-    vi.useFakeTimers()
-    try {
-      const { host, terminals, sender, id } = await openTerminal()
-      host.send.mockClear()
-      const closed = terminals.whenPasteReady(id, sender as never)
-      const rejected = expect(closed).rejects.toThrow(/fermé/)
-      host.emit('event', { type: 'closed', id })
-      await rejected
-
-      const other = await openTerminal()
-      const late = expect(other.terminals.whenPasteReady(other.id, other.sender as never)).rejects.toThrow(/délai/)
-      await vi.advanceTimersByTimeAsync(PASTE_READY_TIMEOUT_MS)
-      await late
-      expect(host.send).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
+  it('ignore la sortie d’un terminal inconnu', async () => {
+    const { host, terminals } = await openTerminal()
+    const seen = vi.fn()
+    terminals.onOutput(seen)
+    host.emit('event', { type: 'data', id: crypto.randomUUID(), data: 'perdu' })
+    expect(seen).not.toHaveBeenCalled()
   })
 })

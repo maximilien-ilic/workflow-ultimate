@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -105,6 +105,32 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
       agent_branch: branch,
       cwd: join(workspaces, 'projet', branch.replace('/', '-')),
     })
+  } finally {
+    await app.close()
+  }
+})
+
+test('n’envoie pas le prompt sur l’écran de confiance du dossier, puis l’envoie une fois l’écran passé', async () => {
+  // Le faux CLI active le collage encadré, affiche l'écran de confiance et attend une réponse avant d'être prêt.
+  const { app, page, projectId, promptFile } = await launchTaskProject(undefined, { WU_FAKE_AGENT_TRUST: '1' })
+  try {
+    const [task] = await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Dossier à approuver', body: 'Ligne 1\nLigne 2' }),
+      projectId,
+    )
+    if (!task) throw new Error('Tâche de test introuvable')
+    const board = await openBoard(page)
+    await sendToCodex(board)
+    const card = board.getByRole('region', { name: 'En cours' }).getByRole('listitem').filter({ hasText: task.title })
+    await expect(card.getByText('attend une réponse', { exact: true })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: /Atelier/ }).click()
+    await expect(page.getByRole('tab', { name: /^Codex · / })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Agent Codex' }).getByRole('status')).toHaveText('attend une réponse')
+    expect(existsSync(promptFile)).toBe(false)
+
+    await page.getByRole('textbox', { name: 'Terminal input' }).focus()
+    await page.keyboard.type('1\n')
+    await expect.poll(() => (existsSync(promptFile) ? readFileSync(promptFile, 'utf8') : '')).toContain('Ligne 1\nLigne 2')
   } finally {
     await app.close()
   }

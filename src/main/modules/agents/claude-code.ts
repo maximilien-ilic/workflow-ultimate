@@ -23,6 +23,8 @@ export function claudeHookSettings(
     // Seulement si l'utilisateur n'a pas la sienne : elle lit `rate_limits` sur l'entrée standard.
     ...(statusLine && { statusLine: { type: 'command', command: notifyCommand(notify, 'rate-limits') } }),
     hooks: {
+      // Seul hook qui prouve que l'invite est atteignable : Claude Code ne lance aucun hook avant l'écran de confiance.
+      SessionStart: hook('session-ready'),
       UserPromptSubmit: hook('prompt-submitted'),
       // Le rappel après un tour terminé et les notifications d’authentification ne bloquent pas Claude.
       Notification: hook('needs-input', 'permission_prompt|elicitation_dialog|elicitation_url_dialog'),
