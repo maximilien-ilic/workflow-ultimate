@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AgentHeader } from '../agents/AgentHeader'
 import { AgentPortrait } from '../agents/AgentPortrait'
 import { agentStore, stateLabel } from '../agents/agent-store'
@@ -114,11 +114,36 @@ export function TerminalArea({ selection, groups, visible, opacity, ligatures, e
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
   const activeCwd = tabs.find((tab) => tab.id === activeTab)?.cwd
   const localUrl = useSyncExternalStore(localLinks.subscribe, () => localLinks.get(activeCwd))
+  const [ports, setPorts] = useState<number[]>([])
+  const portsRef = useRef(ports)
   const tabList = useRef<HTMLDivElement>(null)
   const tabCount = tabs.length
   const hasTabs = tabCount > 0
   const worktreePath = selection?.worktree.path
   const worktreeTitle = selection && selectionLabel(selection)
+  const terminalIds = tabs.flatMap((tab) => paneIds(tab.tree)).join(',')
+
+  useEffect(() => {
+    const ids = terminalIds ? terminalIds.split(',') : []
+    let active = true
+    const refresh = () => {
+      void window.wu.invoke('terminal:portsBatch', { ids }).then((results) => {
+        if (!active) return
+        const next = [...new Set(results.flatMap(({ ports: found }) => found))].sort((a, b) => a - b)
+        const previous = portsRef.current
+        if (next.length === previous.length && next.every((port, index) => port === previous[index])) return
+        portsRef.current = next
+        setPorts(next)
+      }).catch(() => {})
+    }
+    if (visible && ids.length) {
+      refresh()
+      const timer = window.setInterval(refresh, 2000)
+      return () => { active = false; window.clearInterval(timer) }
+    }
+    return () => { active = false }
+  }, [terminalIds, visible])
+  const visiblePorts = visible ? ports : []
 
   useEffect(() => registerCommand({
     id: 'terminals.new',
@@ -200,6 +225,15 @@ export function TerminalArea({ selection, groups, visible, opacity, ligatures, e
               onClick={() => void window.wu.invoke('shell:openUrl', { url: localUrl })}>
               Ouvrir {new URL(localUrl).host} dans le navigateur
             </button>
+          </div>
+        )}
+        {visiblePorts.length > 0 && (
+          <div className="terminal-local-link" aria-label="Ports ouverts">
+            {visiblePorts.map((port) => (
+              <button key={port} type="button" onClick={() => void window.wu.invoke('shell:openUrl', { url: `http://localhost:${port}` })}>
+                Ouvrir localhost:{port}
+              </button>
+            ))}
           </div>
         )}
         {/* Les terminaux continuent à recevoir leur sortie dans les onglets inactifs. */}
