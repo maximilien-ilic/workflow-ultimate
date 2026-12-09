@@ -4,7 +4,7 @@ import type { WebContents } from 'electron'
 import { CONFIRMED_WRITE_TIMEOUT_MS, type HostEvent } from '../../../shared/pty-protocol'
 import type { TerminalEvent } from '../../../shared/ipc'
 import { redirectsGitRepository } from '../projects/git-env'
-import { assertNotRestoring } from '../projects/worktree-busy'
+import { assertNotRestoring, canonicalPath } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { FlowControl } from './flow-control'
 import { Pending, PendingTimeout } from './pending'
@@ -279,8 +279,14 @@ export function registerTerminalHandlers(host: PtyHost) {
     },
     isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,
     // Un processus lancé ou en cours de lancement dont le dossier est ce worktree ou un de ses sous-dossiers.
-    hasOpenTerminal: (worktree: string) => [...owners].some(([id, { cwd }]) =>
-      (processIds.has(id) || starting.has(id)) && (cwd === worktree || cwd.startsWith(worktree + sep))),
+    hasOpenTerminal: (worktree: string) => {
+      const root = canonicalPath(worktree)
+      return [...owners].some(([id, { cwd }]) => {
+        if (!processIds.has(id) && !starting.has(id)) return false
+        const dir = canonicalPath(cwd)
+        return dir === root || dir.startsWith(root + sep)
+      })
+    },
     processId: (id: string) => processIds.get(id),
   }
 }

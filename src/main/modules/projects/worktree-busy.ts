@@ -1,19 +1,33 @@
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 // Worktrees en cours de restauration d'un point de reprise : aucun agent ne doit y démarrer un tour
 // pendant que des fichiers sont réécrits.
 const restoring = new Set<string>()
 
-export const isRestoring = (worktree: string) => restoring.has(worktree)
+// Chemin réel : un lien symbolique ou un chemin non normalisé désigne le même worktree.
+// Un chemin qui n'existe plus est seulement normalisé.
+export function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+export const isRestoring = (worktree: string) => restoring.has(canonicalPath(worktree))
 
 export function assertNotRestoring(worktree: string): void {
-  if (restoring.has(worktree)) throw new Error('Ce worktree est en train d’être restauré : réessayez dans un instant.')
+  if (isRestoring(worktree)) throw new Error('Ce worktree est en train d’être restauré : réessayez dans un instant.')
 }
 
 export async function whileRestoring<T>(worktree: string, task: () => Promise<T>): Promise<T> {
-  restoring.add(worktree)
+  const key = canonicalPath(worktree)
+  restoring.add(key)
   try {
     return await task()
   } finally {
-    restoring.delete(worktree)
+    restoring.delete(key)
   }
 }
 

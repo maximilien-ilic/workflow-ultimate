@@ -4,7 +4,7 @@ import { app, type WebContents } from 'electron'
 import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { readVisionContext } from '../projects/mission-file'
-import { assertNotRestoring, isRestoring } from '../projects/worktree-busy'
+import { assertNotRestoring, canonicalPath, isRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
@@ -497,13 +497,16 @@ export function registerAgentHandlers(
   return {
     start,
     isOpen: (id) => live.has(id),
-    hasActiveTurn: (cwd) => [...live].some(([id, session]) => {
-      const saved = row(id)
-      return saved?.cwd === cwd && (
-        saved.state === 'starting' || saved.state === 'working' || saved.state === 'waiting' ||
-        Boolean(session.promptReservation || session.checkpointsPending)
-      )
-    }),
+    hasActiveTurn: (cwd) => {
+      const worktree = canonicalPath(cwd)
+      return [...live].some(([id, session]) => {
+        const saved = row(id)
+        return saved !== undefined && canonicalPath(saved.cwd) === worktree && (
+          saved.state === 'starting' || saved.state === 'working' || saved.state === 'waiting' ||
+          Boolean(session.promptReservation || session.checkpointsPending)
+        )
+      })
+    },
     onSlotAvailable: (listener) => void slotListeners.add(listener),
     activeCount: () => [...live].filter(([id, session]) => {
       const state = row(id)?.state

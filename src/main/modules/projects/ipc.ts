@@ -62,6 +62,7 @@ async function addAll(db: DatabaseSync, paths: string[]): Promise<PickResult> {
 // Enregistré après les agents et les terminaux : la suppression vérifie d'abord que rien ne tourne dans ce worktree.
 export function registerWorktreeRemoval(db: DatabaseSync, activity: WorktreeActivity): void {
   handle('worktrees:remove', async ({ projectId, path, force }) => {
+    // shortcut: un agent ou un terminal lancé entre ce contrôle et la suppression n'est pas vu, faute de verrou ; en poser un si ce cas se produit.
     assertWorktreeIdle(path, activity)
     try {
       await removeWorktree(getProject(db, projectId).path, path, { force })

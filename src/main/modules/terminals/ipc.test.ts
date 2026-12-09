@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { chunksForWrite } from '../../../renderer/modules/terminals/chunks'
 import { whileRestoring } from '../projects/worktree-busy'
@@ -72,6 +75,25 @@ it('signale un terminal vivant ouvert dans un worktree ou un de ses sous-dossier
   expect(terminals.hasOpenTerminal('/wt/autre')).toBe(false)
   host.emit('event', { type: 'exit', id, exitCode: 0 })
   expect(terminals.hasOpenTerminal('/wt/vivant')).toBe(false)
+})
+
+it('reconnaît un terminal ouvert par un lien symbolique ou un chemin non normalisé', async ({ onTestFinished }) => {
+  const root = mkdtempSync(join(tmpdir(), 'wu-terminal-'))
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+  const worktree = join(root, 'wt')
+  mkdirSync(join(worktree, 'src'), { recursive: true })
+  symlinkSync(worktree, join(root, 'lien'))
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const event = { sender: { send: vi.fn(), isDestroyed: () => false }, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: join(root, 'lien', 'src'), cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 1 })
+  await started
+
+  expect(terminals.hasOpenTerminal(worktree)).toBe(true)
+  expect(terminals.hasOpenTerminal(join(root, 'lien'))).toBe(true)
+  expect(terminals.hasOpenTerminal(worktree + '/src/..')).toBe(true)
 })
 
 it('retient les saisies PTY du worktree restauré et laisse les autres terminaux utilisables', async () => {

@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assertNotRestoring, assertWorktreeIdle, isRestoring, whileRestoring } from './worktree-busy'
+import { assertNotRestoring, assertWorktreeIdle, canonicalPath, isRestoring, whileRestoring } from './worktree-busy'
 
 it('refuse un lancement d’agent pendant la restauration du worktree, puis le réautorise', async () => {
   expect(() => assertNotRestoring('/repo')).not.toThrow()
@@ -37,6 +40,27 @@ describe('assertWorktreeIdle', () => {
   it('refuse un worktree en cours de restauration', async () => {
     await whileRestoring('/repo', async () => {
       expect(() => assertWorktreeIdle('/repo', idle)).toThrow('restauré')
+    })
+  })
+})
+
+describe('canonicalPath', () => {
+  it('résout un lien symbolique, et retombe sur le chemin normalisé quand il n’existe plus', ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'wu-busy-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    symlinkSync(root, join(root, 'lien'))
+    expect(canonicalPath(join(root, 'lien'))).toBe(canonicalPath(root))
+    expect(canonicalPath('/absent/wt/../tache/')).toBe('/absent/tache')
+  })
+
+  it('voit une restauration lancée par un lien symbolique vers le worktree', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'wu-busy-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const link = join(root, 'lien')
+    symlinkSync(root, link)
+    await whileRestoring(link, async () => {
+      expect(isRestoring(root)).toBe(true)
+      expect(() => assertNotRestoring(root + '/.')).toThrow('restauré')
     })
   })
 })
