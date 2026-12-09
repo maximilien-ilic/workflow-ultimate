@@ -39,6 +39,23 @@ describe('shellEnv', () => {
   })
 })
 
+it('ajoute un avis interne au flux du PTY sans contrat IPC renderer', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const sender = { send: vi.fn(), isDestroyed: () => false }
+  const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 1 })
+  await started
+  host.send.mockClear()
+
+  terminals.appendNotice(id, 'Prompt initial non envoyé')
+
+  expect(host.send).toHaveBeenCalledExactlyOnceWith({ type: 'notice', id, data: 'Prompt initial non envoyé' })
+  expect(sender.send).not.toHaveBeenCalled()
+})
+
 it('retient les saisies PTY du worktree restauré et laisse les autres terminaux utilisables', async () => {
   const host = Object.assign(new EventEmitter(), { send: vi.fn() })
   const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)

@@ -8,7 +8,7 @@ case "${1:-}" in
   *) scenario=${1:-success}; agent=${2:-claude-code} ;;
 esac
 case "$scenario" in
-  success|error|question|review|working) ;;
+  success|error|question|review|working|exit-before-ready) ;;
   *) printf '%s\n' 'Scénario attendu : success, error, question, review ou working' >&2; exit 2 ;;
 esac
 case "$agent" in
@@ -29,6 +29,10 @@ notify() {
 # Le prompt initial arrive alors par le PTY (jamais en argument). Sans WU_FAKE_AGENT_PROMPT, rien n'est lu.
 esc=$(printf '\033')
 printf '%s[?2004h' "$esc"
+if [ "$scenario" = exit-before-ready ]; then
+  printf '%s\n' 'CLI arrêté avant signal de disponibilité'
+  exit 0
+fi
 if [ -n "${WU_FAKE_AGENT_TRUST:-}" ]; then
   printf '%s\n' 'Do you trust the files in this folder ? (1 : oui)'
   if [ "$agent" = codex ]; then printf '%s]7501;state=blocked:app=codex:kind=permission:id=startup/trust%s\\' "$esc" "$esc"; fi

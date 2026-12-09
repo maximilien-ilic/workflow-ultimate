@@ -40,6 +40,7 @@ const writeConfirmed = vi.fn()
 let emitOutput: (terminalId: string, data: string) => void = () => {}
 const release = vi.fn()
 const holdInput = vi.fn(() => release)
+const appendNotice = vi.fn()
 const onStateChange = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
@@ -54,6 +55,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       onExit: (listener) => { terminalExited = listener },
       onUserInput: () => {},
       holdInput,
+      appendNotice,
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -639,7 +641,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex(capture?: typeof captureCheckpoint) {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput, appendNotice },
       {
         notify: { node: '/n', script: '/s' },
         managedSettings: managedSettings(),
@@ -776,8 +778,8 @@ describe('prompt initial', () => {
   // Le signal « prêt » propre à chaque agent : hook SessionStart pour Claude Code, OSC « idle » pour Codex.
   const signalReady = (agent: 'claude-code' | 'codex', terminalId: string) =>
     agent === 'claude-code' ? sessionReady() : emitOutput(terminalId, idle)
-  const terminalErrors = () =>
-    vi.mocked(event.sender.send).mock.calls.filter(([channel, payload]) => channel === 'terminal:event' && payload.type === 'error')
+  const unsentPromptNotices = () =>
+    appendNotice.mock.calls.map(([id, message]) => ['terminal:event', { type: 'error', id, message }] as const)
   const storedState = (id: string) =>
     (db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(id) as { state: string } | undefined)?.state
 
@@ -788,7 +790,10 @@ describe('prompt initial', () => {
     return { id, terminalId }
   }
 
-  beforeEach(() => vi.mocked(event.sender.send).mockClear())
+  beforeEach(() => {
+    vi.mocked(event.sender.send).mockClear()
+    appendNotice.mockClear()
+  })
 
   it.each(['claude-code', 'codex'] as const)(
     '%s : le texte multiligne ne passe pas dans les arguments et part en collage une fois l’invite atteignable',
@@ -840,7 +845,7 @@ describe('prompt initial', () => {
       const { id, terminalId } = await start('claude-code')
       expect(agents.liveState(id)).toBe('error')
       expect(writeConfirmed).not.toHaveBeenCalled()
-      const shown = terminalErrors()[0]![1]
+      const shown = unsentPromptNotices()[0]![1]
       expect(shown).toMatchObject({ type: 'error', id: terminalId })
       expect(shown.message).toContain('disableAllHooks')
       expect(shown.message).toContain('Incident privé\r\nligne 2')
@@ -853,7 +858,7 @@ describe('prompt initial', () => {
       writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ disableAllHooks: false }))
       const { id } = await start('claude-code')
       expect(agents.liveState(id)).toBe('starting')
-      expect(terminalErrors()).toHaveLength(0)
+      expect(unsentPromptNotices()).toHaveLength(0)
       sessionReady()
       await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
     })
@@ -868,7 +873,7 @@ describe('prompt initial', () => {
       disableHooks()
       const { id } = await start('codex')
       expect(agents.liveState(id)).toBe('starting')
-      expect(terminalErrors()).toHaveLength(0)
+      expect(unsentPromptNotices()).toHaveLength(0)
     })
   })
 
@@ -906,7 +911,7 @@ describe('prompt initial', () => {
       expect(agents.liveState(id)).toBe('error')
       expect(writeConfirmed).not.toHaveBeenCalled()
       expect(agents.isOpen(id)).toBe(true)
-      const shown = terminalErrors()[0]![1]
+      const shown = unsentPromptNotices()[0]![1]
       expect(shown).toMatchObject({ type: 'error', id: terminalId })
       expect(shown.message).toContain('Prompt initial non envoyé')
       expect(shown.message).toContain('Incident privé\r\nligne 2')
@@ -915,13 +920,14 @@ describe('prompt initial', () => {
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
 
-    it('n’agit plus quand le terminal s’est fermé avant le signal', async () => {
+    it('signale la sortie de Codex avant le signal sans écrire au PTY', async () => {
       const { id, terminalId } = await start('codex')
       terminalExited(terminalId, 0)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
       expect(agents.liveState(id)).toBeUndefined()
-      expect(terminalErrors()).toHaveLength(1)
-      expect(terminalErrors()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(storedState(id)).toBe('error')
+      expect(unsentPromptNotices()).toHaveLength(1)
+      expect(unsentPromptNotices()[0]![1].message).toContain('Incident privé\r\nligne 2')
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
 
@@ -930,7 +936,7 @@ describe('prompt initial', () => {
       terminalExited(terminalId, 0)
       expect(agents.liveState(id)).toBeUndefined() // la sortie ferme la session; l’erreur reste signalée dans le terminal
       expect(storedState(id)).toBe('error')
-      expect(terminalErrors()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(unsentPromptNotices()[0]![1].message).toContain('Incident privé\r\nligne 2')
       expect(writeConfirmed).not.toHaveBeenCalled()
       sessionReady()
       expect(writeConfirmed).not.toHaveBeenCalled()
@@ -940,7 +946,7 @@ describe('prompt initial', () => {
       const { id, terminalId } = await start('claude-code')
       terminalExited(terminalId, 0)
       expect(storedState(id)).toBe('error')
-      expect(terminalErrors()).toHaveLength(1)
+      expect(unsentPromptNotices()).toHaveLength(1)
       expect(vi.mocked(event.sender.send).mock.calls.some(([channel]) => channel === 'notification:show')).toBe(false)
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
@@ -950,20 +956,20 @@ describe('prompt initial', () => {
     writeConfirmed.mockRejectedValueOnce(new Error('terminal fermé'))
     const { id, terminalId } = await start('codex')
     emitOutput(terminalId, idle)
-    await vi.waitFor(() => expect(terminalErrors()).toHaveLength(1))
+    await vi.waitFor(() => expect(unsentPromptNotices()).toHaveLength(1))
     expect(agents.liveState(id)).toBe('error')
-    expect(terminalErrors()[0]![1].message).toContain('terminal fermé')
-    expect(terminalErrors()[0]![1].message).toContain('Incident privé')
+    expect(unsentPromptNotices()[0]![1].message).toContain('terminal fermé')
+    expect(unsentPromptNotices()[0]![1].message).toContain('Incident privé')
   })
 
   it('ne recule pas l’état quand la session a déjà avancé avant le signal, mais rend le prompt copiable', async () => {
     const { id, terminalId } = await start('codex')
     agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type: 'turn-finished' } })
     emitOutput(terminalId, idle)
-    await vi.waitFor(() => expect(terminalErrors()).toHaveLength(1))
+    await vi.waitFor(() => expect(unsentPromptNotices()).toHaveLength(1))
     expect(writeConfirmed).not.toHaveBeenCalled()
     expect(agents.liveState(id)).toBe('done') // la session continue : seul le message est affiché
-    const message = terminalErrors()[0]![1].message
+    const message = unsentPromptNotices()[0]![1].message
     expect(message).toContain('Prompt initial non envoyé')
     expect(message).toContain('Incident privé\r\nligne 2')
   })
@@ -975,7 +981,7 @@ describe('prompt initial', () => {
       const hostile = 'Titre\x1b[c\x1b]0;piégé\x07\nLigne 2\ttabulée\x00\x9b31mrouge\x9d0;x\x07'
       const { terminalId } = await start('claude-code', hostile)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
-      const { message } = terminalErrors().find(([, payload]) => payload.id === terminalId)![1]
+      const { message } = unsentPromptNotices().find(([, payload]) => payload.id === terminalId)![1]
       expect(message).toContain('Titre[c]0;piégé\r\nLigne 2\ttabulée31mrouge0;x')
       const controls = [...message.replace(/\r\n|\t/g, '')].filter((char) => char < ' ' || (char >= '\x7f' && char <= '\x9f'))
       expect(controls).toEqual([])
@@ -987,7 +993,7 @@ describe('prompt initial', () => {
   it('envoie aussi le contexte mémoire par le collage, jamais par les arguments', async () => {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput, appendNotice },
       {
         notify: { node: '/n', script: '/s' },
         managedSettings: managedSettings(),
@@ -1010,7 +1016,7 @@ describe('prompt initial', () => {
       const { id } = await start('claude-code', null)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
       expect(agents.liveState(id)).toBe('starting')
-      expect(terminalErrors()).toHaveLength(0)
+      expect(unsentPromptNotices()).toHaveLength(0)
     } finally {
       vi.useRealTimers()
     }

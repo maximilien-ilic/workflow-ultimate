@@ -50,7 +50,7 @@ beforeEach(() => {
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = registerAgentHandlers(
     db,
-    { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: vi.fn(), onUserInput, holdInput: () => () => {} },
+    { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: vi.fn(), onUserInput, holdInput: () => () => {}, appendNotice: vi.fn() },
     { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, managedSettings: join(dir, 'managed-settings.json'), credits, memory },
   )
 })

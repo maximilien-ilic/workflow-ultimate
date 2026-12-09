@@ -59,6 +59,7 @@ export type Terminals = {
   onUserInput(listener: UserInputListener): void
   // Retient la saisie du terminal jusqu'à l'appel de la fonction rendue, qui la rejoue dans l'ordre.
   holdInput(id: string): () => void
+  appendNotice(id: string, data: string): void
 }
 
 export function registerTerminalHandlers(host: PtyHost) {
@@ -272,6 +273,9 @@ export function registerTerminalHandlers(host: PtyHost) {
     onOutput: (listener: OutputListener) => void outputListeners.push(listener),
     onUserInput: (listener: UserInputListener) => void inputListeners.push(listener),
     holdInput,
+    appendNotice: (id: string, data: string) => {
+      if (owners.has(id)) host.send({ type: 'notice', id, data })
+    },
     isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,
     processId: (id: string) => processIds.get(id),
   }

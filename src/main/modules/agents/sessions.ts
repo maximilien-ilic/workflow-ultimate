@@ -236,14 +236,13 @@ export function registerAgentHandlers(
   // Le texte reste copiable : il est affiché dans le terminal de l'agent avec la raison de l'échec.
   function showUnsentPrompt(sessionId: string, text: string, reason: string) {
     const session = live.get(sessionId)
-    if (!session || session.owner.isDestroyed()) return
+    if (!session) return
     // Le texte peut venir d'une issue : mêmes caractères de contrôle retirés que pour le collage.
     const copyable = withoutControl(text).replace(/\n/g, '\r\n')
-    session.owner.send('terminal:event', {
-      type: 'error',
-      id: session.terminalId,
-      message: `Prompt initial non envoyé : ${withoutControl(reason)}\r\nÀ copier :\r\n${copyable}`,
-    })
+    terminals.appendNotice(
+      session.terminalId,
+      `\r\n[✕ Prompt initial non envoyé : ${withoutControl(reason)}\r\nÀ copier :\r\n${copyable}]\r\n`,
+    )
   }
 
   function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
