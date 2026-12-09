@@ -1,8 +1,20 @@
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { assertNotRestoring, assertWorktreeIdle, canonicalPath, isRestoring, whileRestoring } from './worktree-busy'
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return { ...actual, realpathSync: vi.fn(actual.realpathSync) }
+})
+
+it('sans restauration en cours, répond sans lire le système de fichiers', () => {
+  vi.mocked(realpathSync).mockClear()
+  expect(isRestoring('/repo')).toBe(false)
+  expect(() => assertNotRestoring('/repo')).not.toThrow()
+  expect(realpathSync).not.toHaveBeenCalled()
+})
 
 it('refuse un lancement d’agent pendant la restauration du worktree, puis le réautorise', async () => {
   expect(() => assertNotRestoring('/repo')).not.toThrow()
@@ -61,6 +73,7 @@ describe('canonicalPath', () => {
     await whileRestoring(link, async () => {
       expect(isRestoring(root)).toBe(true)
       expect(() => assertNotRestoring(root + '/.')).toThrow('restauré')
+      expect(() => assertNotRestoring(tmpdir())).not.toThrow()
     })
   })
 })
