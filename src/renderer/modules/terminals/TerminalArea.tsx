@@ -115,6 +115,7 @@ export function TerminalArea({ selection, groups, visible, opacity, ligatures, e
   const activeCwd = tabs.find((tab) => tab.id === activeTab)?.cwd
   const localUrl = useSyncExternalStore(localLinks.subscribe, () => localLinks.get(activeCwd))
   const [ports, setPorts] = useState<number[]>([])
+  const portsRef = useRef(ports)
   const tabList = useRef<HTMLDivElement>(null)
   const tabCount = tabs.length
   const hasTabs = tabCount > 0
@@ -126,8 +127,14 @@ export function TerminalArea({ selection, groups, visible, opacity, ligatures, e
     const ids = terminalIds ? terminalIds.split(',') : []
     let active = true
     const refresh = () => {
-      void Promise.all(ids.map((id) => window.wu.invoke('terminal:ports', { id }).catch(() => [])))
-        .then((results) => { if (active) setPorts([...new Set(results.flat())].sort((a, b) => a - b)) })
+      void window.wu.invoke('terminal:portsBatch', { ids }).then((results) => {
+        if (!active) return
+        const next = [...new Set(results.flatMap(({ ports: found }) => found))].sort((a, b) => a - b)
+        const previous = portsRef.current
+        if (next.length === previous.length && next.every((port, index) => port === previous[index])) return
+        portsRef.current = next
+        setPorts(next)
+      }).catch(() => {})
     }
     if (visible && ids.length) {
       refresh()

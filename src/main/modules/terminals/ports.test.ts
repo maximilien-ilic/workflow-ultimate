@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { listeningPorts } from './ports'
+import { listeningPortsByPid } from './ports'
 
 const roots: string[] = []
 const proc = () => {
@@ -23,15 +23,23 @@ it('retourne les ports en écoute des descendants du terminal, sans doublons', (
   process(10, 1, '100')
   process(11, 10, '200')
   process(12, 1, '300')
+  process(13, 10, '400')
   mkdirSync(join(root, 'net'))
   writeFileSync(join(root, 'net', 'tcp'), [
     'header',
-    '0: 0100007F:1F90 00000000:0000 0A 0 0 0 0 0 100',
-    '1: 00000000:1770 00000000:0000 0A 0 0 0 0 0 200',
-    '2: 0100007F:1388 00000000:0000 01 0 0 0 0 0 100',
-    '3: 0100007F:15B3 00000000:0000 0A 0 0 0 0 0 300',
+    '0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 100',
+    '1: 00000000:1770 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 200',
+    '2: 0100007F:1388 00000000:0000 01 00000000:00000000 00:00000000 00000000 1000 0 100',
+    '3: 0100007F:15B3 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 300',
   ].join('\n'))
-  writeFileSync(join(root, 'net', 'tcp6'), 'header')
+  writeFileSync(join(root, 'net', 'tcp6'), [
+    'header',
+    '0: 00000000000000000000000000000001:2329 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 400',
+  ].join('\n'))
 
-  expect(listeningPorts(10, root)).toEqual([6000, 8080])
+  expect(listeningPortsByPid(new Map([['root', 10], ['child', 11], ['ipv6', 13]]), root)).toEqual(new Map([
+    ['root', [6000, 8080, 9001]],
+    ['child', [6000]],
+    ['ipv6', [9001]],
+  ]))
 })
