@@ -263,6 +263,8 @@ export function registerTerminalHandlers(host: PtyHost) {
     onOutput: (listener: OutputListener) => void outputListeners.push(listener),
     onUserInput: (listener: UserInputListener) => void inputListeners.push(listener),
     holdInput,
+    // Arrête le processus du terminal ; sa sortie est signalée ensuite par onExit.
+    kill: (id: string) => host.send({ type: 'kill', id }),
     appendNotice: (id: string, data: string) => {
       if (owners.has(id)) host.send({ type: 'notice', id, data })
     },

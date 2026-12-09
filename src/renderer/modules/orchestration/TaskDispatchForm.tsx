@@ -6,9 +6,16 @@ import { ModelChoicePanel } from '../prompts/ModelChoicePanel'
 
 export type SendTask = (agent: AgentSession['agent'], choice?: LaunchChoice) => Promise<boolean>
 
-// `recipe` : la recette lance l'agent avec ses réglages par défaut, sans choix de modèle.
-export function TaskDispatchForm({ task, send, recipe = false }: {
-  task: Pick<Task, 'title' | 'body' | 'labels'>; send: SendTask; recipe?: boolean
+type DispatchKind = 'agent' | 'recipe' | 'worker'
+const labels: Record<DispatchKind, { open: string; submit: string }> = {
+  agent: { open: 'Envoyer à un agent', submit: 'Envoyer' },
+  recipe: { open: 'Lancer la recette', submit: 'Lancer' },
+  worker: { open: 'Démarrer un worker', submit: 'Démarrer' },
+}
+
+// La recette et le worker lancent l'agent avec ses réglages par défaut, sans choix de modèle.
+export function TaskDispatchForm({ task, send, kind = 'agent' }: {
+  task: Pick<Task, 'title' | 'body' | 'labels'>; send: SendTask; kind?: DispatchKind
 }) {
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -32,7 +39,7 @@ export function TaskDispatchForm({ task, send, recipe = false }: {
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)}>
-        {recipe ? 'Lancer la recette' : 'Envoyer à un agent'}
+        {labels[kind].open}
       </button>
     )
   return (
@@ -45,12 +52,12 @@ export function TaskDispatchForm({ task, send, recipe = false }: {
           <option value="codex">{agentLabel.codex}</option>
         </select>
       </label>
-      {!recipe && (
+      {kind === 'agent' && (
         <ModelChoicePanel agent={agent} text={`${task.title}\n${task.body}`} labels={task.labels}
           onAgentChange={setAgent} onChange={setChoice} />
       )}
       <button type="submit" disabled={sending}>
-        {sending ? 'Envoi…' : recipe ? 'Lancer' : 'Envoyer'}
+        {sending ? 'Envoi…' : labels[kind].submit}
       </button>
       <button type="button" disabled={sending} onClick={() => setOpen(false)}>
         Annuler l’envoi

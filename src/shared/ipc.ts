@@ -338,6 +338,13 @@ export const ipcRequestSchemas = {
   'recipes:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
   'recipes:stop': z.strictObject({ id: z.number().int().positive() }),
   'recipes:resume': z.strictObject({ id: z.number().int().positive() }),
+  // Workers supervisés : un agent par tâche, arrêté puis relancé dans le même worktree, essais conservés.
+  'workers:list': z.strictObject({ projectId: z.uuid() }),
+  'workers:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
+  'workers:stop': z.strictObject({ id: z.number().int().positive() }),
+  'workers:retry': z.strictObject({ id: z.number().int().positive() }),
+  // Fin lisible de la sortie d'un essai (séquences de terminal retirées).
+  'workers:output': z.strictObject({ attemptId: z.number().int().positive() }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -470,6 +477,19 @@ export type RecipeRun = {
   detail: string
   branch: string | null
   prUrl: string | null
+}
+export type WorkerStatus = 'running' | 'stopped' | 'done' | 'failed'
+export type WorkerAttempt = { id: number; sessionId: string; status: WorkerStatus; startedAt: number }
+// `status` : celui du dernier essai ; `open` : son agent tourne encore (même après la fin de son tour).
+export type Worker = {
+  id: number
+  taskId: number
+  agent: AgentSession['agent']
+  branch: string
+  worktreePath: string
+  status: WorkerStatus
+  open: boolean
+  attempts: WorkerAttempt[]
 }
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
@@ -614,6 +634,11 @@ interface IpcResponses {
   'recipes:start': RecipeRun[]
   'recipes:stop': RecipeRun[]
   'recipes:resume': RecipeRun[]
+  'workers:list': Worker[]
+  'workers:start': Worker[]
+  'workers:stop': Worker[]
+  'workers:retry': Worker[]
+  'workers:output': string
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue
