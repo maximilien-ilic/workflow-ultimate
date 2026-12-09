@@ -51,7 +51,7 @@ beforeEach(() => {
   agents = registerAgentHandlers(
     db,
     { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: vi.fn(), onUserInput, holdInput: () => () => {} },
-    { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, credits, memory },
+    { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, managedSettings: join(dir, 'managed-settings.json'), credits, memory },
   )
 })
 afterEach(() => {

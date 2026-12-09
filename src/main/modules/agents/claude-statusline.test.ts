@@ -16,7 +16,8 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-const check = () => userHasStatusLine({ cwd, home, env: {} })
+const managed = () => join(root, 'managed-settings.json') // jamais le vrai /etc/claude-code
+const check = () => userHasStatusLine({ cwd, home, env: {}, managed: managed() })
 
 it("ne voit aucune barre d'état dans des réglages vides ou absents", () => {
   expect(check()).toBe(false)
@@ -40,7 +41,7 @@ it('respecte CLAUDE_CONFIG_DIR', () => {
   const other = join(root, 'other')
   mkdirSync(other)
   writeFileSync(join(other, 'settings.json'), JSON.stringify({ statusLine: {} }))
-  expect(userHasStatusLine({ cwd, home, env: { CLAUDE_CONFIG_DIR: other } })).toBe(true)
+  expect(userHasStatusLine({ cwd, home, env: { CLAUDE_CONFIG_DIR: other }, managed: managed() })).toBe(true)
 })
 
 it('par prudence, un fichier illisible compte comme une barre configurée', () => {

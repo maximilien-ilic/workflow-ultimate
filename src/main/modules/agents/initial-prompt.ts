@@ -1,16 +1,27 @@
 import type { AgentState } from '../../../shared/ipc'
-import { lastAgentState, OSC_TAIL_CHARS } from './agent-state-osc'
+import { lastAgentState } from './agent-state-osc'
+import { OUTPUT_TAIL_CHARS, showsTrustScreen } from './trust-screen'
 
 // Le prompt initial n'est jamais un argument de processus : il attend que l'invite de l'agent soit atteignable,
 // c'est-à-dire passée l'écran de confiance du dossier, puis part en collage par le PTY.
-// Sans signal après ce délai, on suppose un écran de confiance : la session passe à « attend une réponse ».
-export const PROMPT_WAIT_NOTICE_MS = 5_000
+// Un écran de confiance reconnu (ou le blocage de Codex) passe tout de suite la session à « attend une réponse ».
+// Sinon, un démarrage lent n'est pas une alerte : on attend ce délai avant de supposer un écran de confiance.
+export const PROMPT_WAIT_NOTICE_MS = 30_000
 // Au-delà, le prompt n'est plus envoyé : erreur visible, prompt copiable dans le terminal de l'agent.
 export const PROMPT_READY_TIMEOUT_MS = 10 * 60_000
 export const PROMPT_NEVER_READY = 'L’agent n’a pas atteint son invite à temps.'
+export const PROMPT_HOOKS_DISABLED =
+  'les hooks de Claude Code sont désactivés (disableAllHooks) : l’appli ne peut pas savoir quand il est prêt.'
 export const PROMPT_SESSION_MOVED = 'la session a avancé avant que l’agent soit prêt (saisie ou fin de tour).'
 
-type Waiting = { text: string; tail: string; signalled: boolean; started: boolean; timers: NodeJS.Timeout[] }
+type Waiting = {
+  text: string
+  tail: string
+  signalled: boolean
+  started: boolean
+  neverReady?: string // raison connue d'avance : le signal ne viendra jamais
+  timers: NodeJS.Timeout[]
+}
 
 export type InitialPromptHooks = {
   // État de la session tant qu'elle est ouverte, sinon undefined.
@@ -53,14 +64,18 @@ export function createInitialPrompts(hooks: InitialPromptHooks) {
 
   return {
     // Avant le lancement du processus : un signal très rapide ne doit pas être perdu.
-    register(sessionId: string, text: string) {
-      waiting.set(sessionId, { text, tail: '', signalled: false, started: false, timers: [] })
+    register(sessionId: string, text: string, neverReady?: string) {
+      waiting.set(sessionId, { text, tail: '', signalled: false, started: false, neverReady, timers: [] })
     },
     // Une fois le processus lancé : les délais courent, et un signal déjà reçu est honoré.
     started(sessionId: string) {
       const wait = waiting.get(sessionId)
       if (!wait) return
       wait.started = true
+      if (wait.neverReady) {
+        const text = settle(sessionId)!
+        return hooks.fail(sessionId, text, wait.neverReady) // inutile d'attendre un signal qui ne viendra pas
+      }
       wait.timers.push(
         setTimeout(() => hooks.askAttention(sessionId), PROMPT_WAIT_NOTICE_MS),
         setTimeout(() => {
@@ -71,15 +86,16 @@ export function createInitialPrompts(hooks: InitialPromptHooks) {
       if (wait.signalled) void ready(sessionId)
     },
     ready,
-    // Sortie du PTY : Codex annonce son invite (idle) ou l'écran de confiance (blocked) par OSC 7501.
+    // Sortie du PTY : Codex annonce son invite (idle) ou l'écran de confiance (blocked) par OSC 7501 ;
+    // l'écran de confiance de l'un ou l'autre se reconnaît aussi à son texte.
     output(sessionId: string, data: string) {
       const wait = waiting.get(sessionId)
       if (!wait) return
       const seen = wait.tail + data
-      wait.tail = seen.slice(-OSC_TAIL_CHARS)
+      wait.tail = seen.slice(-OUTPUT_TAIL_CHARS)
       const state = lastAgentState(seen)
       if (state === 'idle') void ready(sessionId)
-      else if (state === 'blocked' && wait.started) hooks.askAttention(sessionId)
+      else if (wait.started && (state === 'blocked' || showsTrustScreen(seen))) hooks.askAttention(sessionId)
     },
     forget: settle,
   }

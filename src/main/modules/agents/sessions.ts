@@ -13,7 +13,8 @@ import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
-import { createInitialPrompts } from './initial-prompt'
+import { userDisablesHooks } from './claude-hooks'
+import { createInitialPrompts, PROMPT_HOOKS_DISABLED } from './initial-prompt'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
@@ -123,6 +124,8 @@ export function registerAgentHandlers(
     captureCheckpoint?: (sessionId: string) => Promise<void>
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
+    // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
+    managedSettings?: string
     credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
   },
 ): AgentSessions {
@@ -310,7 +313,7 @@ export function registerAgentHandlers(
   // Notre barre d'état (qui lit le quota) seulement si l'utilisateur n'en a pas ; sinon la sienne reste intacte.
   function ownStatusLine(cwd: string): boolean {
     if (!opts.credits) return false
-    if (!userHasStatusLine({ cwd })) return true
+    if (!userHasStatusLine({ cwd, managed: opts.managedSettings })) return true
     opts.credits.claudeStatusLineIsUsers()
     return false
   }
@@ -361,7 +364,10 @@ export function registerAgentHandlers(
     const hookId = agent === 'codex' && resume ? randomUUID() : id
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
     live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, checkpointsPending: 0 })
-    if (prompt) initialPrompts.register(id, prompt)
+    if (prompt) {
+      const neverReady = agent === 'claude-code' && userDisablesHooks({ cwd, managed: opts.managedSettings }) ? PROMPT_HOOKS_DISABLED : undefined
+      initialPrompts.register(id, prompt, neverReady)
+    }
     byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
     try {
