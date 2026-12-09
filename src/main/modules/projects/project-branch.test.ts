@@ -47,6 +47,26 @@ describe('ensureDirectory', () => {
     expect(existsSync(join(outside, 'sous-dossier'))).toBe(false)
   })
 
+  it('refuse un lien symbolique plus loin sur le chemin sans créer les dossiers précédents', async () => {
+    mkdirSync(join(root, 'docs'))
+    symlinkSync(join(dir, 'ailleurs'), join(root, 'docs/lien'))
+    expect(await ensureDirectory(root, 'docs/lien/specs')).toBe(false)
+    expect(existsSync(join(root, 'docs/lien'))).toBe(false)
+    expect(existsSync(join(dir, 'ailleurs'))).toBe(false)
+  })
+
+  it.each([
+    ['vide', ''],
+    ['absolu', '/docs'],
+  ])('refuse un chemin %s sans rien créer', async (_label, directory) => {
+    expect(await ensureDirectory(root, directory)).toBe(false)
+    expect(existsSync(join(root, 'docs'))).toBe(false)
+  })
+
+  it('accepte la racine elle-même, comme dirname le donne pour un fichier à la racine', async () => {
+    expect(await ensureDirectory(root, '.')).toBe(true)
+  })
+
   it('refuse un fichier à la place d’un dossier', async () => {
     writeFileSync(join(root, 'docs'), 'fichier')
     expect(await ensureDirectory(root, 'docs/specs')).toBe(false)
