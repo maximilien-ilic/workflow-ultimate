@@ -8,6 +8,7 @@ export const PROMPT_WAIT_NOTICE_MS = 5_000
 // Au-delà, le prompt n'est plus envoyé : erreur visible, prompt copiable dans le terminal de l'agent.
 export const PROMPT_READY_TIMEOUT_MS = 10 * 60_000
 export const PROMPT_NEVER_READY = 'L’agent n’a pas atteint son invite à temps.'
+export const PROMPT_SESSION_MOVED = 'la session a avancé avant que l’agent soit prêt (saisie ou fin de tour).'
 
 type Waiting = { text: string; tail: string; signalled: boolean; started: boolean; timers: NodeJS.Timeout[] }
 
@@ -17,6 +18,8 @@ export type InitialPromptHooks = {
   askAttention(sessionId: string): void
   send(sessionId: string, text: string): Promise<void>
   fail(sessionId: string, text: string, reason: string): void
+  // La session continue sans ce prompt : le texte reste copiable, mais son état ne change pas.
+  unsent(sessionId: string, text: string, reason: string): void
 }
 
 export function createInitialPrompts(hooks: InitialPromptHooks) {
@@ -38,9 +41,9 @@ export function createInitialPrompts(hooks: InitialPromptHooks) {
       return
     }
     const text = settle(sessionId)!
-    // Un hook déjà reçu a fait avancer l'état de la session : on ne le recule pas.
+    // La session a déjà avancé (saisie, hook) : on ne recule pas son état, mais le prompt reste récupérable.
     const state = hooks.stateOf(sessionId)
-    if (state !== 'starting' && state !== 'waiting') return
+    if (state !== 'starting' && state !== 'waiting') return hooks.unsent(sessionId, text, PROMPT_SESSION_MOVED)
     try {
       await hooks.send(sessionId, text)
     } catch (error) {

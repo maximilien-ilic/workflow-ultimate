@@ -860,13 +860,31 @@ describe('prompt initial', () => {
     expect(terminalErrors()[0]![1].message).toContain('Incident privé')
   })
 
-  it('ne recule pas l’état quand un hook a déjà fait avancer la session avant le signal', async () => {
+  it('ne recule pas l’état quand la session a déjà avancé avant le signal, mais rend le prompt copiable', async () => {
     const { id, terminalId } = await start('codex')
     agents.onSocketEvent({ agent: 'codex', sessionId: id, ts: Date.now(), event: { type: 'turn-finished' } })
     emitOutput(terminalId, idle)
-    await Promise.resolve()
+    await vi.waitFor(() => expect(terminalErrors()).toHaveLength(1))
     expect(writeConfirmed).not.toHaveBeenCalled()
-    expect(agents.liveState(id)).toBe('done')
+    expect(agents.liveState(id)).toBe('done') // la session continue : seul le message est affiché
+    const message = terminalErrors()[0]![1].message
+    expect(message).toContain('Prompt initial non envoyé')
+    expect(message).toContain('Incident privé\r\nligne 2')
+  })
+
+  it('n’affiche aucune séquence de contrôle du prompt dans le message d’erreur', async () => {
+    vi.useFakeTimers()
+    try {
+      const hostile = 'Titre\x1b[c\x1b]0;piégé\x07\nLigne 2\ttabulée\x00'
+      const { terminalId } = await start('claude-code', hostile)
+      await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
+      const { message } = terminalErrors().find(([, payload]) => payload.id === terminalId)![1]
+      expect(message).toContain('Titre[c]0;piégé\r\nLigne 2\ttabulée')
+      const controls = [...message.replace(/\r\n|\t/g, '')].filter((char) => char < ' ' || char === '\x7f')
+      expect(controls).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('envoie aussi le contexte mémoire par le collage, jamais par les arguments', async () => {

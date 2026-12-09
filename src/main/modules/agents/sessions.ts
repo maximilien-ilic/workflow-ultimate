@@ -85,7 +85,8 @@ const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
 const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
-export const pastedPrompt = (text: string) => PASTE_START + text.replace(CONTROL_CHARACTERS, '') + PASTE_END + '\r'
+const withoutControl = (text: string) => text.replace(CONTROL_CHARACTERS, '')
+export const pastedPrompt = (text: string) => PASTE_START + withoutControl(text) + PASTE_END + '\r'
 
 // eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
 const PRINTABLE = /[^\x00-\x1f\x7f]/
@@ -229,16 +230,22 @@ export function registerAgentHandlers(
   }
 
   // Le texte reste copiable : il est affiché dans le terminal de l'agent avec la raison de l'échec.
-  function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
+  function showUnsentPrompt(sessionId: string, text: string, reason: string) {
     const session = live.get(sessionId)
-    if (!session) return
-    apply(sessionId, { type: 'error' })
-    if (session.owner.isDestroyed()) return
+    if (!session || session.owner.isDestroyed()) return
+    // Le texte peut venir d'une issue : mêmes caractères de contrôle retirés que pour le collage.
+    const copyable = withoutControl(text).replace(/\n/g, '\r\n')
     session.owner.send('terminal:event', {
       type: 'error',
       id: session.terminalId,
-      message: `Prompt initial non envoyé : ${reason}\r\nÀ copier :\r\n${text.replace(/\r?\n/g, '\r\n')}`,
+      message: `Prompt initial non envoyé : ${withoutControl(reason)}\r\nÀ copier :\r\n${copyable}`,
     })
+  }
+
+  function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
+    if (!live.has(sessionId)) return
+    apply(sessionId, { type: 'error' })
+    showUnsentPrompt(sessionId, text, reason)
   }
 
   const initialPrompts = createInitialPrompts({
@@ -254,6 +261,7 @@ export function registerAgentHandlers(
       return deliver(sessionId, session, saved, pastedPrompt(text))
     },
     fail: reportUnsentPrompt,
+    unsent: showUnsentPrompt,
   })
 
   terminals.onOutput((terminalId, data) => {
