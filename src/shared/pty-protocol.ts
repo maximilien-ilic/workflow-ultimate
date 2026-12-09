@@ -14,6 +14,7 @@ export type HostRequest =
       rows: number
     }
   | { type: 'write'; id: string; data: string; receipt?: string }
+  | { type: 'notice'; id: string; data: string }
   | { type: 'resize'; id: string; cols: number; rows: number }
   // Ferme le terminal : termine le processus s'il tourne, puis libère son tampon dès sa fin.
   | { type: 'kill'; id: string; expiredSpawn?: true }

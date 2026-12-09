@@ -40,6 +40,7 @@ const writeConfirmed = vi.fn()
 let emitOutput: (terminalId: string, data: string) => void = () => {}
 const release = vi.fn()
 const holdInput = vi.fn(() => release)
+const appendNotice = vi.fn()
 const onStateChange = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
@@ -54,6 +55,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       onExit: (listener) => { terminalExited = listener },
       onUserInput: () => {},
       holdInput,
+      appendNotice,
     },
     {
       notify: { node: '/n', script: '/s' },
@@ -639,7 +641,7 @@ describe('proposition mémoire de Codex', () => {
   async function startCodex(capture?: typeof captureCheckpoint) {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput, appendNotice },
       {
         notify: { node: '/n', script: '/s' },
         managedSettings: managedSettings(),
@@ -777,7 +779,7 @@ describe('prompt initial', () => {
   const signalReady = (agent: 'claude-code' | 'codex', terminalId: string) =>
     agent === 'claude-code' ? sessionReady() : emitOutput(terminalId, idle)
   const terminalErrors = () =>
-    vi.mocked(event.sender.send).mock.calls.filter(([channel, payload]) => channel === 'terminal:event' && payload.type === 'error')
+    appendNotice.mock.calls.map(([id, message]) => ['terminal:event', { type: 'error', id, message }] as const)
 
   async function start(agent: 'claude-code' | 'codex', prompt: string | null = task) {
     spawn.mockResolvedValue(1)
@@ -786,7 +788,10 @@ describe('prompt initial', () => {
     return { id, terminalId }
   }
 
-  beforeEach(() => vi.mocked(event.sender.send).mockClear())
+  beforeEach(() => {
+    vi.mocked(event.sender.send).mockClear()
+    appendNotice.mockClear()
+  })
 
   it.each(['claude-code', 'codex'] as const)(
     '%s : le texte multiligne ne passe pas dans les arguments et part en collage une fois l’invite atteignable',
@@ -964,7 +969,7 @@ describe('prompt initial', () => {
   it('envoie aussi le contexte mémoire par le collage, jamais par les arguments', async () => {
     agents = registerAgentHandlers(
       db,
-      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput },
+      { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput, appendNotice },
       {
         notify: { node: '/n', script: '/s' },
         managedSettings: managedSettings(),

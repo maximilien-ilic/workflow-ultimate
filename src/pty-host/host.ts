@@ -176,6 +176,10 @@ export function createHost(send: (event: HostEvent) => void, bufferSize = 1_000_
     switch (req.type) {
       case 'replay':
         return send({ type: 'replay', id: req.id, data: term.buffer.read(), offset: term.total })
+      case 'notice':
+        term.buffer.push(req.data)
+        term.total += req.data.length
+        return send({ type: 'data', id: req.id, data: req.data, offset: term.total })
       case 'pause':
         return term.pty.pause()
       case 'resume':

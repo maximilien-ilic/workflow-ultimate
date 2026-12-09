@@ -43,6 +43,16 @@ describe('pty-host', () => {
     host.handle({ type: 'kill', id: 't1' })
   })
 
+  it('inclut les avis internes dans le flux et dans le rejeu du terminal', async () => {
+    const { host, events, waitFor } = setup()
+    host.handle({ type: 'spawn', id: 'notice', file: 'sh', args: ['-c', 'sleep 10'], ...base })
+    await waitFor(() => events.some((event) => event.type === 'spawned'))
+    host.handle({ type: 'notice', id: 'notice', data: '\r\nPrompt initial non envoyé\r\nÀ copier :\r\nligne 1\r\n' })
+    host.handle({ type: 'replay', id: 'notice' })
+    expect(events.at(-1)).toMatchObject({ type: 'replay', data: expect.stringContaining('Prompt initial non envoyé') })
+    host.handle({ type: 'kill', id: 'notice' })
+  })
+
   it('rejette un reçu si le PTY ferme avant la fin d’une écriture en attente', async () => {
     const { host, events, output, waitFor } = setup()
     host.handle({
