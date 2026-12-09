@@ -129,6 +129,10 @@ export function registerAgentHandlers(
     credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
   },
 ): AgentSessions {
+  // Aucun PTY ne survit à l'appli : une session encore active en base est morte, la reprise reste possible.
+  db.prepare("UPDATE agent_sessions SET state = 'error', updated_at = ? WHERE state IN ('starting', 'working', 'waiting')").run(
+    Date.now(),
+  )
   const live = new Map<string, Live>()
   const byTerminal = new Map<string, string>() // terminal → session
   const byHook = new Map<string, Identity>()
