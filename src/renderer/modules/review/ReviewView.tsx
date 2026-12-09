@@ -323,17 +323,19 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
           Ouvrir tous les fichiers modifiés
         </button>
       </header>
-      <div role="tablist" aria-label="Onglets de la revue" className="review-tabs">
-        <button role="tab" aria-selected={tabs.current === null} onClick={() => setTabs({ ...tabs, current: null })}>Diff</button>
-        {tabs.paths.map((path) => (
-          <span key={path} className="review-tab">
-            <button role="tab" aria-selected={tabs.current === path} title={path} onClick={() => setTabs({ ...tabs, current: path })}>
-              {path.slice(path.lastIndexOf('/') + 1)}
-            </button>
-            <button aria-label={`Fermer ${path}`} onClick={() => setTabs(closeTab(tabs, path))}>×</button>
-          </span>
-        ))}
-      </div>
+      {tabs.paths.length > 0 && (
+        <div role="tablist" aria-label="Onglets de la revue" className="review-tabs">
+          <button role="tab" aria-selected={tabs.current === null} onClick={() => setTabs({ ...tabs, current: null })}>Diff</button>
+          {tabs.paths.map((path) => (
+            <span key={path} className="review-tab">
+              <button role="tab" aria-selected={tabs.current === path} title={path} onClick={() => setTabs({ ...tabs, current: path })}>
+                {path.slice(path.lastIndexOf('/') + 1)}
+              </button>
+              <button aria-label={`Fermer ${path}`} onClick={() => setTabs(closeTab(tabs, path))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
       <div role="status">{status && (!error || !projectId || !worktreePath) && <p>{status}</p>}</div>
       {error && projectId && worktreePath && <p role="alert">{error}</p>}
       {target && tabs.paths.map((path) => (
