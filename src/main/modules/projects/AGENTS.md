@@ -7,3 +7,4 @@
 - Le bilan (`project-audit.ts`) lit la base par groupes bornés (`entryModes`), jamais un processus Git par candidat.
 - `createWorktree` (`worktrees.ts`) place les worktrees dans `<workspaces>/<projet>`, sinon dans `<workspaces>/.workflow-ultimate-worktrees/<projet>` si ce dossier est dans un dépôt (`insideCheckout`). Si le repli y est aussi, il lève une erreur : ne jamais créer de worktree dans un dépôt.
 - `project-create.ts` (#578) : `git init -b main` et gabarit non suivi, jamais de commit ni d'écrasement. Tester avec de vrais dépôts temporaires : `npm test -- src/main/modules/projects/project-create`.
+- `worktree-cleanup.ts` (#705) : le main recalcule les candidats à la confirmation et ne supprime que le worktree (jamais la branche, jamais un worktree non propre). Tester avec de vrais dépôts : `npm test -- src/main/modules/projects/worktree-cleanup`.

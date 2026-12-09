@@ -4,6 +4,7 @@ import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
+import { ProjectCleanup } from './modules/projects/ProjectCleanup'
 import { ProjectAudit } from './modules/projects/ProjectAudit'
 import { ProjectInit } from './modules/projects/ProjectInit'
 import { ProjectNew } from './modules/projects/ProjectNew'
@@ -215,6 +216,7 @@ export function App() {
       <AgentOverview />
       <KnowledgeMap projectId={selection?.project.id} />
       <ProjectAudit project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
+      <ProjectCleanup project={selection?.project} refresh={workspace.refresh} />
       <OrcaImportDialog select={workspace.select} refresh={workspace.refresh} />
       <ProjectInit key={picker.offer?.path} offer={picker.offer} dismiss={picker.dismissOffer} select={workspace.select} refresh={workspace.refresh} />
       <ProjectNew open={picker.newOpen} setOpen={picker.setNewOpen} select={workspace.select} refresh={workspace.refresh} />
