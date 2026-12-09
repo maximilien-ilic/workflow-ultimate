@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sep } from 'node:path'
 import type { WebContents } from 'electron'
 import { CONFIRMED_WRITE_TIMEOUT_MS, type HostEvent } from '../../../shared/pty-protocol'
 import type { TerminalEvent } from '../../../shared/ipc'
@@ -277,6 +278,9 @@ export function registerTerminalHandlers(host: PtyHost) {
       if (owners.has(id)) host.send({ type: 'notice', id, data })
     },
     isOpen: (id: string, sender: WebContents) => owners.get(id)?.owner === sender,
+    // Un processus lancé ou en cours de lancement dont le dossier est ce worktree ou un de ses sous-dossiers.
+    hasOpenTerminal: (worktree: string) => [...owners].some(([id, { cwd }]) =>
+      (processIds.has(id) || starting.has(id)) && (cwd === worktree || cwd.startsWith(worktree + sep))),
     processId: (id: string) => processIds.get(id),
   }
 }

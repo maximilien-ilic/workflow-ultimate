@@ -56,6 +56,24 @@ it('ajoute un avis interne au flux du PTY sans contrat IPC renderer', async () =
   expect(sender.send).not.toHaveBeenCalled()
 })
 
+it('signale un terminal vivant ouvert dans un worktree ou un de ses sous-dossiers', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const sender = { send: vi.fn(), isDestroyed: () => false }
+  const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/wt/vivant/src', cols: 80, rows: 24 })
+  expect(terminals.hasOpenTerminal('/wt/vivant')).toBe(true)
+  host.emit('event', { type: 'spawned', id, pid: 1 })
+  await started
+
+  expect(terminals.hasOpenTerminal('/wt/vivant')).toBe(true)
+  expect(terminals.hasOpenTerminal('/wt/viv')).toBe(false)
+  expect(terminals.hasOpenTerminal('/wt/autre')).toBe(false)
+  host.emit('event', { type: 'exit', id, exitCode: 0 })
+  expect(terminals.hasOpenTerminal('/wt/vivant')).toBe(false)
+})
+
 it('retient les saisies PTY du worktree restauré et laisse les autres terminaux utilisables', async () => {
   const host = Object.assign(new EventEmitter(), { send: vi.fn() })
   const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
