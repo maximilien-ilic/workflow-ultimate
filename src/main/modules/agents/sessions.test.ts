@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,6 +94,54 @@ it('liste les sessions reprenables sans divulguer les identifiants des CLI', asy
   const result = await call('agents:resumable', {})
   expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ id: codex.id })]))
   expect(JSON.stringify(result)).not.toContain('private-thread')
+})
+
+describe('vision du projet transmise au lancement', () => {
+  const MISSION = '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz lente.\n'
+  const IDLE = '\x1b]7501;state=idle:app=codex\x1b\\'
+  // La vision part dans le collage initial (jamais en argument) : on rend l'invite atteignable et on lit ce qui est collé.
+  const startAndPaste = async (agent: 'claude-code' | 'codex', prompt: string) => {
+    const terminalId = crypto.randomUUID()
+    await call('agents:start', { terminalId, cwd: dir, agent, prompt, ...size })
+    expect(JSON.stringify(spawn.mock.lastCall![0].args)).not.toContain('atelier')
+    emitOutput(terminalId, IDLE)
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    return (writeConfirmed.mock.lastCall![2] as string).slice('\x1b[200~'.length, -'\x1b[201~\r'.length)
+  }
+
+  beforeEach(() => {
+    mkdirSync(join(dir, 'docs'))
+    writeFileSync(join(dir, 'docs', 'MISSION.md'), MISSION)
+    spawn.mockResolvedValue(1)
+  })
+
+  it.each(['claude-code', 'codex'] as const)('place vision et anti-vision avant le prompt de %s', async (agent) => {
+    const prompt = await startAndPaste(agent, 'Corriger le bug')
+    expect(prompt).toContain('Un atelier clair.')
+    expect(prompt).toContain('Une usine à gaz lente.')
+    expect(prompt.indexOf('Une usine à gaz lente.')).toBeLessThan(prompt.indexOf('Corriger le bug'))
+    expect(prompt.endsWith('Corriger le bug')).toBe(true)
+  })
+
+  it('ne transmet aucun caractère de contrôle de la mission à l’agent', async () => {
+    writeFileSync(join(dir, 'docs', 'MISSION.md'), '## Vision\nUn \u0000atelier\u001b[31m clair\n')
+    const prompt = await startAndPaste('codex', 'Corriger')
+    expect(prompt).toContain('Un atelier[31m clair')
+    expect(prompt).not.toContain('\u0000')
+    expect(prompt).not.toContain('\u001b')
+  })
+
+  it('ne change rien sans fichier de mission', async () => {
+    rmSync(join(dir, 'docs'), { recursive: true })
+    expect(await startAndPaste('claude-code', 'Seul')).toBe('Seul')
+  })
+
+  it('n’ajoute aucun prompt sans prompt initial', async () => {
+    const terminalId = crypto.randomUUID()
+    await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size })
+    emitOutput(terminalId, IDLE)
+    expect(writeConfirmed).not.toHaveBeenCalled()
+  })
 })
 
 it('retrouve une session reprenable au-delà des 200 plus récentes quand son id est demandé', async () => {

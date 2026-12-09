@@ -1,0 +1,139 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { _electron, expect, type Page } from '@playwright/test'
+import axe from 'axe-core'
+import { electronOptions, test } from './electron-profile'
+
+const FOCUS_SHORTCUT = 'Control+Shift+M'
+
+async function openProject(page: Page, profileDir: string) {
+  const path = join(profileDir, 'projet')
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-qb', 'main', path])
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
+  await page.reload()
+  await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+}
+
+test('le mode Focus masque tout sauf le terminal actif et se quitte au clavier', async ({ profileDir }) => {
+  mkdirSync(join(profileDir, 'config', 'workflow-ultimate'), { recursive: true })
+  writeFileSync(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'), JSON.stringify({ orcaImport: { seen: true } }))
+  const app = await _electron.launch(electronOptions(profileDir, {
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
+  }))
+  try {
+    const page = await app.firstWindow()
+    await openProject(page, profileDir)
+    await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
+    const agentTab = page.getByRole('tab', { name: /Claude Code · projet/ })
+    await expect(agentTab).toContainText('attend une réponse')
+    await page.keyboard.press('Control+Shift+D')
+    await expect(page.locator('.terminal-pane')).toHaveCount(2)
+
+    const hidden = [
+      page.getByRole('navigation', { name: 'Espaces de travail' }),
+      page.getByRole('navigation', { name: 'Actions de l’atelier' }),
+      page.getByRole('complementary', { name: 'Barre latérale' }),
+      page.getByRole('tablist', { name: 'Onglets de terminaux' }),
+    ]
+    for (const area of hidden) await expect(area).toBeVisible()
+
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    const active = page.locator('.terminal-pane[data-active="true"]')
+    await expect(active).toBeVisible()
+    await expect(page.locator('.terminal-pane:visible')).toHaveCount(1)
+    for (const area of hidden) await expect(area).toBeHidden()
+    await expect(active.locator('.xterm-helper-textarea')).toBeFocused()
+
+    // La palette reste disponible depuis le mode Focus.
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await expect(palette).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette).toBeHidden()
+    await expect(page.locator('.shell[data-focus-mode]')).toBeVisible()
+
+    // Pas de barre de défilement ajoutée par le mode.
+    const overflow = await page.locator('.shell').evaluate((shell) =>
+      [shell, ...shell.querySelectorAll('.shell-panes, .shell-center, .atelier-workspace, .terminal-area, .terminal-tab')]
+        .filter((el) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth).map((el) => el.className))
+    expect(overflow).toEqual([])
+
+    await page.evaluate((source) => (0, eval)(source), axe.source)
+    const violations = await page.evaluate(async () => {
+      const { violations } = await (window as Window & { axe: typeof axe }).axe.run(document)
+      return violations.filter(({ impact, id }) => impact === 'serious' || impact === 'critical' || id === 'color-contrast').map(({ id }) => id)
+    })
+    expect(violations).toEqual([])
+
+    // Le même raccourci quitte le mode, depuis le terminal.
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    for (const area of hidden) await expect(area).toBeVisible()
+    await expect(page.locator('.terminal-pane:visible')).toHaveCount(2)
+
+    // Un bouton visible quitte le mode à la souris et rend le focus au terminal.
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(hidden[0]).toBeHidden()
+    const exit = page.getByRole('button', { name: 'Quitter le mode Focus' })
+    await exit.click()
+    for (const area of hidden) await expect(area).toBeVisible()
+    await expect(exit).toBeHidden()
+    await expect(page.locator('.terminal-pane[data-active="true"] .xterm-helper-textarea')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Quitter le mode Focus' })).toHaveCount(0)
+
+    // Ctrl+Shift+Z (rétablir) dans un champ de texte ne touche pas au mode.
+    await page.keyboard.press('Control+Alt+Shift+K')
+    const composer = page.getByRole('dialog', { name: 'Composer un prompt' })
+    await expect(composer).toBeVisible()
+    await composer.getByRole('textbox').first().fill('texte')
+    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('Control+Shift+Z')
+    await expect(composer).toBeVisible()
+    await expect(hidden[0]).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(composer).toBeHidden()
+
+    // Échap quitte le mode hors du terminal ; dans le terminal il reste pour l'agent.
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(hidden[0]).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(hidden[0]).toBeHidden()
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await page.keyboard.press('Escape')
+    await expect(hidden[0]).toBeVisible()
+
+    // Aller dans un autre espace quitte le mode.
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(hidden[0]).toBeHidden()
+    await page.keyboard.press('Control+Shift+G')
+    await expect(page.getByRole('region', { name: 'Diff du worktree' })).toBeVisible()
+    await expect(page.locator('.shell[data-focus-mode]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(hidden[0]).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('le raccourci du mode Focus se règle et le main accepte la quête', async ({ profileDir }) => {
+  mkdirSync(join(profileDir, 'config', 'workflow-ultimate'), { recursive: true })
+  writeFileSync(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'),
+    JSON.stringify({ orcaImport: { seen: true }, keybindings: { 'shell.focus-mode': 'Ctrl+Alt+Shift+Z' } }))
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await openProject(page, profileDir)
+    await page.keyboard.press('Control+Shift+T')
+    const bar = page.getByRole('navigation', { name: 'Espaces de travail' })
+    await expect(page.locator('.terminal-pane')).toBeVisible()
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(bar).toBeVisible()
+    await page.keyboard.press('Control+Alt+Shift+Z')
+    await expect(bar).toBeHidden()
+    await expect(page.evaluate(() => window.wu.invoke('shell:focusQuest', { terminalId: null }))).resolves.toBeNull()
+    await expect(page.evaluate(() => window.wu.invoke('shell:focusQuest', { terminalId: 'pas-un-uuid' }))).rejects.toThrow()
+  } finally {
+    await app.close()
+  }
+})

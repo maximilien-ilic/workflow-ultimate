@@ -155,6 +155,8 @@ export function ShellLayout({
   leftPanel,
   rightPanel,
   page,
+  focusMode,
+  onLeaveFocusMode,
   notice,
   selection,
   showAtelier,
@@ -166,6 +168,8 @@ export function ShellLayout({
   leftPanel?: ReactNode
   rightPanel?: ReactNode
   page: WorkspacePage
+  focusMode?: boolean
+  onLeaveFocusMode?: () => void
   notice?: ReactNode
   selection?: WorktreeSelection
   showAtelier: () => void
@@ -173,7 +177,7 @@ export function ShellLayout({
   searchSessions?: ComponentProps<typeof CommandPalette>['searchSessions']
 }) {
   const { settings, ready, error, update, appearance } = settingsState
-  const { background, liveBackground, panelOpacity } = appearance
+  const { background, liveBackground, panelOpacity, density } = appearance
   const themeBackground = useSyncExternalStore(subscribeTheme, getThemeBackground)
   const shell = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -190,6 +194,11 @@ export function ShellLayout({
     recolor()
     return subscribeTheme(recolor)
   }, [panelOpacity])
+  useLayoutEffect(() => {
+    // Les dialogues Radix sont hors de .shell : la densité se pose sur la racine du document.
+    document.documentElement.dataset.density = density
+    return () => { delete document.documentElement.dataset.density }
+  }, [density])
   const atelierButton = useRef<HTMLButtonElement>(null)
   const previousPage = useRef(page)
   const panelButtons = useRef<Record<Side, HTMLButtonElement | null>>({ left: null, right: null })
@@ -273,7 +282,7 @@ export function ShellLayout({
   )
 
   return (
-    <div className="shell" ref={shell}>
+    <div className="shell" ref={shell} data-focus-mode={focusMode || undefined}>
       <BackgroundCanvas kind={background === themeChoice ? themeBackground : background} live={liveBackground && page !== 'city'} />
       <BackgroundGrain />
       {page !== 'city' && <EffectLayer appearance={appearance} />}
@@ -336,6 +345,9 @@ export function ShellLayout({
         <div className="shell-center">
           {error && <p role="alert" className="shell-error">{error}</p>}
           {notice}
+          {focusMode && <button type="button" className="focus-exit" onClick={onLeaveFocusMode}>
+            Quitter le mode Focus
+          </button>}
           {children}
         </div>
         {layout.right.visible && rightPanel && panel('right', rightPanel)}

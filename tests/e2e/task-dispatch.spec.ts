@@ -136,6 +136,28 @@ test('n’envoie pas le prompt sur l’écran de confiance du dossier, puis l’
   }
 })
 
+test('transmet la vision et l’anti-vision du projet à l’agent lancé', async () => {
+  const { app, page, projectId, promptFile } = await launchTaskProject((repo) => {
+    mkdirSync(join(repo, 'docs'))
+    writeFileSync(join(repo, 'docs', 'MISSION.md'), '## Vision\nUn atelier clair.\n\n## Anti-vision\nUne usine à gaz lente.\n')
+    execFileSync('git', ['-C', repo, 'add', 'docs'])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Mission'])
+  })
+  try {
+    await page.evaluate((id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Tester la vision', body: '' }), projectId)
+    const board = await openBoard(page)
+    await sendToCodex(board)
+    await expect(board.getByRole('region', { name: 'En cours' }).getByText('Tester la vision')).toBeVisible()
+    await expect.poll(() => existsSync(promptFile)).toBe(true)
+    const prompt = readFileSync(promptFile, 'utf8')
+    expect(prompt).toContain('Un atelier clair.')
+    expect(prompt).toContain('Une usine à gaz lente.')
+    expect(prompt.indexOf('Une usine à gaz lente.')).toBeLessThan(prompt.indexOf('Tester la vision'))
+  } finally {
+    await app.close()
+  }
+})
+
 test('évalue la tâche, laisse modifier l’effort et enregistre le choix avec la session', async () => {
   const { app, page, projectId } = await launchTaskProject()
   try {

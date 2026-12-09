@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -6,8 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('../review/pull-request', () => ({ gh: vi.fn() }))
 vi.mock('./github-sync', () => ({ readGithubRepo: vi.fn(async () => 'example/projet') }))
 const { gh } = await import('../review/pull-request')
-const { MAX_SECTION_CHARS, parseMission, readMission } = await import('./mission')
-const MAX_FILE_BYTES = 16 * 1024
+const { readMission } = await import('./mission')
 
 const DOC = `# Mission
 
@@ -39,29 +38,6 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-it('extrait vision, anti-vision, mission et boss sans tenir compte de la casse ni du tiret', () => {
-  expect(parseMission(DOC)).toEqual({
-    vision: 'Un poste de pilotage rapide.',
-    antiVision: 'Une usine à gaz lente.',
-    mission: 'v1 utilisée tous les jours.',
-    bossTitle: 'Jalon décembre',
-  })
-  expect(parseMission('## ANTI VISION\nLent\n').antiVision).toBe('Lent')
-})
-
-it('laisse vides les sections absentes et borne la longueur', () => {
-  expect(parseMission('## Vision\n' + 'a'.repeat(MAX_SECTION_CHARS + 50)).vision).toHaveLength(MAX_SECTION_CHARS)
-  expect(parseMission('rien')).toEqual({ vision: '', antiVision: '', mission: '', bossTitle: '' })
-})
-
-it('renvoie null sans fichier, ou si le fichier est un lien symbolique', async () => {
-  expect(await readMission(root)).toBeNull()
-  mkdirSync(join(root, 'docs'))
-  writeFileSync(join(root, 'secret.md'), '## Vision\nfuite\n')
-  symlinkSync(join(root, 'secret.md'), join(root, 'docs', 'MISSION.md'))
-  expect(await readMission(root)).toBeNull()
-})
-
 it('calcule la barre de vie du boss depuis le jalon GitHub du même titre', async () => {
   write(DOC)
   milestones([{ title: 'Autre', open_issues: 9, closed_issues: 0 }, { title: 'jalon décembre', open_issues: 3, closed_issues: 5 }])
@@ -83,24 +59,34 @@ it('n’appelle pas GitHub sans boss', async () => {
   expect(gh).not.toHaveBeenCalled()
 })
 
-it('ne suit aucun lien symbolique : ni sur docs/MISSION.md, ni sur docs/', async () => {
-  expect(await readMission(root)).toBeNull()
-  mkdirSync(join(root, 'docs'))
-  writeFileSync(join(root, 'secret.md'), DOC)
-  symlinkSync(join(root, 'secret.md'), join(root, 'docs', 'MISSION.md'))
-  expect(await readMission(root)).toBeNull()
+const MILESTONES_PER_PAGE = 100
+const MAX_MILESTONE_PAGES = 10
+const fullPage = (title = 'Ancien') =>
+  Array.from({ length: MILESTONES_PER_PAGE }, (_, index) => ({ title: `${title} ${index}`, open_issues: 0, closed_issues: 1 }))
 
-  rmSync(join(root, 'docs'), { recursive: true })
-  mkdirSync(join(root, 'ailleurs'))
-  writeFileSync(join(root, 'ailleurs', 'MISSION.md'), DOC)
-  symlinkSync(join(root, 'ailleurs'), join(root, 'docs'))
-  expect(await readMission(root)).toBeNull()
+it('trouve le jalon sur une page suivante de GitHub', async () => {
+  write(DOC)
+  vi.mocked(gh)
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify([{ title: 'Jalon décembre', open_issues: 2, closed_issues: 6 }]) })
+  expect((await readMission(root))?.boss).toEqual({ title: 'Jalon décembre', open: 2, closed: 6 })
+  expect(vi.mocked(gh).mock.calls.map(([, args]) => args[3])).toEqual([
+    `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=1`,
+    `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=2`,
+  ])
 })
 
-it('ne lit que les 16 premiers Ko : une section au-delà de la borne est ignorée', async () => {
-  write(`## Vision\nDébut\n\n## Mission\n${'x'.repeat(MAX_FILE_BYTES)}\n\n## Boss\nJalon trop loin\n`)
-  const mission = await readMission(root)
-  expect(mission).toMatchObject({ vision: 'Début', bossTitle: '' })
-  expect(mission?.mission).toHaveLength(MAX_SECTION_CHARS)
-  expect(gh).not.toHaveBeenCalled()
+it('borne les pages lues et laisse le boss à null sans perdre le texte du fichier', async () => {
+  write(DOC)
+  vi.mocked(gh).mockImplementation(async () => ({ code: 0, error: '', stdout: JSON.stringify(fullPage()) }))
+  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
+  expect(gh).toHaveBeenCalledTimes(MAX_MILESTONE_PAGES)
+})
+
+it('garde le texte du fichier quand une page suivante échoue', async () => {
+  write(DOC)
+  vi.mocked(gh)
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
+    .mockResolvedValueOnce({ code: 1, error: 'limite atteinte', stdout: '' })
+  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
 })

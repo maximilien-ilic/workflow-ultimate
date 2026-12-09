@@ -215,6 +215,8 @@ export const ipcRequestSchemas = {
   // Lien cliqué dans un terminal : ouvert dans le navigateur du système, http(s) seulement.
   'shell:kdePalette': z.object({}).strict(),
   'shell:openUrl': z.object({ url: z.url({ protocol: /^https?$/ }).max(4096) }).strict(),
+  // Mode Focus : terminal de la quête en cours, ou null à la sortie du mode.
+  'shell:focusQuest': z.object({ terminalId: z.uuid().nullable() }).strict(),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -559,6 +561,7 @@ interface IpcResponses {
   'palette:searchSessions': SessionSearchResult
   'shell:kdePalette': KdePalette
   'shell:openUrl': null
+  'shell:focusQuest': null
   'agents:start': AgentSession
   'agents:resume': AgentSession
   'agents:list': AgentSession[]

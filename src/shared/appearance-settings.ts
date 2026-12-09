@@ -44,6 +44,9 @@ export const snowModes = {
   never: 'Jamais',
 } as const
 
+export const densityLabels = { compact: 'Compacte', comfortable: 'Confortable' } as const
+export type Density = keyof typeof densityLabels
+
 export const minTerminalOpacity = 70
 export const minPanelOpacity = 74
 export const maxOpacity = 100
@@ -61,7 +64,9 @@ export const appearanceSchema = z.object({
   snow: z.enum(Object.keys(snowModes) as (keyof typeof snowModes)[]).optional().catch(undefined),
   effect: z.enum([themeChoice, ...effects]).optional().catch(undefined),
   effectIntensity: z.number().int().min(minEffectIntensity).max(maxEffectIntensity).optional().catch(undefined),
-}).transform(({ background, terminalOpacity, panelOpacity, liveBackground, snow, effect, effectIntensity }) => ({
+  density: z.enum(Object.keys(densityLabels) as Density[]).optional().catch(undefined),
+  ligatures: z.boolean().optional().catch(undefined),
+}).transform(({ background, terminalOpacity, panelOpacity, liveBackground, snow, effect, effectIntensity, density, ligatures }) => ({
   ...(background !== undefined && { background }),
   ...(terminalOpacity !== undefined && { terminalOpacity }),
   ...(panelOpacity !== undefined && { panelOpacity }),
@@ -69,6 +74,8 @@ export const appearanceSchema = z.object({
   ...(snow !== undefined && { snow }),
   ...(effect !== undefined && { effect }),
   ...(effectIntensity !== undefined && { effectIntensity }),
+  ...(density !== undefined && { density }),
+  ...(ligatures !== undefined && { ligatures }),
 })).optional().catch(undefined)
 
 export type Appearance = NonNullable<z.output<typeof appearanceSchema>>
@@ -81,4 +88,6 @@ export const defaultAppearance: Required<Appearance> = {
   snow: 'auto',
   effect: themeChoice,
   effectIntensity: 60,
+  density: 'compact',
+  ligatures: false,
 }

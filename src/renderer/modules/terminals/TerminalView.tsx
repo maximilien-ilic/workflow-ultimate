@@ -17,12 +17,14 @@ import { ansiColors } from './ansi-colors'
 import { writeChunks } from './chunks'
 import { unseen } from './unseen'
 import { localLinks } from './local-links'
+import { ligatureRanges } from './ligatures'
 
 type Props = {
   id: string
   cwd: string
   active: boolean
   opacity: number
+  ligatures: boolean
   header?: ReactNode
   focusRequest: number
   onFocus: () => void
@@ -85,7 +87,7 @@ function terminalTheme(opacity: number): ITheme {
   }
 }
 
-export function TerminalView({ id, cwd, active, opacity, header, focusRequest, onFocus }: Props) {
+export function TerminalView({ id, cwd, active, opacity, ligatures, header, focusRequest, onFocus }: Props) {
   const pane = useRef<HTMLDivElement>(null)
   const lastFocusRequest = useRef(focusRequest)
   const container = useRef<HTMLDivElement>(null)
@@ -301,6 +303,18 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
   }, [opacity])
 
   useEffect(() => {
+    const term = termRef.current
+    if (!term || !ligatures) return
+    // shortcut: les assembleurs de caractères de xterm ne servent qu'au rendu WebGL ; sans WebGL (ou après une perte
+    // de contexte) l'interrupteur ne change rien et ne le signale pas. À revoir si le rendu DOM devient courant.
+    const joiner = term.registerCharacterJoiner(ligatureRanges)
+    return () => {
+      // Au démontage, l'effet de création a déjà détruit le terminal : il n'y a plus rien à nettoyer.
+      if (termRef.current === term) term.deregisterCharacterJoiner(joiner)
+    }
+  }, [ligatures])
+
+  useEffect(() => {
     const requested = lastFocusRequest.current !== focusRequest
     lastFocusRequest.current = focusRequest
     if (active && (requested || !pane.current?.contains(document.activeElement))) {
@@ -309,7 +323,7 @@ export function TerminalView({ id, cwd, active, opacity, header, focusRequest, o
   }, [active, focusRequest])
 
   return (
-    <div ref={pane} className="terminal-pane" data-active={active} onFocus={onFocus}
+    <div ref={pane} className="terminal-pane" data-active={active} data-ligatures={ligatures} onFocus={onFocus}
       style={{ '--terminal-opacity': `${opacity}%` } as CSSProperties}>
       {header}
       {searching && (
