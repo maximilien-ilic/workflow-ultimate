@@ -47,7 +47,7 @@ function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done', 
 const storedPullRequest = (status: 'review' | 'done', { number, ci }: TaskPullRequest) =>
   status === 'done' ? [number, ci] : [null, null]
 
-export type PullRequestChange = (branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null) => void
+export type PullRequestChange = (projectId: string, branch: string, pr: TaskPullRequest | undefined, previous: TaskPullRequest | null) => void
 
 export function createTaskTransitions(
   db: DatabaseSync,
@@ -78,7 +78,7 @@ export function createTaskTransitions(
       if (cache.size > MAX_CACHED_PULL_REQUESTS) cache.delete(cache.keys().next().value!)
     }
     const changed = previous?.number !== pr?.number || previous?.state !== pr?.state || previous?.ci !== pr?.ci
-    if (changed) onPullRequestChange(task.branch, pr, previous)
+    if (changed) onPullRequestChange(task.projectId, task.branch, pr, previous)
     return changed
   }
 

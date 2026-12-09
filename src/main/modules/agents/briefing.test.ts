@@ -109,7 +109,7 @@ it('le briefing garde le résumé et les quêtes quand GitHub répond mal', asyn
 
 const insertSession = (cwd: string, state: string, id = `${cwd}-id`, at = now) =>
   db.prepare('INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'codex', cwd, state, at, at)
-const pr = (number: number) => ({ number, state: 'MERGED', url: `https://github.com/example/projet/pull/${number}`, ci: null }) as never
+const pr = (number: number, ci: string | null = null) => ({ number, state: 'MERGED', url: `https://github.com/example/projet/pull/${number}`, ci }) as never
 
 it('le bilan du soir ne garde que les agents et les PR du projet, sans rien écrire', async () => {
   const activity = setup()
@@ -125,8 +125,9 @@ it('le bilan du soir ne garde que les agents et les PR du projet, sans rien écr
   createTasks(db).create(projectId, { title: 'Autre', body: '' })
   createTasks(db).create(otherProjectId, { title: 'Levier de B', body: '' })
   db.prepare("UPDATE tasks SET agent_branch = 'feat/1-x' WHERE project_id = ? AND title = 'Autre'").run(projectId)
-  activity.recordPullRequest('feat/1-x', pr(7), null)
-  activity.recordPullRequest('feat/2-y', pr(8), null)
+  activity.recordPullRequest(projectId, 'feat/1-x', pr(7), null)
+  activity.recordPullRequest(otherProjectId, 'feat/1-x', pr(7), null)
+  activity.recordPullRequest(otherProjectId, 'feat/2-y', pr(8), null)
   for (const [cwd, state] of [['/w/agent-attend', 'waiting'], ['/w/agent-casse', 'error'], ['/w/b/attend-b', 'waiting']] as const)
     insertSession(cwd, state)
   insertSession('/w/vieux', 'waiting', 'vieux', 1)
@@ -144,6 +145,18 @@ it('le bilan du soir ne garde que les agents et les PR du projet, sans rien écr
   ].join('\n'))
   expect(writeDailyNote).not.toHaveBeenCalled()
   expect(dailyNotePath).toHaveBeenCalledWith(db, projectId, '2026-12-08')
+})
+
+it('n’attribue pas une PR historique sans projet, que le résumé d’absence garde avec sa CI', async () => {
+  const activity = setup()
+  createTasks(db).create(projectId, { title: 'Tâche', body: '' })
+  db.prepare("UPDATE tasks SET agent_branch = 'feat/1-x' WHERE project_id = ?").run(projectId)
+  db.prepare("INSERT INTO activity_log (at, kind, subject) VALUES (?, 'pr', 'PR #7 fusionnée (feat/1-x)')").run(now)
+  activity.recordPullRequest(otherProjectId, 'feat/1-x', pr(8, 'pass'), null)
+
+  expect((await call<EveningReview>('briefing:evening', { projectId })).done).toEqual([])
+  expect((await call<EveningReview>('briefing:evening', { projectId: otherProjectId })).done).toEqual(['PR #8 fusionnée (feat/1-x)'])
+  expect((await call<MorningBriefing>('briefing:morning', { projectId })).away.counts).toMatchObject({ pr: 2, ci: 1 })
 })
 
 const NOTE = '/coffre/Journal/2026-12-08.md'
