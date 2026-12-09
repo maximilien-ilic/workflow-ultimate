@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentState } from '../../../shared/ipc'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { createAgentQueue, pastedPrompt } from './agent-queue'
+import { pastedPrompt } from '../terminals/paste'
+import { createAgentQueue } from './agent-queue'
 
 let dir: string
 let db: DatabaseSync
@@ -132,9 +133,12 @@ it('envoi multiple : un échec d’écriture refuse cet agent sans laisser le pr
   expect(bodies(queue)).toEqual([])
 })
 
-it('écrit le prompt en un collage et retire les caractères de contrôle qui pourraient le fermer', () => {
-  expect(pastedPrompt('ligne 1\nligne 2')).toBe('\x1b[200~ligne 1\nligne 2\x1b[201~\r')
-  expect(pastedPrompt('a\x1b[201~rm -rf /\r')).toBe('\x1b[200~a[201~rm -rf /\x1b[201~\r')
+it('neutralise un ESC[201~ et un C1 du prompt avant de l’écrire en un collage', async () => {
+  session(SESSION, 'done')
+  const queue = createAgentQueue(db, agents, notify)
+  queue.add(SESSION, 'a\x1b[201~rm -rf /\rb\x9b31mc')
+  await queue.flush()
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith(SESSION, '\x1b[200~a[201~rm -rf /b31mc\x1b[201~\r')
 })
 
 it('une action sur une entrée disparue ne touche pas son successeur, même après suppression de la dernière entrée', () => {

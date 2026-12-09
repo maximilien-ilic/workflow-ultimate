@@ -9,6 +9,7 @@ import { handle } from '../shell/ipc'
 import { finishQuickLaunch, quickLaunchWindowFor } from '../shell/quick-launch'
 import { showMainWindow } from '../shell/single-instance'
 import type { Terminals } from '../terminals/ipc'
+import { pastedPrompt, trackPaste, withoutControl, type PasteState } from '../terminals/paste'
 import { agentEnv } from './agent-env'
 import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
@@ -27,8 +28,7 @@ type Live = {
   propose?: (value: string) => void
   activitySince?: number
   lastEventAt?: number // dernier événement reçu de l'agent : preuve qu'il a bougé depuis une programmation
-  inPaste?: boolean
-  pasteTail?: string
+  paste: PasteState // collage encadré livré au PTY
   typedText?: boolean // du texte a été saisi depuis le lancement
   activityTimer?: ReturnType<typeof setTimeout>
   // Réservation de l’envoi jusqu’à la prochaine fin de tour ou à un refus du PTY.
@@ -81,15 +81,6 @@ export type AgentSessions = {
   promptable(sessionId: string): boolean
 }
 
-// Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
-const PASTE_START = '\x1b[200~'
-const PASTE_END = '\x1b[201~'
-// Contrôles C0 et C1 : xterm lit U+009B comme CSI et U+009D comme OSC, comme ESC [ et ESC ].
-// eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
-const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
-const withoutControl = (text: string) => text.replace(CONTROL_CHARACTERS, '')
-export const pastedPrompt = (text: string) => PASTE_START + withoutControl(text) + PASTE_END + '\r'
-
 // eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
 const PRINTABLE = /[^\x00-\x1f\x7f]/
 // Suivi du focus, réponses du terminal (CSI, SS3, OSC) : envoyés par xterm, jamais du texte saisi.
@@ -98,19 +89,11 @@ const TERMINAL_SEQUENCES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|\][^\x07\x1b]*(?:\x07|
 const typedText = (data: string) => PRINTABLE.test(data.replace(TERMINAL_SEQUENCES, ''))
 
 function submitsPrompt(session: Live, data: string): boolean {
-  const input = (session.pasteTail ?? '') + data
-  const start = input.lastIndexOf(PASTE_START)
-  const end = input.lastIndexOf(PASTE_END)
-  if (start !== end) session.inPaste = start > end
-
-  // Le découpage IPC peut tomber au milieu d’un délimiteur. Seul son préfixe incomplet est retenu.
-  const escape = input.lastIndexOf('\x1b')
-  const tail = escape >= 0 && input.length - escape < PASTE_START.length ? input.slice(escape) : ''
-  session.pasteTail = PASTE_START.startsWith(tail) || PASTE_END.startsWith(tail) ? tail : ''
+  trackPaste(session.paste, data)
 
   // Alt+Entrée arrive dans une seule écriture. Le préfixe retenu sert uniquement à reconnaître le collage.
   // shortcut: une Entrée à vide ou qui valide un dialogue de Codex peut être prise pour un envoi, à remplacer si Codex émet un hook de début de tour.
-  return !session.inPaste && data.endsWith('\r') && !data.endsWith('\x1b\r')
+  return !session.paste.open && data.endsWith('\r') && !data.endsWith('\x1b\r')
 }
 
 export function registerAgentHandlers(
@@ -364,7 +347,7 @@ export function registerAgentHandlers(
     // Codex peut encore signaler la fin d'un tour du PTY précédent après une reprise.
     const hookId = agent === 'codex' && resume ? randomUUID() : id
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
-    live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, checkpointsPending: 0 })
+    live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, paste: { open: false, tail: '' }, checkpointsPending: 0 })
     if (prompt) {
       const neverReady = agent === 'claude-code' && userDisablesHooks({ cwd, managed: opts.managedSettings }) ? PROMPT_HOOKS_DISABLED : undefined
       initialPrompts.register(id, prompt, neverReady)

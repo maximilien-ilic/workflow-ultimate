@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { agentLabel } from '../../../shared/agent-label'
 import type { ReviewComment } from '../../../shared/ipc'
 import type { AgentKind } from '../agents/socket'
+import { pastedPrompt } from '../terminals/paste'
 import type { ReviewFinding } from './reviewer'
 
 type Worktree = { projectId: string; worktreePath: string }
@@ -16,7 +17,7 @@ function agentMessage(comments: ReviewComment[]): string {
     return `${singleLine(path)}:${line} (${side ? sideLabel[side] : 'côté indéterminé'}) — ${attribution}${singleLine(body)}`
   })
   // Les retours à la ligne restent dans le collage. Une seule touche Entrée soumet le lot.
-  return `\x1b[200~Commentaires de revue :\n${lines.join('\n')}\x1b[201~\r`
+  return pastedPrompt(`Commentaires de revue :\n${lines.join('\n')}`)
 }
 
 export function createReviewComments(db: DatabaseSync) {
