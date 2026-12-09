@@ -344,3 +344,54 @@ it("présente les rappels : l'agent attendu s'ouvre au clic, les quêtes ramène
   expect(mocks.showWindow).toHaveBeenCalledWith(target)
   expect(mocks.shown).toHaveBeenCalledTimes(2)
 })
+
+// Fenêtre dont le focus et l'existence changent pendant la résolution du nom de projet.
+const changingWindow = () => {
+  const state = { focused: false, destroyed: false }
+  const mainWindow = {
+    isDestroyed: () => state.destroyed,
+    isFocused: () => state.focused,
+    on: () => {},
+    webContents: { send: mocks.send, isLoadingMainFrame: () => false, on: () => {} },
+  } as never
+  return { state, mainWindow }
+}
+const pendingProject = () => {
+  let resolve!: (name: string) => void
+  projectName.mockReturnValueOnce(new Promise<string>((done) => { resolve = done }))
+  return resolve
+}
+
+it('ne notifie pas, sans son, si la fenêtre a pris le focus pendant la résolution du nom de projet', async () => {
+  const { state, mainWindow } = changingWindow()
+  const resolve = pendingProject()
+  registerAgentDesktop(mainWindow, publishNtfy, projectName)(session)
+  state.focused = true
+  resolve('alpha')
+  await flush()
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  expect(mocks.send).not.toHaveBeenCalled()
+})
+
+it('ne notifie pas si la fenêtre a été détruite pendant la résolution du nom de projet', async () => {
+  const { state, mainWindow } = changingWindow()
+  const resolve = pendingProject()
+  registerAgentDesktop(mainWindow, publishNtfy, projectName)({ ...session, state: 'error' })
+  state.destroyed = true
+  resolve('alpha')
+  await flush()
+  expect(mocks.notifications).not.toHaveBeenCalled()
+})
+
+it('notifie avec le nom du projet et ouvre le bon terminal si la fenêtre reste en arrière-plan', async () => {
+  const { mainWindow } = changingWindow()
+  const resolve = pendingProject()
+  registerAgentDesktop(mainWindow, publishNtfy, projectName)(session)
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  resolve('alpha')
+  await flush()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '◐ Claude Code attend une réponse', body: 'alpha' })
+  ;(mocks.notifications.mock.calls[0]?.[1] as EventEmitter).emit('click')
+  expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
+})
