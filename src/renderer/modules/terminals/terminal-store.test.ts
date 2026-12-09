@@ -88,3 +88,27 @@ it('ne sélectionne aucun volet étranger quand tous ceux du groupe sont fermés
   terminalStore.showFirstPane(['volet-fermé', 'autre-volet-fermé'])
   expect(terminalStore.activePane()).toBe(before)
 })
+
+it('traite une notification reçue pendant la restauration après avoir trouvé son volet de repli', async () => {
+  let resolveWorkspace!: (value: { layout: TerminalLayout; livePanes: string[]; historyPanes: string[] }) => void
+  const invoke = vi.fn((channel: string) =>
+    channel === 'terminal:workspace'
+      ? new Promise<{ layout: TerminalLayout; livePanes: string[]; historyPanes: string[] }>((resolve) => {
+          resolveWorkspace = resolve
+        })
+      : Promise.resolve(history),
+  )
+  vi.stubGlobal('window', { wu: { invoke } })
+  const { restoreTerminalWorkspace, terminalStore } = await import('./terminal-store')
+  const restoring = restoreTerminalWorkspace()
+
+  terminalStore.showFirstPane(['notification-fermée', restoredPane])
+  resolveWorkspace({
+    layout: { ...layout, tabs: layout.tabs.map((tab) => ({ ...tab, activePane: livePane })) },
+    livePanes: [livePane],
+    historyPanes: [restoredPane],
+  })
+  await restoring
+
+  expect(terminalStore.activePane()).toBe(restoredPane)
+})
