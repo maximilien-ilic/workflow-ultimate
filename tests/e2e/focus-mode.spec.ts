@@ -178,3 +178,80 @@ test('le mode Focus masque la proposition de gabarit ouverte et la retrouve à l
     await app.close()
   }
 })
+
+function initRepo(path: string) {
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-qb', 'main', path])
+  execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
+}
+
+const proposedProjects = (page: Page) =>
+  page.evaluate(() => (JSON.parse(localStorage.getItem('wu.template-proposed') ?? '[]') as string[]).length)
+
+const AUTOMATIC_PROPOSAL_SETTLE_MS = 1_000
+const SEEN_SETTINGS = JSON.stringify({ orcaImport: { seen: true } })
+
+async function launchWithProject(profileDir: string, name: string) {
+  mkdirSync(join(profileDir, 'config', 'workflow-ultimate'), { recursive: true })
+  writeFileSync(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'), SEEN_SETTINGS)
+  const repo = join(profileDir, name)
+  initRepo(repo)
+  const app = await _electron.launch(electronOptions(profileDir))
+  const page = await app.firstWindow()
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+  await page.reload()
+  return { app, page }
+}
+
+test('« Proposer le gabarit » sort du mode Focus pour montrer la proposition', async ({ profileDir }) => {
+  const { app, page } = await launchWithProject(profileDir, 'premier')
+  try {
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    const template = page.getByRole('region', { name: 'Gabarit du projet' })
+    await template.getByRole('button', { name: 'Plus tard' }).click()
+    await page.keyboard.press('Control+Shift+T')
+    await expect(page.locator('.terminal-pane')).toBeVisible()
+    const bar = page.getByRole('navigation', { name: 'Espaces de travail' })
+
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(bar).toBeHidden()
+    await page.keyboard.press('Control+Shift+P')
+    const search = page.getByRole('combobox', { name: 'Rechercher une commande' })
+    await search.fill('Proposer le gabarit du projet')
+    await search.press('Enter')
+    await expect(bar).toBeVisible()
+    await expect(template).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('une proposition automatique arrivée en mode Focus n’est marquée qu’une fois affichée', async ({ profileDir }) => {
+  const { app, page } = await launchWithProject(profileDir, 'premier')
+  try {
+    const second = join(profileDir, 'second')
+    initRepo(second)
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), second)
+    await page.reload()
+    const branches = page.getByRole('treeitem', { name: 'main', exact: true })
+    await branches.first().click()
+    await page.keyboard.press('Control+Shift+T')
+    await expect(page.locator('.terminal-pane')).toBeVisible()
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' })).toBeHidden()
+    // Sélection d'un projet pendant le mode Focus : la section reste masquée, donc rien n'est marqué.
+    const before = await proposedProjects(page)
+    // getByRole ignore les éléments masqués : on vise l'arbre par son sélecteur.
+    await page.locator('[role="treeitem"][aria-level="2"]').last().evaluate((item) => (item as HTMLElement).click())
+    const template = page.getByRole('region', { name: 'Gabarit du projet' })
+    await expect(template).toBeHidden()
+    // shortcut: attente fixe, la proposition n'a aucun signal visible tant que la section est masquée ; à remplacer si un signal existe.
+    await page.waitForTimeout(AUTOMATIC_PROPOSAL_SETTLE_MS)
+    expect(await proposedProjects(page)).toBe(before)
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(template).toBeVisible()
+    await expect.poll(() => proposedProjects(page)).toBe(before + 1)
+  } finally {
+    await app.close()
+  }
+})

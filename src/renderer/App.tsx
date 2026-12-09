@@ -175,7 +175,8 @@ export function App() {
       notice={<>
         {picker.source === 'atelier' && picker.messages.length > 0 &&
           <p className="shell-error" role="alert">{picker.messages.join(' · ')}</p>}
-        <ProjectTemplate project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
+        <ProjectTemplate project={selection?.project} select={workspace.select} refresh={workspace.refresh}
+          focusMode={focusMode} leaveFocusMode={leaveFocusMode} />
         {sessionError && <p className="shell-error" role="alert">{sessionError}</p>}
       </>}
       leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
