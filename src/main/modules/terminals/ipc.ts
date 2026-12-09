@@ -277,5 +277,6 @@ export function registerTerminalHandlers(host: PtyHost) {
       })
     },
     processId: (id: string) => processIds.get(id),
+    list: () => [...owners].map(([id, { cwd }]) => ({ id, cwd, pid: processIds.get(id) ?? null })),
   }
 }

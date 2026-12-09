@@ -1,0 +1,101 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLI_HELP, parseCli, runCli } from './cli'
+import { startCliSocket } from './cli-server'
+
+const packaged = (...args: string[]) => parseCli(['/opt/wu/workflow-ultimate', ...args], {}, false)
+
+describe('parseCli', () => {
+  it.each([
+    [['projects', 'list'], { command: 'projects.list' }],
+    [['terminals', 'list'], { command: 'terminals.list' }],
+    [['worktrees', 'list'], { command: 'worktrees.list' }],
+    [['worktrees', 'list', '--project', 'p1'], { command: 'worktrees.list', projectId: 'p1' }],
+    [['tasks', 'list', '--project=p1'], { command: 'tasks.list', projectId: 'p1' }],
+    [['--enable-logging', 'tasks', 'list'], { command: 'tasks.list' }],
+  ])('lit la commande %j', (args, request) => {
+    expect(packaged(...args)).toEqual({ request })
+  })
+
+  it('lit la session de l’agent courant dans WU_SESSION_ID', () => {
+    const argv = ['/opt/wu/workflow-ultimate', 'context']
+    expect(parseCli(argv, { WU_SESSION_ID: 's1' }, false)).toEqual({ request: { command: 'context', sessionId: 's1' } })
+    expect(parseCli(argv, {}, false)).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
+  })
+
+  it('saute le script de l’appli en développement', () => {
+    const argv = ['/usr/bin/electron', '--inspect=0', 'out/main/index.js', '--user-data-dir=/p', 'projects', 'list']
+    expect(parseCli(argv, {}, true)).toEqual({ request: { command: 'projects.list' } })
+    expect(parseCli(['/usr/bin/electron', 'out/main/index.js'], {}, true)).toBeNull()
+  })
+
+  it.each([[['--help']], [['-h']], [['help']], [['tasks', '--help']]])('affiche l’aide (%j)', (args) => {
+    expect(packaged(...args)).toEqual({ help: true })
+  })
+
+  it.each([[[]], [['--action', 'window.show']], [['--action=projects']], [['/home/u/fichier']], [['--no-sandbox']]])(
+    'laisse démarrer l’appli sans commande (%j)',
+    (args) => expect(packaged(...args)).toBeNull(),
+  )
+
+  it.each([
+    [['projects']],
+    [['projects', 'remove']],
+    [['tasks', 'list', '--project']],
+    [['tasks', 'list', '--other']],
+    [['projects', 'list', 'extra']],
+    [['context', '--project', 'p1']],
+  ])('refuse un usage invalide (%j)', (args) => {
+    expect(packaged(...args)).toEqual({ error: expect.any(String) })
+  })
+})
+
+describe('runCli', () => {
+  let dir: string
+  const output = () => ({ stdout: vi.fn<(text: string) => void>(), stderr: vi.fn<(text: string) => void>() })
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'wu-cli-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('imprime l’aide sans contacter l’instance', async () => {
+    const out = output()
+    await expect(runCli({ help: true }, join(dir, 'absent.sock'), out)).resolves.toBe(0)
+    expect(out.stdout).toHaveBeenCalledExactlyOnceWith(CLI_HELP)
+  })
+
+  it('refuse un usage invalide avec le code 2', async () => {
+    const out = output()
+    await expect(runCli({ error: 'Commande inconnue' }, join(dir, 'absent.sock'), out)).resolves.toBe(2)
+    expect(JSON.parse(out.stderr.mock.calls[0]![0])).toEqual({ error: 'Commande inconnue' })
+  })
+
+  it('signale en JSON que l’appli n’est pas lancée', async () => {
+    const out = output()
+    await expect(runCli({ request: { command: 'projects.list' } }, join(dir, 'absent.sock'), out)).resolves.toBe(1)
+    expect(JSON.parse(out.stderr.mock.calls[0]![0])).toEqual({ error: expect.stringContaining('pas lancé') })
+  })
+
+  it('imprime le JSON renvoyé par l’instance, ou son erreur', async () => {
+    const path = join(dir, 'cli.sock')
+    const handle = vi.fn(async (request: { command: string }) => {
+      if (request.command === 'tasks.list') throw new Error('Projet p9 inconnu')
+      return [{ id: 'p1' }]
+    })
+    const socket = await startCliSocket(path, handle, vi.fn())
+    try {
+      const out = output()
+      await expect(runCli({ request: { command: 'projects.list' } }, path, out)).resolves.toBe(0)
+      expect(JSON.parse(out.stdout.mock.calls[0]![0])).toEqual([{ id: 'p1' }])
+
+      const failed = output()
+      await expect(runCli({ request: { command: 'tasks.list', projectId: 'p9' } }, path, failed)).resolves.toBe(1)
+      expect(JSON.parse(failed.stderr.mock.calls[0]![0])).toEqual({ error: 'Projet p9 inconnu' })
+      expect(handle).toHaveBeenCalledWith({ command: 'tasks.list', projectId: 'p9' })
+    } finally {
+      await socket.close()
+    }
+  })
+})

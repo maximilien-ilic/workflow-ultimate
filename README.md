@@ -143,6 +143,12 @@ le projet actif) si Plasma a attribué le raccourci. Avec le paquet pacman,
 `workflow-ultimate --action agents.quick-launch` ouvre le même lanceur. Avec l'AppImage, passe
 `--action agents.quick-launch` au fichier exécutable.
 
+### CLI pour les agents
+
+`workflow-ultimate projects list` (ou `worktrees list`, `terminals list`, `tasks list`, `context`)
+interroge l'appli lancée et imprime du JSON. Depuis un agent lancé par l'appli, `context` donne sa
+session, son projet et sa tâche. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
+
 Pour ajouter son lanceur et ses actions au menu sans gestionnaire d'AppImage, exécute une fois, depuis le dossier de l'AppImage (adapte le numéro de version au nom du fichier) :
 
 ```sh
