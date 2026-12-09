@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import type { Terminals } from '../terminals/ipc'
 import { shellEnv } from '../terminals/ipc'
 import { otherAgentCliIds } from '../../../shared/ipc'
@@ -10,6 +10,7 @@ export type OtherAgentCli = (typeof otherAgentCliIds)[number]
 export function findAgentClis(pathValue = process.env['PATH'] ?? ''): { id: OtherAgentCli; command: string }[] {
   return otherAgentCliIds.flatMap((id) => {
     for (const directory of pathValue.split(delimiter)) {
+      if (!isAbsolute(directory)) continue
       const command = join(directory, id)
       try {
         accessSync(command, constants.X_OK)
@@ -23,7 +24,7 @@ export function findAgentClis(pathValue = process.env['PATH'] ?? ''): { id: Othe
 }
 
 export function registerAgentCliHandlers(terminals: Terminals): void {
-  handle('agents:availableCli', () => findAgentClis().map(({ id, command }) => ({ id, command })))
+  handle('agents:availableCli', () => findAgentClis())
   handle('agents:launchCli', async ({ terminalId, cwd, agent, cols, rows }, event) => {
     const command = findAgentClis().find((cli) => cli.id === agent)?.command
     if (!command) throw new Error(`CLI ${agent} introuvable dans PATH`)

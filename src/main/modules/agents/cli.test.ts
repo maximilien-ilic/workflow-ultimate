@@ -21,3 +21,18 @@ it('détecte uniquement les CLI connus et exécutables présents dans PATH', asy
     { id: 'opencode', command: join(first, 'opencode') },
   ])
 })
+
+it.each(['', '.'])('ignore les entrées PATH relatives (%s)', async (pathEntry) => {
+  const root = await mkdtemp(join(tmpdir(), 'wu-agent-cli-relative-'))
+  roots.push(root)
+  const command = join(root, 'gemini')
+  await writeFile(command, '')
+  await chmod(command, 0o755)
+  const previousCwd = process.cwd()
+  try {
+    process.chdir(root)
+    expect(findAgentClis(pathEntry)).toEqual([])
+  } finally {
+    process.chdir(previousCwd)
+  }
+})

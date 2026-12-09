@@ -1,4 +1,4 @@
-import type { AgentActivity, AgentEvent, AgentSession, AgentState, QuickAgentStarted } from '../../../shared/ipc'
+import { otherAgentCliIds, type AgentActivity, type AgentEvent, type AgentSession, type AgentState, type QuickAgentStarted } from '../../../shared/ipc'
 import { QUICK_LAUNCH_HASH } from '../../../shared/quick-launch-route'
 import { agentLabel } from '../../../shared/agent-label'
 import type { LaunchChoice } from '../../../shared/model-routing'
@@ -229,7 +229,7 @@ export async function startAgentTab(
 }
 
 export async function startOtherAgentCliTab(
-  cwd: string, label: string, agent: 'gemini' | 'opencode' | 'aider',
+  cwd: string, label: string, agent: (typeof otherAgentCliIds)[number],
 ): Promise<void> {
   const terminalId = crypto.randomUUID()
   const { command } = await window.wu.invoke('agents:launchCli', { terminalId, cwd, agent, cols: 120, rows: 30 })
