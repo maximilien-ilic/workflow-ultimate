@@ -137,19 +137,31 @@ export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: (
   })
   handle('briefing:acknowledge', ({ through }) => {
     const clickedAt = now()
-    writeAtomicJson(acknowledgedFile(), { acknowledgedAt: Math.min(through ?? clickedAt, clickedAt), clickedAt })
+    // L'acquittement ne recule jamais : un `through` plus ancien que le précédent ne rend pas les événements lus.
+    const acknowledgedAt = Math.max(Math.min(through ?? clickedAt, clickedAt), readAcknowledgement()?.acknowledgedAt ?? 0)
+    writeAtomicJson(acknowledgedFile(), { acknowledgedAt, clickedAt })
     return null
   })
-  // Aperçu : rien n'est écrit tant que l'utilisateur ne valide pas.
-  handle('briefing:evening', ({ projectId }) => eveningReview(db, activity, projectId, now()))
-  handle('briefing:writeEvening', async ({ projectId }) => {
+  // Aperçu : rien n'est écrit tant que l'utilisateur ne valide pas. Le clic écrit cet aperçu, avec sa date et sa destination.
+  const previews = new Map<string, { date: string; review: EveningReview }>()
+  handle('briefing:evening', async ({ projectId }) => {
     const at = now()
     const review = await eveningReview(db, activity, projectId, at)
-    try {
-      review.note = writeDailyNote(db, projectId, localDate(at), review.text)
-    } catch (error) {
-      review.noteError = error instanceof Error ? error.message : String(error)
-    }
+    previews.set(projectId, { date: localDate(at), review })
     return review
+  })
+  handle('briefing:writeEvening', ({ projectId }) => {
+    const preview = previews.get(projectId)
+    if (!preview) throw new Error('Aucun aperçu à écrire : ouvrez le bilan du soir.')
+    const { date, review } = preview
+    const written: EveningReview = { ...review }
+    try {
+      if (dailyNotePath(db, projectId, date) !== review.target)
+        throw new Error('Le coffre a changé depuis l’aperçu : ouvrez un nouvel aperçu du bilan du soir.')
+      written.note = writeDailyNote(db, projectId, date, review.text)
+    } catch (error) {
+      written.noteError = error instanceof Error ? error.message : String(error)
+    }
+    return written
   })
 }

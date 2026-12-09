@@ -28,7 +28,7 @@ test('ouvre le lanceur, annule avec Échap et lance dans le worktree choisi avec
   const active = join(output, 'actif')
   const config = join(output, 'config')
   const workspaces = join(output, 'worktrees')
-  const agent = join(output, 'agent')
+  const agent = resolve('tests/fixtures/fake-agent')
   const bin = join(output, 'bin')
   const created = join(output, 'créé')
   const release = join(output, 'continuer')
@@ -66,9 +66,6 @@ exec "$WU_REAL_GIT" "$@"
       orcaImport: { seen: true, workspaces },
     }),
   )
-  writeFileSync(agent, '#!/bin/bash\nprintf "Prompt : %s\\n" "${@: -1}"\nexec "$WU_FAKE_AGENT_BIN" "$@"\n', {
-    mode: 0o700,
-  })
 
   // shortcut: le runner Ubuntu de la CI ne peut pas initialiser le sandbox Chromium.
   const noSandbox = process.env['CI'] ? ['--no-sandbox'] : []
@@ -79,7 +76,7 @@ exec "$WU_REAL_GIT" "$@"
     WU_WORKTREE_RELEASE: release,
     WU_CLAUDE_BIN: agent,
     WU_CODEX_BIN: agent,
-    WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
+    WU_FAKE_AGENT_PROMPT: join(output, 'prompt'),
     WU_FAKE_AGENT_SCENARIO: 'question',
   })
   const app = await _electron.launch(options)

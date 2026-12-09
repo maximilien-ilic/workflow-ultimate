@@ -258,6 +258,7 @@
   .shell-panel,
   .shell-separator,
   .away-summary,
+  .project-template,
   .terminal-local-link,
   .terminal-area > [role='tablist'],
   .terminal-pane[data-active='false'],

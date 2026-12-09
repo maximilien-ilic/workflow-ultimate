@@ -97,6 +97,11 @@ export const terminalStore = {
     const tab = state.tabs.find((t) => paneIds(t.tree).includes(paneId))
     if (tab) this.focusPane(tab.id, paneId, true)
   },
+  // Affiche le premier de ces volets encore ouvert (notification groupée) ; aucun si tous sont fermés.
+  showFirstPane(paneIds: string[]) {
+    const open = paneIds.find((paneId) => this.hasPane(paneId))
+    if (open) this.showPane(open)
+  },
   activePane: () => activeTabOf()?.activePane ?? null,
   hasPane: (paneId: string) => state.tabs.some((t) => paneIds(t.tree).includes(paneId)),
   selectTab(index: number) {

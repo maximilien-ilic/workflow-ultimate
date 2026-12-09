@@ -211,3 +211,34 @@ describe('saisie retenue pendant un point de reprise', () => {
     expect(typed).toHaveBeenLastCalledWith(id, '\x1b[201~')
   })
 })
+
+describe('sortie des terminaux', () => {
+  async function openTerminal() {
+    const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+    const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+    const sender = { send: vi.fn(), isDestroyed: () => false }
+    const event = { sender, senderFrame: { url: rendererUrl(), parent: null } }
+    const id = crypto.randomUUID()
+    const started = handlers.get('terminal:create')!(event, { id, cwd: '/tmp/sortie', cols: 80, rows: 24 })
+    host.emit('event', { type: 'spawned', id, pid: 1 })
+    await started
+    return { host, terminals, id }
+  }
+
+  it('prévient les écouteurs de chaque morceau de sortie d’un terminal ouvert, dans l’ordre', async () => {
+    const { host, terminals, id } = await openTerminal()
+    const seen = vi.fn()
+    terminals.onOutput(seen)
+    host.emit('event', { type: 'data', id, data: 'un' })
+    host.emit('event', { type: 'data', id, data: 'deux' })
+    expect(seen.mock.calls).toEqual([[id, 'un'], [id, 'deux']])
+  })
+
+  it('ignore la sortie d’un terminal inconnu', async () => {
+    const { host, terminals } = await openTerminal()
+    const seen = vi.fn()
+    terminals.onOutput(seen)
+    host.emit('event', { type: 'data', id: crypto.randomUUID(), data: 'perdu' })
+    expect(seen).not.toHaveBeenCalled()
+  })
+})

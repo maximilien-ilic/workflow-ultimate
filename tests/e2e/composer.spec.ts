@@ -38,6 +38,7 @@ test('lance le modèle choisi et insère une réponse modifiée sans la soumettr
   execFileSync('git', ['-C', repo, 'add', 'note.txt'])
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_PROMPT: join(profileDir, 'prompt'), // le faux agent lit le collage avant de poser sa question
   }))
   try {
     const page = await app.firstWindow()
@@ -118,6 +119,7 @@ test('le contexte du composeur suit le worktree du destinataire', async ({ profi
   const repoB = repoWithChange(profileDir, 'projet-b', 'branche-b', 'ligne bravo')
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_PROMPT: join(profileDir, 'prompt'), // le faux agent lit le collage avant de poser sa question
   }))
   try {
     const page = await app.firstWindow()

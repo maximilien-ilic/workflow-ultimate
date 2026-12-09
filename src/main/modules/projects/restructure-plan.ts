@@ -5,7 +5,7 @@ import type { IpcRequest, MigrationRow } from '../../../shared/ipc'
 import type { Effort } from '../../../shared/model-routing'
 import { defaultRoute } from '../../../shared/model-routing'
 import type { TaskSize } from '../../../shared/task-size'
-import { readOnlyArgs, restrictedArgs, runReadOnlyAgent } from '../agents/read-only'
+import { readOnlyArgs, restrictedArgs, runReadOnlyAgent, stdinPromptArgs } from '../agents/read-only'
 import { checkRows, isRegular, parseMigrationMap, readTree } from './restructure-map'
 import { NO_FSMONITOR, runGit } from './git-env'
 import { resolveBaseRevision } from './project-read'
@@ -85,8 +85,9 @@ export async function planRestructure(
   const revision = await resolveBaseRevision(repo)
   const tree = await readTree(repo, revision)
   const files = [...tree].filter(([, entry]) => isRegular(entry)).map(([path]) => path).sort()
-  const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), ...restrictedArgs(agent), '--', restructurePrompt(files)]
-  const rows = parseMigrationMap(await withRevisionCopy(repo, revision, (dir) => run(agent, bins[agent], args, dir)))
+  const args = [...readOnlyArgs(agent, restructureChoice(agent, files.length)), ...restrictedArgs(agent), ...stdinPromptArgs(agent)]
+  const prompt = restructurePrompt(files)
+  const rows = parseMigrationMap(await withRevisionCopy(repo, revision, (dir) => run(agent, bins[agent], args, dir, prompt)))
   await checkRows(repo, revision, rows)
   return { baseRevision: revision, rows }
 }

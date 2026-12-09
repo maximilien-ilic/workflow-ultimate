@@ -452,7 +452,8 @@ export type AgentSession = {
 // Le volet garde sa sortie même si le processus est déjà terminé.
 export type QuickAgentStarted = Omit<AgentSession, 'terminalId'> & { terminalId: string }
 // Poussé sur le canal `agent:event` à la fenêtre qui a lancé l'agent.
-export type AgentDesktopEvent = { type: 'show-terminal'; terminalId: string } | { type: 'play-sound' }
+// `fallbackIds` : autres terminaux d'une notification groupée, ouverts si `terminalId` est déjà fermé.
+export type AgentDesktopEvent = { type: 'show-terminal'; terminalId: string; fallbackIds?: string[] } | { type: 'play-sound' }
 export type ShellAgentAction = 'agents.next-waiting' | 'agents.overview'
 export type QueuedPrompt = { id: number; sessionId: string; body: string }
 export type PromptSendResult = { sessionId: string; status: 'sent' | 'queued' | 'refused'; message?: string }

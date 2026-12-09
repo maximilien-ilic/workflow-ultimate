@@ -29,12 +29,18 @@ function markProposed(id: string) {
 }
 
 // Propose, jamais n'impose : rien n'est écrit tant que l'utilisateur ne clique pas sur « Créer la branche ».
-export function ProjectTemplate({ project, select, refresh }: { project: Project | undefined } & Pick<Workspace, 'select' | 'refresh'>) {
+export function ProjectTemplate({ project, select, refresh, focusMode, leaveFocusMode }: {
+  project: Project | undefined
+  focusMode: boolean
+  leaveFocusMode: () => void
+} & Pick<Workspace, 'select' | 'refresh'>) {
   const [view, setView] = useState<View | null>(null)
   const [created, setCreated] = useState<ProjectBranch | null>(null)
   const [busy, setBusy] = useState(false)
   // Numéro de la dernière demande d'aperçu ou création : une réponse portant un autre numéro est obsolète.
   const latest = useRef(0)
+  // Projet dont la proposition automatique est arrivée sans avoir été vue (section masquée en mode Focus).
+  const unseen = useRef<string | null>(null)
   const projectId = project?.id
   const addedAt = project?.addedAt
   const name = project?.name ?? ''
@@ -56,11 +62,18 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
     const ticket = ++latest.current
     void load(id, name, automatic).then((next) => {
       if (!next || ticket !== latest.current) return
-      if (automatic && id) markProposed(id)
+      if (automatic && id) unseen.current = id
       setCreated(null)
       setView(next)
     })
   }, [load])
+
+  // Une proposition automatique n'est marquée comme proposée qu'une fois affichée, donc hors du mode Focus.
+  useEffect(() => {
+    if (focusMode || !view || unseen.current !== view.projectId) return
+    markProposed(unseen.current)
+    unseen.current = null
+  }, [focusMode, view])
 
   // Changer de projet écarte les réponses en attente du précédent, même si le nouveau n'a rien à proposer.
   useEffect(() => {
@@ -76,9 +89,13 @@ export function ProjectTemplate({ project, select, refresh }: { project: Project
     () => registerCommand({
       id: 'projects.template',
       title: 'Proposer le gabarit du projet',
-      run: () => request(projectId, name, false),
+      run() {
+        // La section est masquée en mode Focus : la commande en sort pour montrer la proposition ou l'erreur.
+        if (focusMode) leaveFocusMode()
+        request(projectId, name, false)
+      },
     }),
-    [name, projectId, request],
+    [focusMode, leaveFocusMode, name, projectId, request],
   )
 
   async function create() {

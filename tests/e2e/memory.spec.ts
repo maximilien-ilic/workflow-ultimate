@@ -71,16 +71,30 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
   execFileSync('git', ['init', '-qb', 'main', repo])
   const binary = join(profileDir, 'agent.cjs')
   const capture = join(profileDir, 'args.json')
+  const notify = JSON.stringify(resolve('resources/wu-notify'))
   writeFileSync(
     binary,
     [
       '#!/usr/bin/env node',
+      "const fs = require('node:fs')",
       // Écriture atomique : le test relit ce fichier pendant que l'agent suivant le remplace (#452).
-      `const temporary = ${JSON.stringify(capture)} + '.' + process.pid`,
-      "require('node:fs').writeFileSync(temporary, JSON.stringify(process.argv.slice(2)))",
-      `require('node:fs').renameSync(temporary, ${JSON.stringify(capture)})`,
-      `require('node:child_process').execFileSync(${JSON.stringify(resolve('resources/wu-notify'))}, ['codex','turn-finished', JSON.stringify({`,
-      "type:'agent-turn-complete','last-assistant-message':'Message privé\\n```wu-memory\\ndécision | SQLite\\nActiver WAL.\\n```'})])",
+      `const save = (prompt) => { const temporary = ${JSON.stringify(capture)} + '.' + process.pid; fs.writeFileSync(temporary, JSON.stringify({ args: process.argv.slice(2), prompt })); fs.renameSync(temporary, ${JSON.stringify(capture)}) }`,
+      'save()',
+      "const agent = process.argv[2] === '-c' ? 'codex' : 'claude-code'",
+      // Comme un vrai CLI : mode brut avant d'être prêt (hook SessionStart ou OSC idle), puis le prompt arrive en collage par le PTY.
+      'process.stdin.setRawMode(true)',
+      'process.stdin.setEncoding("utf8")',
+      `if (agent === 'codex') process.stdout.write('\\x1b]7501;state=idle:app=codex\\x1b\\\\')`,
+      `else require('node:child_process').execFileSync(${notify}, ['claude-code', 'session-ready'])`,
+      'let input = ""',
+      'process.stdin.on("data", (data) => {',
+      '  input += data',
+      '  if (!input.endsWith("\\x1b[201~\\r")) return',
+      '  save(input.slice("\\x1b[200~".length, -"\\x1b[201~\\r".length))',
+      `  require('node:child_process').execFileSync(${notify}, ['codex','turn-finished', JSON.stringify({`,
+      "  type:'agent-turn-complete','last-assistant-message':'Message privé\\n```wu-memory\\ndécision | SQLite\\nActiver WAL.\\n```'})])",
+      '  process.exit(0)',
+      '})',
     ].join('\n'),
     { mode: 0o700 },
   )
@@ -110,6 +124,7 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
           }),
         { agent, prompt, repo },
       )
+    const captured = (): { args: string[]; prompt?: string } => JSON.parse(readFileSync(capture, 'utf8'))
     const view = () => page.evaluate((projectId) => window.wu.invoke('memory:view', { projectId }), projectId)
     await start('codex')
     await expect.poll(async () => (await view()).inbox.length).toBe(1)
@@ -121,21 +136,19 @@ test('une proposition Codex validée rejoint le contexte du prochain agent', asy
       { projectId, id: snapshot.inbox[0]!.id },
     )
     await start('claude-code')
-    await expect.poll(() => JSON.parse(readFileSync(capture, 'utf8')).at(-1)).toMatch(/Activer WAL.*Configurer SQLite/s)
-    const claudeArgs: string[] = JSON.parse(readFileSync(capture, 'utf8'))
-    expect(claudeArgs.at(-2)).toBe('--')
-    expect(claudeArgs).not.toContain('--append-system-prompt')
+    await expect.poll(() => captured().prompt).toMatch(/Activer WAL.*Configurer SQLite/s)
+    // Le contexte mémoire et la tâche arrivent par le collage, jamais dans les arguments du processus.
+    expect(JSON.stringify(captured().args)).not.toMatch(/SQLite|WAL/)
+    expect(captured().args).not.toContain('--append-system-prompt')
     await start('codex', 'Vérifier SQLite')
-    await expect
-      .poll(() => JSON.parse(readFileSync(capture, 'utf8')).at(-1))
-      .toMatch(/Activer WAL.*Vérifier SQLite/s)
+    await expect.poll(() => captured().prompt).toMatch(/Activer WAL.*Vérifier SQLite/s)
     expect((await view()).attached).toBeLessThanOrEqual(1200)
 
     const moved = snapshot.directory + '-déplacé'
     renameSync(snapshot.directory, moved)
     symlinkSync(moved, snapshot.directory, 'dir')
     await start('claude-code', 'Continuer SQLite')
-    await expect.poll(() => JSON.parse(readFileSync(capture, 'utf8')).at(-1)).toBe('Continuer SQLite')
+    await expect.poll(() => captured().prompt).toBe('Continuer SQLite')
   } finally {
     await app.close()
   }

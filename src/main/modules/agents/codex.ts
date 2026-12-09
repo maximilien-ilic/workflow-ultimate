@@ -2,7 +2,6 @@ import type { NotifyTarget } from './claude-code'
 
 export function codexArgs(opts: {
   notify: NotifyTarget
-  prompt?: string
   resumeId?: string
   model?: string
   effort?: string
@@ -21,5 +20,5 @@ export function codexArgs(opts: {
   if (opts.resumeId) return [...args, 'resume', opts.resumeId]
   if (opts.model) args.push('-m', opts.model)
   if (opts.effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(opts.effort)}`)
-  return opts.prompt ? [...args, '--', opts.prompt] : args
+  return args
 }

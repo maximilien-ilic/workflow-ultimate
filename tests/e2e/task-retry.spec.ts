@@ -25,6 +25,7 @@ exec "$WU_FAKE_AGENT_BIN" "$@"
   const app = await _electron.launch(electronOptions(profileDir, {
     WU_CODEX_BIN: agent, WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
     WU_FAKE_AGENT_RETRY_MARKER: join(profileDir, 'premier-essai'), WU_FAKE_AGENT_SCENARIO: 'question',
+    WU_FAKE_AGENT_PROMPT: join(profileDir, 'prompt'), // le faux agent lit le collage avant de poser sa question
   }))
   try {
     const page = await app.firstWindow()

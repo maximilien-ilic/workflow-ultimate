@@ -17,7 +17,7 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
   const config = join(dir, 'config', 'workflow-ultimate')
   const workspaces = join(dir, 'worktrees')
   const promptFile = join(dir, 'prompt')
-  const agent = join(dir, 'agent')
+  const agent = resolve('tests/fixtures/fake-agent')
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', [
     '-C',
@@ -34,14 +34,8 @@ async function launchTaskProject(setupRepo?: (repo: string) => void, env: NodeJS
   setupRepo?.(repo)
   mkdirSync(config, { recursive: true })
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ orcaImport: { seen: true, workspaces } }))
-  writeFileSync(
-    agent,
-    '#!/bin/bash\nprintf "%s" "${@: -1}" > "$WU_FAKE_AGENT_PROMPT"\nexec "$WU_FAKE_AGENT_BIN" "$@"\n',
-    { mode: 0o700 },
-  )
   const app = await _electron.launch(electronOptions(dir, {
     WU_CODEX_BIN: agent,
-    WU_FAKE_AGENT_BIN: resolve('tests/fixtures/fake-agent'),
     WU_FAKE_AGENT_PROMPT: promptFile,
     WU_FAKE_AGENT_SCENARIO: 'question',
     ...env,
@@ -93,6 +87,10 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
     expect(prompt).toContain('docs/SPEC.md')
     const folder = `specs/001-${branch.replace(/^[^/]+\//, '')}`
     expect(prompt).toContain(`${folder}/progress.md`)
+    // Le processus démarre sans le prompt (multiligne) en argument : il n'a reçu que ses options.
+    const args = readFileSync(`${promptFile}.args`, 'utf8')
+    expect(args).toContain('notify=')
+    for (const line of prompt.split('\n').filter(Boolean)) expect(args).not.toContain(line)
     const worktree = join(workspaces, 'projet', branch.replace('/', '-'))
     expect(readFileSync(join(worktree, folder, 'spec.md'), 'utf8')).toContain(task.title)
     using db = new DatabaseSync(join(dir, 'data', 'workflow-ultimate', 'app.db'), { readOnly: true })
@@ -107,6 +105,32 @@ test('envoie une tâche à Codex avec son contexte et conserve le lien vers la s
       agent_branch: branch,
       cwd: join(workspaces, 'projet', branch.replace('/', '-')),
     })
+  } finally {
+    await app.close()
+  }
+})
+
+test('n’envoie pas le prompt sur l’écran de confiance du dossier, puis l’envoie une fois l’écran passé', async () => {
+  // Le faux CLI active le collage encadré, affiche l'écran de confiance et attend une réponse avant d'être prêt.
+  const { app, page, projectId, promptFile } = await launchTaskProject(undefined, { WU_FAKE_AGENT_TRUST: '1' })
+  try {
+    const [task] = await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Dossier à approuver', body: 'Ligne 1\nLigne 2' }),
+      projectId,
+    )
+    if (!task) throw new Error('Tâche de test introuvable')
+    const board = await openBoard(page)
+    await sendToCodex(board)
+    const card = board.getByRole('region', { name: 'En cours' }).getByRole('listitem').filter({ hasText: task.title })
+    await expect(card.getByText('attend une réponse', { exact: true })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: /Atelier/ }).click()
+    await expect(page.getByRole('tab', { name: /^Codex · / })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Agent Codex' }).getByRole('status')).toHaveText('attend une réponse')
+    expect(existsSync(promptFile)).toBe(false)
+
+    await page.getByRole('textbox', { name: 'Terminal input' }).focus()
+    await page.keyboard.type('1\n')
+    await expect.poll(() => (existsSync(promptFile) ? readFileSync(promptFile, 'utf8') : '')).toContain('Ligne 1\nLigne 2')
   } finally {
     await app.close()
   }

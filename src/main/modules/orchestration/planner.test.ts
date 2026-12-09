@@ -67,23 +67,21 @@ describe('plannerArgs', () => {
   const choice = { model: 'sonnet', effort: 'high', size: 'medium' } as const
 
   it('lance Claude Code en lecture seule avec le modèle choisi', () => {
-    const args = plannerArgs('claude-code', 'Un objectif', choice)
-    expect(args.slice(0, 7)).toEqual(['--print', '--permission-mode', 'plan', '--model', 'sonnet', '--effort', 'high'])
-    expect(args.at(-2)).toBe('--')
-    expect(args.at(-1)).toContain('Un objectif')
+    const args = plannerArgs('claude-code', choice)
+    expect(args).toEqual(['--print', '--permission-mode', 'plan', '--model', 'sonnet', '--effort', 'high'])
   })
 
   it('lance Codex en lecture seule avec le modèle choisi', () => {
-    const args = plannerArgs('codex', 'Un objectif', choice)
+    const args = plannerArgs('codex', choice)
     expect(args.slice(0, 6)).toEqual([
       'exec', '--sandbox', 'read-only', '-m', 'sonnet', '-c',
     ])
     expect(args).toContain('model_reasoning_effort="high"')
-    expect(args.at(-1)).toContain('Un objectif')
+    expect(args.slice(-2)).toEqual(['--', '-'])
   })
 
   it('laisse le CLI choisir son modèle sans choix', () => {
-    expect(plannerArgs('claude-code', 'x', undefined)).not.toContain('--model')
+    expect(plannerArgs('claude-code', undefined)).not.toContain('--model')
   })
 })
 
@@ -94,7 +92,17 @@ describe('planTasks', () => {
   it('lance l’agent simulé dans le dossier du projet et rend le plan validé', async () => {
     const run = vi.fn().mockResolvedValue(fenced(plan))
     await expect(planTasks(request, '/projet', bins, run)).resolves.toEqual(plan)
-    expect(run).toHaveBeenCalledWith('claude-code', 'claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet')
+    expect(run).toHaveBeenCalledWith('claude-code', 'claude-simule', expect.arrayContaining(['--model', 'opus']), '/projet', expect.stringContaining('Un objectif'))
+  })
+
+  it.each(['claude-code', 'codex'] as const)('%s : l’objectif multiligne passe par l’entrée standard, jamais par les arguments', async (agent) => {
+    const goal = 'Incident privé\nligne 2 confidentielle'
+    const run = vi.fn().mockResolvedValue(fenced(plan))
+    await planTasks({ ...request, agent, goal }, '/projet', bins, run)
+    const [, , args, , input] = run.mock.calls[0] as [string, string, string[], string, string]
+    expect(JSON.stringify(args)).not.toContain('Incident')
+    expect(JSON.stringify(args)).not.toContain('ligne 2')
+    expect(input).toContain(goal)
   })
 
   it('refuse une sortie invalide sans rien rendre', async () => {

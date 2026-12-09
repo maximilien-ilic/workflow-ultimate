@@ -23,6 +23,8 @@ export function claudeHookSettings(
     // Seulement si l'utilisateur n'a pas la sienne : elle lit `rate_limits` sur l'entrée standard.
     ...(statusLine && { statusLine: { type: 'command', command: notifyCommand(notify, 'rate-limits') } }),
     hooks: {
+      // Seul hook qui prouve que l'invite est atteignable : Claude Code ne lance aucun hook avant l'écran de confiance.
+      SessionStart: hook('session-ready'),
       UserPromptSubmit: hook('prompt-submitted'),
       // Le rappel après un tour terminé et les notifications d’authentification ne bloquent pas Claude.
       Notification: hook('needs-input', 'permission_prompt|elicitation_dialog|elicitation_url_dialog'),
@@ -37,7 +39,6 @@ export function claudeHookSettings(
 export function claudeArgs(opts: {
   sessionId: string
   resume: boolean
-  prompt?: string
   notify: NotifyTarget
   statusLine?: boolean
   model?: string
@@ -49,7 +50,6 @@ export function claudeArgs(opts: {
   // Une session existante garde son modèle : le choix ne vaut que pour un lancement neuf.
   const model = opts.resume || !opts.model ? [] : ['--model', opts.model]
   const effort = opts.resume || !opts.effort ? [] : ['--effort', opts.effort]
-  // `--` : un prompt qui commence par un tiret reste un prompt, jamais une option.
-  const prompt = !opts.resume && opts.prompt ? ['--', opts.prompt] : []
-  return [...session, ...settings, ...model, ...effort, ...prompt]
+  // Le prompt n'est jamais un argument : tout le système peut lire les arguments d'un processus.
+  return [...session, ...settings, ...model, ...effort]
 }

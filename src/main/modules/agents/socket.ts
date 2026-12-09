@@ -21,6 +21,7 @@ const quotaWindow = z.strictObject({
 }) satisfies z.ZodType<QuotaWindow>
 export const agentHookEventSchema = z.union([
   z.strictObject({ type: z.enum(['prompt-submitted', 'needs-input', 'turn-finished', 'error']) }),
+  z.strictObject({ type: z.literal('session-ready') }),
   z.strictObject({
     type: z.literal('activity'),
     activity: z.enum(['code', 'tests', 'review', 'other']) satisfies z.ZodType<AgentActivity>,
@@ -28,6 +29,7 @@ export const agentHookEventSchema = z.union([
   z.strictObject({ type: z.literal('rate-limits'), windows: z.array(quotaWindow).min(1).max(4) }),
 ]) satisfies z.ZodType<
   | Exclude<AgentEvent, { type: 'pty-exit' }>
+  | { type: 'session-ready' }
   | { type: 'activity'; activity: AgentActivity }
   | { type: 'rate-limits'; windows: QuotaWindow[] }
 >
