@@ -395,3 +395,15 @@ it('notifie avec le nom du projet et ouvre le bon terminal si la fenêtre reste 
   expect(mocks.showWindow).toHaveBeenCalledWith(mainWindow)
   expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal' })
 })
+
+it('dédoublonne les projets de la notification groupée en indiquant leur nombre', async () => {
+  projectName.mockImplementation(async (cwd) => (cwd.endsWith('/c') ? 'beta' : 'alpha'))
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  change(other('c'))
+  await flush()
+  focusQuest(null)
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ 3 agents ont terminé', body: 'alpha (2), beta' })
+})
