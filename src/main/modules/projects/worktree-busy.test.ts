@@ -77,3 +77,13 @@ describe('canonicalPath', () => {
     })
   })
 })
+
+describe('whileRestoring exclusif', () => {
+  it('refuse un second appelant sans lever la réservation du premier', async () => {
+    await whileRestoring('/repo', async () => {
+      await expect(whileRestoring('/repo', async () => 'second')).rejects.toThrow('occupé')
+      expect(isRestoring('/repo')).toBe(true)
+    })
+    expect(isRestoring('/repo')).toBe(false)
+  })
+})

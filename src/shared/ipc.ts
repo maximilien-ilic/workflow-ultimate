@@ -17,6 +17,14 @@ export const maxAgentPromptLength = 20_000
 export const maxWorktreeBranchLength = 200
 // Points du bilan de structure d'un projet (#470).
 export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
+export const MAX_CLEANUP_DAYS = 3650
+export const MAX_CLEANUP_PATHS = 200
+// Règles de nettoyage des worktrees (#705) : fusionné dans la branche de base, inactif depuis N jours.
+const cleanupRules = {
+  projectId: z.uuid(),
+  merged: z.boolean(),
+  inactiveDays: z.number().int().min(1).max(MAX_CLEANUP_DAYS).nullable(),
+}
 const dimension = z.number().int().min(1).max(1000)
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
@@ -198,6 +206,9 @@ export const ipcRequestSchemas = {
   'worktrees:createFromIssue': z.object({ projectId: z.uuid(), issue: z.number().int().positive() }).strict(),
   // Sans `force`, un worktree avec des changements non commités n'est pas supprimé : on renvoie leur nombre.
   'worktrees:remove': z.object({ projectId: z.uuid(), path: absolutePath, force: z.boolean() }).strict(),
+  'worktrees:cleanupPreview': z.strictObject(cleanupRules),
+  // `paths` : la sélection confirmée ; le main recalcule les candidats et ignore tout autre chemin.
+  'worktrees:cleanupRun': z.strictObject({ ...cleanupRules, paths: z.array(absolutePath).min(1).max(MAX_CLEANUP_PATHS) }),
   'terminal:create': z.object({ id: z.uuid(), cwd: absolutePath, cols: dimension, rows: dimension }).strict(),
   'terminal:write': z.object({ id: z.uuid(), data: z.string().max(65_536) }).strict(),
   'terminal:resize': z.object({ id: z.uuid(), cols: dimension, rows: dimension }).strict(),
@@ -505,6 +516,10 @@ export type ProjectBranch = { worktreePath: string; branch: string; files: strin
 export type RestructureResult = ProjectBranch & { pullRequestUrl: string | null; pullRequestError: string | null }
 // Bilan de structure : un point par bonne pratique ; `files` = fichiers du gabarit qui le corrigeraient (vide : pas de correction automatique).
 export type StructureCheckId = (typeof structureCheckIds)[number]
+export type CleanupReason = 'merged' | 'inactive'
+// `dirtyFiles` > 0 : jamais supprimé.
+export type CleanupCandidate = { path: string; branch: string; reasons: CleanupReason[]; dirtyFiles: number }
+export type CleanupReport = { removed: string[]; skipped: { path: string; reason: string }[] }
 export type ProjectAuditItem = { id: StructureCheckId; label: string; ok: boolean; detail: string; files: string[] }
 export type OrcaImport = {
   repos: { path: string; name: string; color: string | null }[]
@@ -551,6 +566,8 @@ interface IpcResponses {
   'worktrees:snapshot': (Worktree & { status: GitStatus | null })[]
   'worktrees:create': string
   'worktrees:createFromIssue': string
+  'worktrees:cleanupPreview': CleanupCandidate[]
+  'worktrees:cleanupRun': CleanupReport
   'worktrees:remove': { removed: boolean; dirtyFiles: number }
   'terminal:create': { pid: number }
   'terminal:write': null
