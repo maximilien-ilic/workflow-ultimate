@@ -175,6 +175,14 @@ it('le délai de npm test arrête aussi ses processus enfants', async () => {
   await vi.waitFor(() => expect(alive(pid)).toBe(false))
 })
 
+it('le délai reste un échec si npm a réussi mais son enfant garde la sortie ouverte', async () => {
+  const pidFile = npmWithChild('exit 0')
+  const running = runTests(worktree, signal, 500)
+  const pid = await childPid(pidFile)
+  await expect(running).resolves.toMatchObject({ ok: false, output: expect.stringContaining('dépassé le délai') })
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
+})
+
 it('un échec de npm arrête aussitôt l’enfant qui garde sa sortie ouverte', async () => {
   const pidFile = npmWithChild('exit 1')
   const running = runTests(worktree, signal)
