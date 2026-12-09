@@ -11,6 +11,7 @@ import { addChosenFolder, createProject, initProject, inspectFolder } from './pr
 import { applyAuditFix, auditProject } from './project-audit'
 import { applyTemplate, previewTemplate } from './project-template'
 import { checkedProjectPath, getProject, listProjects, removeProject, scanForRepos } from './registry'
+import { previewCleanup, runCleanup } from './worktree-cleanup'
 import { assertWorktreeIdle, type WorktreeActivity } from './worktree-busy'
 import {
   issueBranch,
@@ -72,6 +73,15 @@ export function registerWorktreeRemoval(db: DatabaseSync, activity: WorktreeActi
       throw error
     }
   })
+}
+
+export function registerWorktreeCleanup(db: DatabaseSync, activity: WorktreeActivity): void {
+  handle('worktrees:cleanupPreview', ({ projectId, merged, inactiveDays }) =>
+    previewCleanup(getProject(db, projectId).path, { merged, inactiveDays }),
+  )
+  handle('worktrees:cleanupRun', ({ projectId, merged, inactiveDays, paths }) =>
+    runCleanup(getProject(db, projectId).path, { merged, inactiveDays }, paths, activity),
+  )
 }
 
 export function registerProjectHandlers(db: DatabaseSync): void {

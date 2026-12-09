@@ -20,7 +20,7 @@ import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
-import { projectWorkspaces, registerProjectHandlers, registerWorktreeRemoval } from './modules/projects/ipc'
+import { projectWorkspaces, registerProjectHandlers, registerWorktreeCleanup, registerWorktreeRemoval } from './modules/projects/ipc'
 import { registerRestructureHandlers } from './modules/projects/restructure-ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
@@ -147,7 +147,9 @@ async function startWhenReady(): Promise<void> {
     bins: agentBins,
   })
   registerAgentCliHandlers(terminals)
-  registerWorktreeRemoval(db, { hasActiveTurn: agents.hasActiveTurn, hasOpenTerminal: terminals.hasOpenTerminal })
+  const worktreeActivity = { hasActiveTurn: agents.hasActiveTurn, hasOpenTerminal: terminals.hasOpenTerminal }
+  registerWorktreeRemoval(db, worktreeActivity)
+  registerWorktreeCleanup(db, worktreeActivity)
   registerPlannerHandlers(db, agentBins)
   registerRestructureHandlers(db, agentBins, projectWorkspaces)
   registerPromptHandlers(process.env['WU_CODEX_BIN'] || 'codex')

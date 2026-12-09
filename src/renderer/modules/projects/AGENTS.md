@@ -5,3 +5,4 @@
 - `ProjectRestructure.tsx` s’ouvre depuis le bilan : aucune ligne n’est cochée par défaut et rien n’est écrit avant « Appliquer ». Après une erreur (carte expirée, base modifiée), le bouton « Relancer l’analyse » produit une carte neuve, toute décochée.
 - `ProjectInit.tsx` (dossier sans dépôt) et `ProjectNew.tsx` (« Nouveau projet… ») proposent, le main refuse tout dépôt imbriqué non confirmé. E2E : `project-create.spec.ts`.
 - Tests ciblés depuis la racine avec `npm test -- src/renderer/modules/projects`. Après le build, lancez `npm run test:e2e -- orca-import.spec.ts project-picker.spec.ts`.
+- `ProjectCleanup.tsx` (#705) : aperçu des worktrees à nettoyer, sélection puis « Supprimer » ; un worktree avec changements non commités n'est pas sélectionnable. E2E : `project-cleanup.spec.ts`.

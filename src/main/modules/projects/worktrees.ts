@@ -175,17 +175,21 @@ export async function createWorktree(
   return path
 }
 
+// Git supprime aussi les fichiers ignorés, y compris ceux que le dépôt ne peut pas restaurer.
+export async function dirtyFileCount(path: string): Promise<number> {
+  const status = await runGit(path, [
+    ...NO_FSMONITOR, 'status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching',
+  ])
+  return status.split('\0').filter(Boolean).length
+}
+
 // Ne supprime qu'un worktree lié de ce dépôt (jamais le principal, jamais un dossier quelconque).
 export async function removeWorktree(repo: string, path: string, opts: { force: boolean }): Promise<void> {
   const target = (await listWorktrees(repo)).find((w) => w.path === path)
   if (!target) throw new Error(`${path} n'est pas un worktree de ce projet`)
   if (target.main) throw new Error(`${path} est le worktree principal : il ne se supprime pas`)
   if (!opts.force) {
-    // Git supprime aussi les fichiers ignorés, y compris ceux que le dépôt ne peut pas restaurer.
-    const status = await runGit(path, [
-      ...NO_FSMONITOR, 'status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching',
-    ])
-    const files = status.split('\0').filter(Boolean).length
+    const files = await dirtyFileCount(path)
     if (files > 0) throw new DirtyWorktreeError(path, files)
   }
   // Juste avant de supprimer : le chemin enregistré ne doit passer par aucun lien symbolique,
