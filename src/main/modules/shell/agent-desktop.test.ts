@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   closed: vi.fn(),
   setSound: vi.fn(),
   menu: vi.fn<(items: MenuItemConstructorOptions[]) => void>(),
+  handlers: new Map<string, (request: { terminalId: string | null }) => null>(),
+  reloads: [] as (() => void)[],
+  closes: [] as (() => void)[],
 }))
 vi.mock('electron', () => ({
   Tray: class extends EventEmitter {
@@ -41,12 +44,15 @@ vi.mock('electron', () => ({
   nativeImage: { createFromPath: (path: string) => ({ path, resize: () => path }) },
   app: { once: vi.fn() },
 }))
+vi.mock('./ipc', () => ({
+  handle: (channel: string, handler: (request: { terminalId: string | null }) => null) => mocks.handlers.set(channel, handler),
+}))
 vi.mock('./single-instance', () => ({ showMainWindow: mocks.showWindow }))
 vi.mock('./settings', () => ({ notificationSound: mocks.sound, setNotificationSound: mocks.setSound }))
 
 const { registerAgentDesktop, presentReminder } = await import('./agent-desktop')
 const publishNtfy = vi.fn(async () => {})
-const projectName = vi.fn(async () => 'alpha')
+const projectName = vi.fn<(cwd: string) => Promise<string>>(async () => 'alpha')
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 const session: AgentSession = {
   id: 'session',
@@ -60,11 +66,15 @@ const window = (focused: boolean) =>
   ({
     isDestroyed: () => false,
     isFocused: () => focused,
-    webContents: { send: mocks.send, isLoadingMainFrame: () => false },
+    on: (_event: string, listener: () => void) => mocks.closes.push(listener),
+    webContents: { send: mocks.send, isLoadingMainFrame: () => false, on: (_event: string, listener: () => void) => mocks.reloads.push(listener) },
   }) as never
 
 beforeEach(() => {
   vi.clearAllMocks()
+  projectName.mockReset().mockResolvedValue('alpha')
+  mocks.reloads.length = 0
+  mocks.closes.length = 0
   mocks.sound.mockReset().mockReturnValue(true)
   mocks.setSound.mockReset()
 })
@@ -192,6 +202,107 @@ it('signale un refus d’écriture et remet le menu à sa dernière valeur effec
   expect(mocks.menu).toHaveBeenCalledTimes(2)
   expect(checkbox()?.checked).toBe(true)
   expect(log).toHaveBeenCalled()
+})
+
+const quest = 'terminal-quete'
+const other = (id: string, state: AgentSession['state'] = 'done'): AgentSession =>
+  ({ ...session, id, terminalId: `terminal-${id}`, cwd: `/tmp/${id}`, state })
+const nameFromFolder = () => projectName.mockImplementation(async (cwd) => cwd.split('/').at(-1)!)
+const focusQuest = (terminalId: string | null) => mocks.handlers.get('shell:focusQuest')!({ terminalId })
+
+it('en mode Focus, retient les fins des autres quêtes mais laisse passer celle de la quête, les attentes et les erreurs', async () => {
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  change({ ...session, terminalId: quest, state: 'done' })
+  change(other('b', 'waiting'))
+  change(other('c', 'error'))
+  await flush()
+  expect(mocks.notifications.mock.calls.map(([options]) => (options as { title: string }).title)).toEqual([
+    '✓ Claude Code a terminé',
+    '◐ Claude Code attend une réponse',
+    '✕ Claude Code est en erreur',
+  ])
+})
+
+it('livre en une seule notification les fins retenues à la sortie du mode Focus', async () => {
+  nameFromFolder()
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  change(other('b', 'working'))
+  change(other('c'))
+  await flush()
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    title: '✓ 2 agents ont terminé',
+    body: 'a, c',
+    actions: [{ type: 'button', text: 'Ouvrir' }, { type: 'button', text: 'Répondre plus tard' }],
+  })
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  const grouped = mocks.notifications.mock.calls[0]?.[1] as EventEmitter
+  grouped.emit('action', { actionIndex: 1 })
+  expect(mocks.closed).toHaveBeenCalledWith(grouped)
+  expect(mocks.showWindow).not.toHaveBeenCalled()
+  grouped.emit('action', { actionIndex: 0 })
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal-a' })
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+})
+
+it('livre une fin retenue seule avec la notification habituelle', async () => {
+  nameFromFolder()
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  await flush()
+  focusQuest(null)
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ Claude Code a terminé', body: 'a' })
+})
+
+it('ne retient rien quand la fenêtre a le focus et ne livre rien à une sortie sans fin retenue', () => {
+  const change = registerAgentDesktop(window(true), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  focusQuest(null)
+  expect(mocks.notifications).not.toHaveBeenCalled()
+})
+
+it('quitte le mode Focus et livre les fins retenues quand le renderer se recharge', async () => {
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  mocks.reloads.forEach((reload) => reload())
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  change(other('b'))
+  await flush()
+  expect(mocks.notifications).toHaveBeenCalledTimes(2)
+})
+
+it('livre les fins retenues quand la fenêtre se ferme en mode Focus', () => {
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  expect(mocks.notifications).not.toHaveBeenCalled()
+  mocks.closes.forEach((close) => close()) // sans attendre : la livraison est synchrone
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ 2 agents ont terminé', body: 'a, b' })
+})
+
+it('ne retient pas une fin sans terminal, qui ferait disparaître la notification groupée', async () => {
+  nameFromFolder()
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  focusQuest(quest)
+  change({ ...other('a'), terminalId: null })
+  change(other('b'))
+  await flush()
+  focusQuest(null)
+  expect(mocks.notifications).toHaveBeenCalledOnce()
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ Claude Code a terminé', body: 'b' })
 })
 
 it('nomme le dossier du worktree quand le projet est introuvable', async () => {

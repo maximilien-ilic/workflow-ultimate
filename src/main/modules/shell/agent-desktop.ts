@@ -6,6 +6,7 @@ import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
 import trayIconPath from '../../../../build/icons/32x32.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
+import { handle } from './ipc'
 import { notificationSound, setNotificationSound } from './settings'
 import type { Reminder } from './reminders'
 import { showMainWindow } from './single-instance'
@@ -155,8 +156,35 @@ export function registerAgentDesktop(
   app.once('will-quit', () => tray.destroy())
   const waitingSessions = new Set<string>()
 
+  // Mode Focus : les fins des autres quêtes sont retenues puis livrées en une fois à la sortie.
+  let focusQuest: string | null = null
+  const held = new Map<string, { session: AgentSession; project: string }>()
+  // Synchrone : à la fermeture de la fenêtre, rien ne peut être attendu. Le nom du projet est celui déjà résolu.
+  function deliverHeld(): void {
+    const entries = [...held.values()]
+    held.clear()
+    const [first] = entries
+    if (!first || window.isDestroyed()) return
+    const { symbol, text } = notificationLabels.done
+    if (entries.length === 1) return notify(window, first.session, `${symbol} ${agentLabel[first.session.agent]} ${text}`, first.project)
+    notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, entries.map(({ project }) => project).join(', '))
+  }
+  handle('shell:focusQuest', ({ terminalId }) => {
+    focusQuest = terminalId
+    if (!terminalId) deliverHeld()
+    return null
+  })
+  // Fermer la fenêtre quitte l'appli : les fins retenues sont livrées avant, tant que la fenêtre existe.
+  window.on('close', deliverHeld)
+  // Un rechargement du renderer fait perdre le mode Focus.
+  window.webContents.on('did-start-loading', () => {
+    focusQuest = null
+    deliverHeld()
+  })
+
   return (session) => {
     const { id, state, agent } = session
+    if (state !== 'done') held.delete(id)
     const wasWaiting = waitingSessions.size > 0
     if (state === 'waiting') waitingSessions.add(id)
     else waitingSessions.delete(id)
@@ -165,6 +193,13 @@ export function registerAgentDesktop(
     if (window.isDestroyed() || window.isFocused()) return
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
+    if (state === 'done' && focusQuest && session.terminalId && session.terminalId !== focusQuest) {
+      const entry = { session, project: basename(session.cwd) }
+      held.set(id, entry)
+      // Le nom du projet, une fois résolu, remplace le dossier du worktree si la session est toujours retenue.
+      void projectName(session.cwd).then((project) => { if (held.get(id) === entry) entry.project = project }, () => {})
+      return
+    }
     const { symbol, text } = notificationLabels[state]
     // Le corps nomme le projet, comme l'alerte ntfy, et non le dossier du worktree.
     void projectName(session.cwd).catch(() => basename(session.cwd)).then((project) =>
