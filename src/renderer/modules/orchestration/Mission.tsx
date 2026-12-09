@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { Mission as MissionData, Task } from '../../../shared/ipc'
+import type { Mission as MissionData, MissionBoss, Task } from '../../../shared/ipc'
 import './mission.css'
 
 const TEMPLATE = '## Vision\n…\n\n## Anti-vision\n…\n\n## Mission\n…\n\n## Boss\nTitre du jalon GitHub'
 
-function Boss({ mission }: { mission: MissionData }) {
-  const { boss, bossTitle } = mission
+// `boss` vaut undefined tant que la recherche du jalon sur GitHub n'a pas répondu.
+function Boss({ bossTitle, boss }: { bossTitle: string; boss: MissionBoss | null | undefined }) {
   if (!bossTitle) return <p>Aucun boss : ajoutez une section « Boss » avec le titre d’un jalon GitHub.</p>
+  if (boss === undefined) return <p role="status">Recherche du jalon « {bossTitle} »…</p>
   if (!boss) return <p>Jalon « {bossTitle} » introuvable sur GitHub, ou GitHub est injoignable.</p>
   const total = boss.open + boss.closed
   return (
@@ -19,10 +20,21 @@ function Boss({ mission }: { mission: MissionData }) {
 }
 
 // Vision, anti-vision, mission et boss viennent de docs/MISSION.md ; les quêtes sont les tâches « En cours ».
+// Le jalon du boss se cherche à part : une réponse lente de GitHub ne masque pas les autres cartes.
 export function Mission({ projectId }: { projectId?: string }) {
   const [mission, setMission] = useState<MissionData | null>()
+  const [boss, setBoss] = useState<MissionBoss | null>()
   const [quests, setQuests] = useState<Task[]>([])
   const [error, setError] = useState('')
+  // Au changement de projet, rien du projet précédent ne reste affiché pendant les nouvelles lectures.
+  const [shownProject, setShownProject] = useState(projectId)
+  if (shownProject !== projectId) {
+    setShownProject(projectId)
+    setMission(undefined)
+    setBoss(undefined)
+    setQuests([])
+    setError('')
+  }
 
   useEffect(() => {
     if (!projectId) return
@@ -31,6 +43,8 @@ export function Mission({ projectId }: { projectId?: string }) {
     const loadQuests = () => void window.wu.invoke('tasks:list', { projectId })
       .then((tasks) => { if (current) setQuests(tasks.filter(({ status }) => status === 'doing')) }, fail)
     void window.wu.invoke('mission:read', { projectId }).then((data) => { if (current) setMission(data) }, fail)
+    // Une réponse arrivée après un changement de projet est ignorée : `current` est déjà faux.
+    void window.wu.invoke('mission:boss', { projectId }).then((data) => { if (current) setBoss(data) }, () => { if (current) setBoss(null) })
     loadQuests()
     const unsubscribe = window.wu.onTasksChanged((change) => { if (change.projectId === projectId) loadQuests() })
     return () => { current = false; unsubscribe() }
@@ -52,7 +66,7 @@ export function Mission({ projectId }: { projectId?: string }) {
         <div><h3>Vision</h3><p>{mission.vision || '—'}</p></div>
         <div><h3>Anti-vision</h3><p>{mission.antiVision || '—'}</p></div>
         <div><h3>Mission</h3><p>{mission.mission || '—'}</p></div>
-        <div><h3>Boss du mois</h3><Boss mission={mission} /></div>
+        <div><h3>Boss du mois</h3><Boss bossTitle={mission.bossTitle} boss={boss} /></div>
         <div>
           <h3>Quêtes du jour</h3>
           {quests.length === 0 ? <p>Aucune tâche en cours.</p> : (
