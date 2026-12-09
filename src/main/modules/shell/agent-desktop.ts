@@ -29,6 +29,7 @@ const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
 export type ProjectIdentity = { id: string; name: string; path: string }
+const projectFromPath = (path: string): ProjectIdentity => ({ id: path, name: basename(path), path })
 
 function openAgent(window: BrowserWindow, terminalId: string, fallbackIds: string[] = []): void {
   if (window.isDestroyed()) return
@@ -85,7 +86,21 @@ function present(window: BrowserWindow, { title, body, icon, onClick }: Presente
   notification.show()
 }
 
-// « alpha (2), beta » : chaque projet une fois, avec le nombre de fins quand il y en a plusieurs.
+// Groupe par dépôt Git et ajoute le plus court suffixe de chemin pour distinguer les homonymes.
+function visiblePathParts(path: string): string[] {
+  const parts = path.replaceAll('\\', '/').split('/').filter(Boolean)
+  return parts[0] === 'home' ? parts.slice(2) : parts
+}
+
+function distinguishingSuffix(project: ProjectIdentity, peers: ProjectIdentity[]): string {
+  const parts = visiblePathParts(project.path)
+  for (let length = 1; length <= parts.length; length++) {
+    const suffix = parts.slice(-length).join('/')
+    if (peers.every((peer) => visiblePathParts(peer.path).slice(-length).join('/') !== suffix)) return suffix
+  }
+  return parts.slice(-2).join('/') || project.name
+}
+
 function projectSummary(projects: ProjectIdentity[]): string {
   const grouped = new Map<string, { project: ProjectIdentity; count: number }>()
   for (const project of projects) {
@@ -97,7 +112,11 @@ function projectSummary(projects: ProjectIdentity[]): string {
   for (const { project } of grouped.values()) nameCounts.set(project.name, (nameCounts.get(project.name) ?? 0) + 1)
   return [...grouped.values()]
     .map(({ project, count }) => {
-      const label = nameCounts.get(project.name)! > 1 ? `${project.name} (${project.path})` : project.name
+      const peers = [...grouped.values()]
+        .map(({ project: other }) => other)
+        .filter((other) => other.id !== project.id && other.name === project.name)
+      const suffix = (nameCounts.get(project.name) ?? 0) > 1 ? ` (${distinguishingSuffix(project, peers)})` : ''
+      const label = `${project.name}${suffix}`
       return count > 1 ? `${label} (${count})` : label
     })
     .join(', ')
@@ -148,11 +167,7 @@ export function registerAgentDesktop(
   window: BrowserWindow,
   publishNtfy: (session: AgentSession, state: 'waiting' | 'error') => Promise<void>,
   projectName: (cwd: string) => Promise<string>,
-  projectIdentity: (cwd: string) => Promise<ProjectIdentity> = async (cwd) => ({
-    id: cwd,
-    name: await projectName(cwd).catch(() => basename(cwd)),
-    path: cwd,
-  }),
+  projectIdentity: (cwd: string) => Promise<ProjectIdentity> = async (cwd) => projectFromPath(cwd),
 ): (session: AgentSession) => void {
   const appIcon = nativeImage.createFromPath(trayIconPath)
   const waitingIcon = nativeImage.createFromPath(waitingIconPath)
@@ -223,16 +238,12 @@ export function registerAgentDesktop(
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
     if (state === 'done' && focusQuest && session.terminalId && session.terminalId !== focusQuest) {
-      const entry = { session, project: { id: session.cwd, name: basename(session.cwd), path: session.cwd } }
+      const entry = { session, project: projectFromPath(session.cwd) }
       held.set(id, entry)
       // L’identité résolue remplace le repli du dossier si la session est toujours retenue.
       void projectIdentity(session.cwd).then(
         (project) => { if (held.get(id) === entry) entry.project = project },
-        () => {
-          void projectName(session.cwd).then((name) => {
-            if (held.get(id) === entry) entry.project = { id: session.cwd, name, path: session.cwd }
-          }, () => {})
-        },
+        () => {},
       )
       return
     }

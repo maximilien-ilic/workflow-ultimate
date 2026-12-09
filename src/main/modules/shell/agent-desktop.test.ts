@@ -419,8 +419,8 @@ it('sépare les dépôts homonymes tout en regroupant leurs worktrees par identi
   projectName.mockImplementation(async () => 'alpha')
   const projectIdentity = async (cwd: string) => {
     if (cwd.endsWith('/a') || cwd.endsWith('/b'))
-      return project('/clients/alpha/.git', '/clients/alpha')
-    return project('/perso/alpha/.git', '/perso/alpha')
+      return project('/home/private/clients/alpha/.git', '/home/private/clients/alpha')
+    return project('/home/private/perso/alpha/.git', '/home/private/perso/alpha')
   }
   const change = registerAgentDesktop(window(false), publishNtfy, projectName, projectIdentity)
   focusQuest(quest)
@@ -432,7 +432,7 @@ it('sépare les dépôts homonymes tout en regroupant leurs worktrees par identi
 
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
     title: '✓ 3 agents ont terminé',
-    body: 'alpha (/clients/alpha) (2), alpha (/perso/alpha)',
+    body: 'alpha (clients/alpha) (2), alpha (perso/alpha)',
   })
 })
 
@@ -441,13 +441,13 @@ it('garde séparés les dossiers homonymes si la résolution de l’identité é
   const projectIdentity = async () => { throw new Error('dépôt inconnu') }
   const change = registerAgentDesktop(window(false), publishNtfy, projectName, projectIdentity)
   focusQuest(quest)
-  change({ ...other('a'), cwd: '/clients/alpha' })
-  change({ ...other('b'), cwd: '/perso/alpha' })
+  change({ ...other('a'), cwd: '/home/private/clients/alpha' })
+  change({ ...other('b'), cwd: '/home/private/perso/alpha' })
   await flush()
   focusQuest(null)
 
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
     title: '✓ 2 agents ont terminé',
-    body: 'alpha (/clients/alpha), alpha (/perso/alpha)',
+    body: 'alpha (clients/alpha), alpha (perso/alpha)',
   })
 })
