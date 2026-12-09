@@ -2,19 +2,29 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureDirectory, writeNew, writeOnBranch } from './project-branch'
 
+// Git isolé de la configuration de la machine. runGit retire les variables GIT_* : pour ses appels,
+// HOME et XDG_CONFIG_HOME temporaires écartent la configuration globale, et l'identité vient du dépôt.
+const isolateGit = (home: string) => {
+  const env = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+}
 let dir: string
 let root: string
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim()
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-project-branch-')))
+  isolateGit(dir)
   root = join(dir, 'racine')
   mkdirSync(root)
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('ensureDirectory', () => {
   it('crée les dossiers manquants un par un, en ignorant « . » et les barres en trop', async () => {
@@ -72,11 +82,11 @@ describe('writeOnBranch', () => {
     workspaces = join(dir, 'worktrees')
     mkdirSync(repo)
     git(repo, 'init', '-q', '-b', 'main')
-    writeFileSync(join(repo, 'AGENTS.md'), 'existant\n')
-    git(repo, 'add', '.')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
     git(repo, 'config', 'user.name', 't')
     git(repo, 'config', 'user.email', 't@t')
+    writeFileSync(join(repo, 'AGENTS.md'), 'existant\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-qm', 'base')
   })
 
   it('commite seulement les nouveaux fichiers sur une branche libre, sans toucher le dépôt principal', async () => {

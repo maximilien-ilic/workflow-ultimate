@@ -11,6 +11,12 @@ const { runReadOnlyAgent } = await import('../agents/read-only')
 const { requestReview } = await import('./reviewer')
 
 const bins = { 'claude-code': '/bin/claude', codex: '/bin/codex' }
+// Git isolé de la configuration de la machine. runGit retire les variables GIT_* : pour ses appels,
+// HOME et XDG_CONFIG_HOME temporaires écartent la configuration globale, et l'identité vient du dépôt.
+const isolateGit = (home: string) => {
+  const env = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+}
 let dir: string
 let repo: string
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' })
@@ -19,17 +25,23 @@ const finding = { path: 'a.txt', line: 2, side: 'after', body: 'Régression', bl
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-reviewer-')))
+  isolateGit(dir)
   repo = join(dir, 'app')
   mkdirSync(repo)
   git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
   writeFileSync(join(repo, 'a.txt'), 'un\ndeux\ntrois\n')
   git('add', '.')
-  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+  git('commit', '-qm', 'base')
   git('switch', '-q', '-c', 'feat/x')
   writeFileSync(join(repo, 'a.txt'), 'un\nDEUX\ntrois\n')
   vi.mocked(runReadOnlyAgent).mockReset()
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 it('ne garde que les constats ancrés sur une ligne modifiée du bon côté d’un fichier du diff', async () => {
   reply([
