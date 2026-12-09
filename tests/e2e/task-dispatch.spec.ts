@@ -58,6 +58,12 @@ async function sendToCodex(card: Locator) {
   await card.getByRole('button', { name: 'Envoyer', exact: true }).click()
 }
 
+async function sendToClaude(card: Locator) {
+  await card.getByRole('button', { name: 'Envoyer à un agent' }).click()
+  await card.getByRole('combobox', { name: 'Agent' }).selectOption('claude-code')
+  await card.getByRole('button', { name: 'Envoyer', exact: true }).click()
+}
+
 test('envoie une tâche à Codex avec son contexte et conserve le lien vers la session', async () => {
   const { app, page, projectId, promptFile, workspaces } = await launchTaskProject()
   try {
@@ -131,6 +137,37 @@ test('n’envoie pas le prompt sur l’écran de confiance du dossier, puis l’
     await page.getByRole('textbox', { name: 'Terminal input' }).focus()
     await page.keyboard.type('1\n')
     await expect.poll(() => (existsSync(promptFile) ? readFileSync(promptFile, 'utf8') : '')).toContain('Ligne 1\nLigne 2')
+  } finally {
+    await app.close()
+  }
+})
+
+test('rejoue le prompt non envoyé si le terminal est ouvert après l’échec du faux CLI', async () => {
+  const { app, page, projectId } = await launchTaskProject(undefined, { WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent') })
+  try {
+    mkdirSync(join(dir, 'home/.claude'), { recursive: true })
+    writeFileSync(join(dir, 'home/.claude/settings.json'), JSON.stringify({ disableAllHooks: true }))
+    const [task] = await page.evaluate(
+      (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Prompt à récupérer', body: 'Texte multiligne\nà copier' }),
+      projectId,
+    )
+    if (!task) throw new Error('Tâche de test introuvable')
+    const board = await openBoard(page)
+    await sendToClaude(board)
+    await expect.poll(async () => {
+      using db = new DatabaseSync(join(dir, 'data/workflow-ultimate/app.db'), { readOnly: true })
+      return db.prepare('SELECT state FROM agent_sessions ORDER BY created_at DESC LIMIT 1').get()?.state
+    }).toBe('error')
+
+    const [session] = await page.evaluate(() => window.wu.invoke('agents:list', {}))
+    if (!session?.terminalId) throw new Error('Terminal de la session en échec introuvable')
+    const replay = await page.evaluate((id) => window.wu.invoke('terminal:attach', { id }), session.terminalId)
+    expect(replay.data).toContain('Prompt initial non envoyé')
+    expect(replay.data).toContain('Texte multiligne')
+    expect(replay.data).toContain('à copier')
+
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: /Atelier/ }).click()
+    await expect(page.getByRole('tab', { name: /^Claude Code · / })).toBeVisible()
   } finally {
     await app.close()
   }

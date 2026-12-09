@@ -47,7 +47,18 @@ describe('pty-host', () => {
     const { host, events, waitFor } = setup()
     host.handle({ type: 'spawn', id: 'notice', file: 'sh', args: ['-c', 'sleep 10'], ...base })
     await waitFor(() => events.some((event) => event.type === 'spawned'))
-    host.handle({ type: 'notice', id: 'notice', data: '\r\nPrompt initial non envoyé\r\nÀ copier :\r\nligne 1\r\n' })
+    const notice = '\r\nPrompt initial non envoyé\r\nÀ copier :\r\nligne 1\r\n'
+    const previousTotal = events.filter((event) => event.type === 'data' && event.id === 'notice')
+      .reduce((total, event) => total + (event.type === 'data' ? event.data.length : 0), 0)
+    host.handle({ type: 'notice', id: 'notice', data: notice })
+    expect(events.at(-1)).toMatchObject({
+      type: 'data',
+      id: 'notice',
+      data: expect.stringContaining('Prompt initial non envoyé'),
+      offset: expect.any(Number),
+    })
+    const noticeEvent = events.at(-1)!
+    expect(noticeEvent.type === 'data' ? noticeEvent.offset : -1).toBe(previousTotal + notice.length)
     host.handle({ type: 'replay', id: 'notice' })
     expect(events.at(-1)).toMatchObject({ type: 'replay', data: expect.stringContaining('Prompt initial non envoyé') })
     host.handle({ type: 'kill', id: 'notice' })

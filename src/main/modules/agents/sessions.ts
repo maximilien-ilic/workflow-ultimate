@@ -236,7 +236,7 @@ export function registerAgentHandlers(
   // Le texte reste copiable : il est affiché dans le terminal de l'agent avec la raison de l'échec.
   function showUnsentPrompt(sessionId: string, text: string, reason: string) {
     const session = live.get(sessionId)
-    if (!session || session.owner.isDestroyed()) return
+    if (!session) return
     // Le texte peut venir d'une issue : mêmes caractères de contrôle retirés que pour le collage.
     const copyable = withoutControl(text).replace(/\n/g, '\r\n')
     terminals.appendNotice(
