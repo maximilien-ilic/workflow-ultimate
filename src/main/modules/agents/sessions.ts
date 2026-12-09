@@ -83,8 +83,9 @@ export type AgentSessions = {
 // Collage entouré de son délimiteur, puis Entrée : un seul envoi, sans séquence de contrôle venue du texte.
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
+// Contrôles C0 et C1 : xterm lit U+009B comme CSI et U+009D comme OSC, comme ESC [ et ESC ].
 // eslint-disable-next-line no-control-regex -- on retire justement les caractères de contrôle, sauf tabulation et saut de ligne
-const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f]/g
+const CONTROL_CHARACTERS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
 const withoutControl = (text: string) => text.replace(CONTROL_CHARACTERS, '')
 export const pastedPrompt = (text: string) => PASTE_START + withoutControl(text) + PASTE_END + '\r'
 

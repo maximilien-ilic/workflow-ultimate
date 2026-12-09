@@ -875,12 +875,13 @@ describe('prompt initial', () => {
   it('n’affiche aucune séquence de contrôle du prompt dans le message d’erreur', async () => {
     vi.useFakeTimers()
     try {
-      const hostile = 'Titre\x1b[c\x1b]0;piégé\x07\nLigne 2\ttabulée\x00'
+      // Les C1 comptent aussi : xterm lit U+009B comme CSI et U+009D comme OSC.
+      const hostile = 'Titre\x1b[c\x1b]0;piégé\x07\nLigne 2\ttabulée\x00\x9b31mrouge\x9d0;x\x07'
       const { terminalId } = await start('claude-code', hostile)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
       const { message } = terminalErrors().find(([, payload]) => payload.id === terminalId)![1]
-      expect(message).toContain('Titre[c]0;piégé\r\nLigne 2\ttabulée')
-      const controls = [...message.replace(/\r\n|\t/g, '')].filter((char) => char < ' ' || char === '\x7f')
+      expect(message).toContain('Titre[c]0;piégé\r\nLigne 2\ttabulée31mrouge0;x')
+      const controls = [...message.replace(/\r\n|\t/g, '')].filter((char) => char < ' ' || (char >= '\x7f' && char <= '\x9f'))
       expect(controls).toEqual([])
     } finally {
       vi.useRealTimers()

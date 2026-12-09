@@ -113,6 +113,10 @@ it('retire les caractères de contrôle d’un prompt collé', () => {
   expect(pastedPrompt('a\nb\tc\x1b\x07')).toBe('\x1b[200~a\nb\tc\x1b[201~\r')
 })
 
+it('retire aussi les caractères C1 : xterm lit U+009B comme CSI et U+009D comme OSC', () => {
+  expect(pastedPrompt('a\x9b31mb\x9d0;x\x07c\x80\x9f')).toBe('\x1b[200~a31mb0;xc\x1b[201~\r')
+})
+
 describe('réservation du tour', () => {
   const finished = (id: string) =>
     agents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: Date.now(), event: { type: 'turn-finished' } })
