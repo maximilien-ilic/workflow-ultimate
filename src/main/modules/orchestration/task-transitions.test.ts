@@ -143,7 +143,7 @@ it('signale une seule fois le passage d’une PR liée à MERGED', async () => {
   await transitions.refresh()
   await transitions.refresh()
   expect(onMerged).toHaveBeenCalledExactlyOnceWith('p')
-  expect(onChange.mock.calls).toEqual([[branch, opened, null], [branch, merged, opened]])
+  expect(onChange.mock.calls).toEqual([['p', branch, opened, null], ['p', branch, merged, opened]])
 })
 
 it('enregistre la PR fusionnée et sa CI sur la tâche clôturée', async () => {

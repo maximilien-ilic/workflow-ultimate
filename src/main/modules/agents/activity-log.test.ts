@@ -38,16 +38,17 @@ it('résume questions, fins et erreurs depuis l’heure demandée, du plus réce
 
 it('note une PR ouverte puis fusionnée et le résultat final de la CI, pas les répétitions', () => {
   const log = make()
-  log.recordPullRequest('feat/1-x', { number: 4, state: 'OPEN', ci: 'pending' }, null)
-  log.recordPullRequest('feat/1-x', { number: 4, state: 'OPEN', ci: 'fail' }, { number: 4, state: 'OPEN', ci: 'pending' })
-  log.recordPullRequest('feat/1-x', { number: 4, state: 'OPEN', ci: 'fail' }, { number: 4, state: 'OPEN', ci: 'fail' })
-  log.recordPullRequest('feat/1-x', { number: 4, state: 'MERGED', ci: 'pass' }, { number: 4, state: 'OPEN', ci: 'fail' })
-  log.recordPullRequest('feat/1-x', undefined, null)
+  log.recordPullRequest('p', 'feat/1-x', { number: 4, state: 'OPEN', ci: 'pending' }, null)
+  log.recordPullRequest('p', 'feat/1-x', { number: 4, state: 'OPEN', ci: 'fail' }, { number: 4, state: 'OPEN', ci: 'pending' })
+  log.recordPullRequest('p', 'feat/1-x', { number: 4, state: 'OPEN', ci: 'fail' }, { number: 4, state: 'OPEN', ci: 'fail' })
+  log.recordPullRequest('p', 'feat/1-x', { number: 4, state: 'MERGED', ci: 'pass' }, { number: 4, state: 'OPEN', ci: 'fail' })
+  log.recordPullRequest('p', 'feat/1-x', undefined, null)
   const { counts, items } = log.summary(0)
   expect(counts).toMatchObject({ pr: 2, ci: 2 })
   expect(items.map(({ subject }) => subject)).toEqual([
     'CI verte sur la PR #4', 'PR #4 fusionnée (feat/1-x)', 'CI rouge sur la PR #4', 'PR #4 ouverte (feat/1-x)',
   ])
+  expect(log.finished(0).map(({ projectId }) => projectId)).toEqual(['p', 'p'])
 })
 
 it('borne la liste affichée mais compte tout', () => {

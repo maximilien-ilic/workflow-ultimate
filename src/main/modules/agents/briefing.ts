@@ -11,7 +11,7 @@ import { gh } from '../review/pull-request'
 import { handle } from '../shell/ipc'
 import { appDirectory } from '../shell/paths'
 import { writeAtomicJson } from '../shell/settings'
-import { prBranchSuffix, type ActivityLog } from './activity-log'
+import type { ActivityLog } from './activity-log'
 
 export const MAX_PROPOSED_QUESTS = 3
 // Sans acquittement connu, le briefing couvre la dernière journée.
@@ -81,10 +81,6 @@ async function projectCwds(db: DatabaseSync, projectId: string, cwds: (string | 
   return new Set(owned.filter((cwd): cwd is string => cwd !== null))
 }
 
-const projectBranches = (db: DatabaseSync, projectId: string) =>
-  (db.prepare('SELECT agent_branch AS branch FROM tasks WHERE project_id = ? AND agent_branch IS NOT NULL').all(projectId) as { branch: string }[])
-    .map(({ branch }) => branch)
-
 const bulletList = (lines: string[], empty: string) => (lines.length > 0 ? lines : [empty]).map((line) => `- ${line}`)
 
 function eveningText({ done, blocked, lever }: Pick<EveningReview, 'done' | 'blocked' | 'lever'>): string {
@@ -103,10 +99,10 @@ async function eveningReview(db: DatabaseSync, activity: ActivityLog, projectId:
   const blockedRows = db.prepare("SELECT cwd, state FROM agent_sessions WHERE state IN ('waiting', 'error') AND updated_at >= ? ORDER BY updated_at DESC")
     .all(day) as { cwd: string; state: AgentState }[]
   const owned = await projectCwds(db, projectId, [...finished.map(({ cwd }) => cwd), ...blockedRows.map(({ cwd }) => cwd)])
-  const branches = projectBranches(db, projectId)
   const done = finished
-    .flatMap(({ kind, subject, cwd }) => {
-      if (kind === 'pr') return branches.some((branch) => subject.endsWith(prBranchSuffix(branch))) ? [subject] : []
+    .flatMap(({ kind, subject, cwd, projectId: owner }) => {
+      // Une PR sans projet (avant la migration 021) n'est attribuée à aucun : sa branche ne suffit pas.
+      if (kind === 'pr') return owner === projectId ? [subject] : []
       return cwd && owned.has(cwd) ? [`${subject} : agent terminé`] : []
     })
     .slice(0, SECTION_LIMIT)
