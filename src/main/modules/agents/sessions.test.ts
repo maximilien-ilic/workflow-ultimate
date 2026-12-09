@@ -1044,4 +1044,18 @@ describe('sessions orphelines après un redémarrage', () => {
       { id: 'finished', updated_at: 1 },
     ])
   })
+
+  it('traite d’un coup une même base : seules les sessions actives passent à « error »', () => {
+    const insert = db.prepare(
+      "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, ?, 1, 1)",
+    )
+    for (const state of ['starting', 'working', 'waiting', 'done']) insert.run(state, dir, state)
+    setupAgents()
+    expect(db.prepare('SELECT id, state FROM agent_sessions ORDER BY id').all()).toEqual([
+      { id: 'done', state: 'done' },
+      { id: 'starting', state: 'error' },
+      { id: 'waiting', state: 'error' },
+      { id: 'working', state: 'error' },
+    ])
+  })
 })
