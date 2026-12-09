@@ -81,6 +81,13 @@ function present(window: BrowserWindow, { title, body, icon, onClick }: Presente
   notification.show()
 }
 
+// « alpha (2), beta » : chaque projet une fois, avec le nombre de fins quand il y en a plusieurs.
+function projectSummary(projects: string[]): string {
+  const counts = new Map<string, number>()
+  for (const project of projects) counts.set(project, (counts.get(project) ?? 0) + 1)
+  return [...counts].map(([project, count]) => (count > 1 ? `${project} (${count})` : project)).join(', ')
+}
+
 const sessionIcon = (session: AgentSession) =>
   portraits[`../../../renderer/modules/agents/portraits/${agentPortraitFile(session.id, session.agent)}`] ?? appIconPath
 
@@ -167,7 +174,7 @@ export function registerAgentDesktop(
     if (!first || window.isDestroyed()) return
     const { symbol, text } = notificationLabels.done
     if (entries.length === 1) return notify(window, first.session, `${symbol} ${agentLabel[first.session.agent]} ${text}`, first.project)
-    notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, entries.map(({ project }) => project).join(', '))
+    notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, projectSummary(entries.map(({ project }) => project)))
   }
   handle('shell:focusQuest', ({ terminalId }) => {
     focusQuest = terminalId
