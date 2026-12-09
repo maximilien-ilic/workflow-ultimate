@@ -30,7 +30,8 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
   const cliArgs = [...noSandbox, ...options.args.map((arg) => (arg.endsWith('.js') ? resolve(arg) : arg))]
   const cli = (...args: string[]) => exec(executable, [...cliArgs, ...args], { env: options.env, timeout: 30_000 })
   const command = [executable, ...cliArgs, 'context'].map(quote).join(' ')
-  writeFileSync(agent, `#!/bin/sh\n${command} > ${quote(contextFile)} 2>&1\nexec sleep 60\n`, { mode: 0o700 })
+  // Le journal de Chromium va sur la sortie d'erreur : seule la sortie standard est du JSON.
+  writeFileSync(agent, `#!/bin/sh\n${command} > ${quote(contextFile)} 2> ${quote(contextFile + '.err')}\nexec sleep 60\n`, { mode: 0o700 })
 
   try {
     const page = await app.firstWindow()
