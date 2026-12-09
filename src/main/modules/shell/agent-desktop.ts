@@ -28,6 +28,9 @@ const OPEN_ACTION = 0
 const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
+export type ProjectIdentity = { id: string; name: string; path: string }
+const projectFromPath = (path: string): ProjectIdentity => ({ id: path, name: basename(path), path })
+
 function openAgent(window: BrowserWindow, terminalId: string, fallbackIds: string[] = []): void {
   if (window.isDestroyed()) return
   showMainWindow(window)
@@ -83,11 +86,40 @@ function present(window: BrowserWindow, { title, body, icon, onClick }: Presente
   notification.show()
 }
 
-// « alpha (2), beta » : chaque projet une fois, avec le nombre de fins quand il y en a plusieurs.
-function projectSummary(projects: string[]): string {
-  const counts = new Map<string, number>()
-  for (const project of projects) counts.set(project, (counts.get(project) ?? 0) + 1)
-  return [...counts].map(([project, count]) => (count > 1 ? `${project} (${count})` : project)).join(', ')
+// Groupe par dépôt Git et ajoute le plus court suffixe de chemin pour distinguer les homonymes.
+function visiblePathParts(path: string): string[] {
+  const parts = path.replaceAll('\\', '/').split('/').filter(Boolean)
+  return parts[0] === 'home' ? parts.slice(2) : parts
+}
+
+function distinguishingSuffix(project: ProjectIdentity, peers: ProjectIdentity[]): string {
+  const parts = visiblePathParts(project.path)
+  for (let length = 1; length <= parts.length; length++) {
+    const suffix = parts.slice(-length).join('/')
+    if (peers.every((peer) => visiblePathParts(peer.path).slice(-length).join('/') !== suffix)) return suffix
+  }
+  return parts.slice(-2).join('/') || project.name
+}
+
+function projectSummary(projects: ProjectIdentity[]): string {
+  const grouped = new Map<string, { project: ProjectIdentity; count: number }>()
+  for (const project of projects) {
+    const entry = grouped.get(project.id)
+    if (entry) entry.count++
+    else grouped.set(project.id, { project, count: 1 })
+  }
+  const nameCounts = new Map<string, number>()
+  for (const { project } of grouped.values()) nameCounts.set(project.name, (nameCounts.get(project.name) ?? 0) + 1)
+  return [...grouped.values()]
+    .map(({ project, count }) => {
+      const peers = [...grouped.values()]
+        .map(({ project: other }) => other)
+        .filter((other) => other.id !== project.id && other.name === project.name)
+      const suffix = (nameCounts.get(project.name) ?? 0) > 1 ? ` (${distinguishingSuffix(project, peers)})` : ''
+      const label = `${project.name}${suffix}`
+      return count > 1 ? `${label} (${count})` : label
+    })
+    .join(', ')
 }
 
 const sessionIcon = (session: AgentSession) =>
@@ -135,6 +167,7 @@ export function registerAgentDesktop(
   window: BrowserWindow,
   publishNtfy: (session: AgentSession, state: 'waiting' | 'error') => Promise<void>,
   projectName: (cwd: string) => Promise<string>,
+  projectIdentity: (cwd: string) => Promise<ProjectIdentity> = async (cwd) => projectFromPath(cwd),
 ): (session: AgentSession) => void {
   const appIcon = nativeImage.createFromPath(trayIconPath)
   const waitingIcon = nativeImage.createFromPath(waitingIconPath)
@@ -167,15 +200,15 @@ export function registerAgentDesktop(
 
   // Mode Focus : les fins des autres quêtes sont retenues puis livrées en une fois à la sortie.
   let focusQuest: string | null = null
-  const held = new Map<string, { session: AgentSession; project: string }>()
-  // Synchrone : à la fermeture de la fenêtre, rien ne peut être attendu. Le nom du projet est celui déjà résolu.
+  const held = new Map<string, { session: AgentSession; project: ProjectIdentity }>()
+  // La livraison à la fermeture reste synchrone et utilise l’identité déjà résolue.
   function deliverHeld(): void {
     const entries = [...held.values()]
     held.clear()
     const [first] = entries
     if (!first || window.isDestroyed()) return
     const { symbol, text } = notificationLabels.done
-    if (entries.length === 1) return notify(window, first.session, `${symbol} ${agentLabel[first.session.agent]} ${text}`, first.project)
+    if (entries.length === 1) return notify(window, first.session, `${symbol} ${agentLabel[first.session.agent]} ${text}`, first.project.name)
     // Les entrées retenues ont toutes un terminal : le clic ouvre le premier encore présent du groupe.
     const fallbackIds = entries.slice(1).map(({ session }) => session.terminalId!)
     notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, projectSummary(entries.map(({ project }) => project)), fallbackIds)
@@ -205,10 +238,13 @@ export function registerAgentDesktop(
     if (state === 'waiting' || state === 'error') void publishNtfy(session, state)
     if (state !== 'waiting' && state !== 'done' && state !== 'error') return
     if (state === 'done' && focusQuest && session.terminalId && session.terminalId !== focusQuest) {
-      const entry = { session, project: basename(session.cwd) }
+      const entry = { session, project: projectFromPath(session.cwd) }
       held.set(id, entry)
-      // Le nom du projet, une fois résolu, remplace le dossier du worktree si la session est toujours retenue.
-      void projectName(session.cwd).then((project) => { if (held.get(id) === entry) entry.project = project }, () => {})
+      // L’identité résolue remplace le repli du dossier si la session est toujours retenue.
+      void projectIdentity(session.cwd).then(
+        (project) => { if (held.get(id) === entry) entry.project = project },
+        () => {},
+      )
       return
     }
     const { symbol, text } = notificationLabels[state]
