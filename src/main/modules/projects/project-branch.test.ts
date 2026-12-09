@@ -1,0 +1,98 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ensureDirectory, writeNew, writeOnBranch } from './project-branch'
+
+let dir: string
+let root: string
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim()
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-project-branch-')))
+  root = join(dir, 'racine')
+  mkdirSync(root)
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('ensureDirectory', () => {
+  it('crée les dossiers manquants un par un, en ignorant « . » et les barres en trop', async () => {
+    expect(await ensureDirectory(root, './docs//specs/001')).toBe(true)
+    expect(existsSync(join(root, 'docs/specs/001'))).toBe(true)
+    expect(await ensureDirectory(root, 'docs/specs')).toBe(true)
+  })
+
+  it('refuse un segment « .. » et ne crée rien hors de la racine', async () => {
+    expect(await ensureDirectory(root, 'docs/../../dehors')).toBe(false)
+    expect(existsSync(join(root, 'docs'))).toBe(true)
+    expect(existsSync(join(dir, 'dehors'))).toBe(false)
+  })
+
+  it('refuse un lien symbolique sur le chemin, même vers un dossier existant', async () => {
+    const outside = join(dir, 'dehors')
+    mkdirSync(outside)
+    symlinkSync(outside, join(root, 'lien'))
+    expect(await ensureDirectory(root, 'lien/sous-dossier')).toBe(false)
+    expect(existsSync(join(outside, 'sous-dossier'))).toBe(false)
+  })
+
+  it('refuse un fichier à la place d’un dossier', async () => {
+    writeFileSync(join(root, 'docs'), 'fichier')
+    expect(await ensureDirectory(root, 'docs/specs')).toBe(false)
+  })
+})
+
+describe('writeNew', () => {
+  it('écrit un nouveau fichier mais ne remplace jamais un fichier présent', async () => {
+    expect(await writeNew(root, { path: 'docs/a.md', content: 'neuf' })).toBe(true)
+    expect(await writeNew(root, { path: 'docs/a.md', content: 'autre' })).toBe(false)
+    expect(readFileSync(join(root, 'docs/a.md'), 'utf8')).toBe('neuf')
+  })
+
+  it('ignore un fichier dont le dossier parent passe par un lien symbolique', async () => {
+    const outside = join(dir, 'dehors')
+    mkdirSync(outside)
+    symlinkSync(outside, join(root, 'lien'))
+    expect(await writeNew(root, { path: 'lien/a.md', content: 'x' })).toBe(false)
+    expect(existsSync(join(outside, 'a.md'))).toBe(false)
+  })
+})
+
+describe('writeOnBranch', () => {
+  let repo: string
+  let workspaces: string
+  const branches = () => git(repo, 'branch', '--format=%(refname:short)').split('\n').sort()
+  const write = (files: { path: string; content: string }[]) => writeOnBranch(repo, workspaces, {
+    baseRevision: 'main', branch: 'chore/structure', message: 'Ajouter la structure', files,
+  })
+
+  beforeEach(() => {
+    repo = join(dir, 'depot')
+    workspaces = join(dir, 'worktrees')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'AGENTS.md'), 'existant\n')
+    git(repo, 'add', '.')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+    git(repo, 'config', 'user.name', 't')
+    git(repo, 'config', 'user.email', 't@t')
+  })
+
+  it('commite seulement les nouveaux fichiers sur une branche libre, sans toucher le dépôt principal', async () => {
+    git(repo, 'branch', 'chore/structure')
+    const result = await write([{ path: 'AGENTS.md', content: 'remplacé ?' }, { path: 'docs/SPEC.md', content: 'spec\n' }])
+    expect(result.branch).toBe('chore/structure-2')
+    expect(result.files).toEqual(['docs/SPEC.md'])
+    expect(git(result.worktreePath, 'show', '--name-only', '--format=%s', 'HEAD').split('\n')).toEqual(['Ajouter la structure', '', 'docs/SPEC.md'])
+    expect(readFileSync(join(result.worktreePath, 'AGENTS.md'), 'utf8')).toBe('existant\n')
+    expect(git(repo, 'branch', '--show-current')).toBe('main')
+    expect(existsSync(join(repo, 'docs'))).toBe(false)
+  })
+
+  it('retire le worktree et la branche quand aucun fichier n’est nouveau', async () => {
+    await expect(write([{ path: 'AGENTS.md', content: 'x' }])).rejects.toThrow('Rien à ajouter')
+    expect(branches()).toEqual(['main'])
+    expect(git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
+  })
+})
