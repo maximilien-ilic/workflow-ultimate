@@ -15,7 +15,8 @@ export function canonicalPath(path: string): string {
   }
 }
 
-export const isRestoring = (worktree: string) => restoring.has(canonicalPath(worktree))
+// Appelé à chaque frappe d'un terminal : sans restauration en cours, aucun accès au système de fichiers.
+export const isRestoring = (worktree: string) => restoring.size > 0 && restoring.has(canonicalPath(worktree))
 
 export function assertNotRestoring(worktree: string): void {
   if (isRestoring(worktree)) throw new Error('Ce worktree est en train d’être restauré : réessayez dans un instant.')
