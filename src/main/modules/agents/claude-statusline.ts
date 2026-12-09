@@ -19,14 +19,21 @@ function configuredIn(file: string): boolean {
   }
 }
 
-// `--settings` l'emporte sur les réglages de l'utilisateur : on n'ajoute la nôtre que s'il n'en a aucune.
+type SettingsLocation = { cwd: string; env?: NodeJS.ProcessEnv; home?: string }
+
+// Réglages que Claude Code lit pour ce worktree, du plus général au plus local, puis ceux de l'administrateur.
 // shortcut: seuls le dossier du worktree et la config utilisateur sont lus (pas un `.claude/` d'un dossier parent), à étendre si ça arrive.
-export function userHasStatusLine({ cwd, env = process.env, home = homedir() }: { cwd: string; env?: NodeJS.ProcessEnv; home?: string }): boolean {
+export function claudeSettingsFiles({ cwd, env = process.env, home = homedir() }: SettingsLocation): string[] {
   const userDirectory = env['CLAUDE_CONFIG_DIR'] || join(home, '.claude')
   return [
     join(userDirectory, 'settings.json'),
     join(cwd, '.claude', 'settings.json'),
     join(cwd, '.claude', 'settings.local.json'),
     MANAGED_SETTINGS,
-  ].some(configuredIn)
+  ]
+}
+
+// `--settings` l'emporte sur les réglages de l'utilisateur : on n'ajoute la nôtre que s'il n'en a aucune.
+export function userHasStatusLine(location: SettingsLocation): boolean {
+  return claudeSettingsFiles(location).some(configuredIn)
 }

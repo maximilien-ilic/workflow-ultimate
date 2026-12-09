@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { lastAgentState, OSC_TAIL_CHARS } from './agent-state-osc'
+import { lastAgentState } from './agent-state-osc'
+import { OUTPUT_TAIL_CHARS } from './trust-screen'
 
 const idle = '\x1b]7501;state=idle:app=codex\x1b\\'
 const trust = '\x1b]7501;state=blocked:app=codex:kind=permission:id=startup/trust\x1b\\'
@@ -24,7 +25,7 @@ describe('lastAgentState', () => {
   it('la fin gardée entre deux morceaux suffit pour reconnaître une séquence coupée', () => {
     const whole = `${'x'.repeat(500)}${trust}`
     const cut = whole.length - 20
-    const tail = whole.slice(0, cut).slice(-OSC_TAIL_CHARS)
+    const tail = whole.slice(0, cut).slice(-OUTPUT_TAIL_CHARS)
     expect(lastAgentState(tail + whole.slice(cut))).toBe('blocked')
   })
 })

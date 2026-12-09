@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,6 +32,7 @@ const call = (channel: string, req: unknown) => handlers.get(channel)!(event, re
 const size = { cols: 80, rows: 24 }
 
 let dir: string
+let claudeConfig: string
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
@@ -73,6 +74,10 @@ beforeEach(() => {
   vi.mocked(quickLaunchWindowFor).mockReset()
   vi.mocked(finishQuickLaunch).mockReset()
   dir = mkdtempSync(join(tmpdir(), 'wu-sessions-'))
+  // Jamais le vrai ~/.claude : l'appli y lit seulement disableAllHooks, ici un dossier de test.
+  claudeConfig = join(dir, 'claude-config')
+  mkdirSync(claudeConfig)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', claudeConfig)
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = setupAgents()
 })
@@ -370,6 +375,7 @@ describe('envoi d’un prompt en file', () => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   db.close()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -808,6 +814,41 @@ describe('prompt initial', () => {
     expect(writeConfirmed).toHaveBeenCalledOnce()
   })
 
+  it('Claude Code : un écran de confiance lu sur la sortie signale l’attente tout de suite, puis le prompt part au signal', async () => {
+    const { id, terminalId } = await start('claude-code')
+    emitOutput(terminalId, '\x1b[1mDo you trust the \x1b[0m')
+    emitOutput(terminalId, 'files in this folder?\x1b[0m')
+    expect(agents.liveState(id)).toBe('waiting')
+    expect(writeConfirmed).not.toHaveBeenCalled()
+
+    sessionReady()
+    await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    expect(agents.liveState(id)).toBe('working')
+  })
+
+  describe('hooks de Claude Code désactivés par l’utilisateur', () => {
+    const disableHooks = () => writeFileSync(join(claudeConfig, 'settings.json'), JSON.stringify({ disableAllHooks: true }))
+
+    it('signale tout de suite que le prompt ne peut pas partir, avec le texte à copier, sans rien écrire', async () => {
+      disableHooks()
+      const { id, terminalId } = await start('claude-code')
+      expect(agents.liveState(id)).toBe('error')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      const shown = terminalErrors()[0]![1]
+      expect(shown).toMatchObject({ type: 'error', id: terminalId })
+      expect(shown.message).toContain('disableAllHooks')
+      expect(shown.message).toContain('Incident privé\r\nligne 2')
+      expect(readFileSync(join(claudeConfig, 'settings.json'), 'utf8')).toBe('{"disableAllHooks":true}') // jamais modifiée
+    })
+
+    it('ne change rien pour Codex, qui n’a pas besoin de ces hooks pour son signal', async () => {
+      disableHooks()
+      const { id } = await start('codex')
+      expect(agents.liveState(id)).toBe('starting')
+      expect(terminalErrors()).toHaveLength(0)
+    })
+  })
+
   describe('sans signal', () => {
     beforeEach(() => vi.useFakeTimers())
     afterEach(() => vi.useRealTimers())
@@ -823,6 +864,17 @@ describe('prompt initial', () => {
       sessionReady()
       await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
       expect(agents.liveState(id)).toBe('working')
+    })
+
+    it('Claude Code : un démarrage lent sans écran de confiance ne signale ni attente ni notification avant le délai', async () => {
+      const { id, terminalId } = await start('claude-code')
+      emitOutput(terminalId, 'Claude Code démarre…') // de la sortie sans écran de confiance
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(agents.liveState(id)).toBe('starting')
+      expect(onStateChange).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(PROMPT_WAIT_NOTICE_MS)
+      expect(agents.liveState(id)).toBe('waiting')
     })
 
     it('passe la session en erreur visible et rend le prompt copiable quand l’invite n’est jamais atteinte', async () => {
