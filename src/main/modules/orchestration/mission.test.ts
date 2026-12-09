@@ -100,3 +100,18 @@ it('laisse le boss à null quand une page suivante échoue', async () => {
     .mockResolvedValueOnce({ code: 1, error: 'limite atteinte', stdout: '' })
   expect(await readMissionBoss(root)).toBeNull()
 })
+
+it('cherche le boss du texte déjà lu, même si le fichier change entre les deux lectures', async () => {
+  write(DOC.replace('Jalon décembre', 'Jalon A'))
+  expect(await readMission(root)).toMatchObject({ bossTitle: 'Jalon A' })
+  write(DOC.replace('Jalon décembre', 'Jalon B'))
+  milestones([{ title: 'Jalon A', open_issues: 1, closed_issues: 1 }, { title: 'Jalon B', open_issues: 9, closed_issues: 0 }])
+  expect(await readMissionBoss(root)).toEqual({ title: 'Jalon A', open: 1, closed: 1 })
+
+  write('## Vision\nSans boss\n')
+  expect(await readMission(root)).toMatchObject({ bossTitle: '' })
+  write(DOC.replace('Jalon décembre', 'Jalon B'))
+  vi.mocked(gh).mockClear()
+  expect(await readMissionBoss(root)).toBeNull()
+  expect(gh).not.toHaveBeenCalled()
+})

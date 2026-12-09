@@ -36,12 +36,22 @@ async function readBoss(root: string, title: string): Promise<MissionBoss | null
   }
 }
 
-export async function readMission(root: string): Promise<Mission | null> {
+// Dernière lecture par dossier : le boss cherché est celui du texte affiché, même si le fichier change entre-temps.
+const lastReads = new Map<string, Promise<Mission | null>>()
+
+async function readMissionText(root: string): Promise<Mission | null> {
   const text = await readMissionFile(root)
   return text === null ? null : parseMission(text)
 }
 
+export function readMission(root: string): Promise<Mission | null> {
+  const read = readMissionText(root)
+  lastReads.set(root, read)
+  return read
+}
+
+// Sans lecture préalable du texte, le fichier est lu ici.
 export async function readMissionBoss(root: string): Promise<MissionBoss | null> {
-  const mission = await readMission(root)
+  const mission = await (lastReads.get(root) ?? readMission(root))
   return mission && readBoss(root, mission.bossTitle)
 }
