@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -8,7 +8,7 @@ import { addProject } from '../projects/registry'
 import * as reviewCommit from '../review/commit'
 import { openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
-import { checkWorktree, openPullRequest, revision } from './recipe-env'
+import { checkWorktree, openPullRequest, revision, runTests } from './recipe-env'
 
 let dir: string
 let repo: string
@@ -117,4 +117,44 @@ esac
   vi.stubEnv('PATH', dir + ':' + process.env.PATH)
 
   await expect(openPullRequest(db, run(), testedRevision, signal)).rejects.toThrow(/branche du worktree a changé/)
+})
+
+// Faux npm qui lance un enfant (comme vitest ou un navigateur e2e) et l'attend.
+function npmWithChild(): string {
+  const pidFile = join(dir, 'child.pid')
+  writeFileSync(join(dir, 'npm'), `#!/bin/sh\nsleep 60 &\necho $! > '${pidFile}'\nwait\n`, { mode: 0o700 })
+  vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+  return pidFile
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function childPid(pidFile: string): Promise<number> {
+  await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim()).toBeTruthy())
+  return Number(readFileSync(pidFile, 'utf8'))
+}
+
+it('l’abandon de npm test arrête aussi ses processus enfants', async () => {
+  const pidFile = npmWithChild()
+  const abort = new AbortController()
+  const running = runTests(worktree, abort.signal)
+  const pid = await childPid(pidFile)
+  abort.abort()
+  await expect(running).rejects.toThrow()
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
+})
+
+it('le délai de npm test arrête aussi ses processus enfants', async () => {
+  const pidFile = npmWithChild()
+  const running = runTests(worktree, signal, 500)
+  const pid = await childPid(pidFile)
+  await expect(running).resolves.toMatchObject({ ok: false })
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
 })

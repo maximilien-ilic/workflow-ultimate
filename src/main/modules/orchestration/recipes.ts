@@ -23,6 +23,7 @@ export function createRecipes<Context>(
 ) {
   const running = new Map<number, { abort: AbortController; settled: Promise<void> }>()
   const contexts = new Map<number, Context>()
+  let closed = false
   const get = (id: number) => db.prepare(`SELECT ${columns} FROM recipe_runs WHERE id = ?`).get(id) as RecipeState | undefined
   const require = (id: number) => get(id) ?? (() => { throw new Error('Recette inconnue.') })()
 
@@ -68,6 +69,7 @@ export function createRecipes<Context>(
 
   // `after` : l'étape précédente, arrêtée mais pas encore terminée, doit finir avant que la suivante parte.
   function launch(id: number, after: Promise<void> = Promise.resolve()): void {
+    if (closed) return
     const abort = new AbortController()
     const settled = after.then(() => advance(id, abort)).finally(() => {
       if (running.get(id)?.abort === abort) running.delete(id)
@@ -124,6 +126,12 @@ export function createRecipes<Context>(
     recoverInterrupted(): void {
       db.prepare("UPDATE recipe_runs SET status = 'stopped', detail = ? WHERE status = 'running'").run(RESTART_DETAIL)
       notify()
+    },
+    // Fermeture de l'appli : les étapes en cours s'arrêtent, rien ne repart. La base les garde « en cours »,
+    // et le prochain démarrage les marque interrompues (recoverInterrupted).
+    close(): void {
+      closed = true
+      for (const { abort } of running.values()) abort.abort()
     },
     idle: async () => { while (running.size) await Promise.all([...running.values()].map(({ settled }) => settled)) },
   }
