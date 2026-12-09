@@ -85,13 +85,13 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
   const graphDir = (projectId: string) => join(outDir(projectId), 'graphify-out')
   // Remplacement et reprise de la carte ne s'entrelacent jamais : une lecture n'annule pas un remplacement en cours.
   let swaps: Promise<unknown> = Promise.resolve()
-  const exclusive = (task: () => Promise<void>) => {
+  const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
     const run = swaps.then(task)
     swaps = run.catch(() => undefined)
     return run
   }
   // Une lecture tente la reprise sans jamais échouer à cause d'elle.
-  const recoverQuietly = (projectId: string) => exclusive(() => recoverGraph(graphDir(projectId))).catch(() => undefined)
+  const recoverQuietly = (projectId: string) => recoverGraph(graphDir(projectId)).catch(() => undefined)
 
   async function construct(projectId: string, background: boolean): Promise<void> {
     const deadline = performance.now() + GRAPHIFY_TIMEOUT_MS
@@ -133,13 +133,16 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
   }
 
   // Le HTML interactif d'abord, le rapport à défaut ; null si aucune carte n'a été construite.
-  async function openable(projectId: string): Promise<string | null> {
-    await recoverQuietly(projectId)
-    for (const name of ['graph.html', 'GRAPH_REPORT.md']) {
-      const path = join(graphDir(projectId), name)
-      if (await exists(path)) return path
-    }
-    return null
+  // Sous le verrou : un remplacement ne peut pas retirer la carte entre la reprise et la vérification.
+  function openable(projectId: string): Promise<string | null> {
+    return exclusive(async () => {
+      await recoverQuietly(projectId)
+      for (const name of ['graph.html', 'GRAPH_REPORT.md']) {
+        const path = join(graphDir(projectId), name)
+        if (await exists(path)) return path
+      }
+      return null
+    })
   }
 
   // `openPath` renvoie un message d'erreur, ou une chaîne vide quand le système a ouvert le fichier (shell.openPath).
@@ -152,7 +155,7 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
 
   // Reconstruction après une PR fusionnée : seulement pour une carte déjà construite, sans alerte en cas d'échec.
   async function rebuildIfBuilt(projectId: string): Promise<void> {
-    await recoverQuietly(projectId)
+    await exclusive(() => recoverQuietly(projectId))
     if (!(await exists(join(graphDir(projectId), 'graph.json')))) return
     await build(projectId, true).catch((error: unknown) =>
       console.warn(`Carte du projet ${projectId} non reconstruite : ${(error as Error).message}`))

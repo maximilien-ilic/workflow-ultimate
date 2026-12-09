@@ -6,9 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, rename: vi.fn(actual.rename) }
+  return { ...actual, access: vi.fn(actual.access), rename: vi.fn(actual.rename) }
 })
-const { rename } = await import('node:fs/promises')
+const { access, rename } = await import('node:fs/promises')
 const { createKnowledgeMap } = await import('./knowledge-map')
 
 const fake = resolve('tests/fixtures/fake-graphify')
@@ -89,6 +89,52 @@ it('supprime une copie mise de côté restée à côté d’une carte valide', a
   cpSync(join(dir, 'knowledge/a/graphify-out'), join(dir, 'knowledge/a/graphify-out.old'), { recursive: true })
   expect(await map.openable('a')).toBe(join(dir, 'knowledge/a/graphify-out/graph.html'))
   expect(existsSync(join(dir, 'knowledge/a/graphify-out.old'))).toBe(false)
+})
+
+// Laisse à l'autre côté le temps d'agir ; sans verrou commun, il agit avant la fin de ce délai.
+const RACE_WINDOW_MS = 200
+const settled = (signal: Promise<void>) => Promise.race([signal, new Promise((done) => setTimeout(done, RACE_WINDOW_MS))])
+
+it('une lecture pendant le remplacement de la carte trouve toujours une carte', async () => {
+  const map = create()
+  await map.build('a')
+  const html = join(dir, 'knowledge/a/graphify-out/graph.html')
+  const realAccess = vi.mocked(access).getMockImplementation()!
+  const realRename = vi.mocked(rename).getMockImplementation()!
+  let movedAside!: () => void
+  const aside = new Promise<void>((done) => { movedAside = done })
+  let readDone!: () => void
+  const read = new Promise<void>((done) => { readDone = done })
+  let reading: Promise<string | null> | undefined
+  let readerChecking!: () => void
+  const checking = new Promise<void>((done) => { readerChecking = done })
+  vi.mocked(access).mockImplementation(async (path, mode) => {
+    // La construction a fini sa carte et va la mettre en place : un lecteur arrive à ce moment.
+    if (String(path).endsWith('graphify-out/graph.json') && String(path).includes('/build-') && !reading) {
+      reading = map.openable('a')
+      void reading.finally(readDone)
+      await settled(checking)
+    }
+    if (String(path) === html) {
+      readerChecking()
+      await settled(aside)
+    }
+    return realAccess(path, mode)
+  })
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    await realRename(from, to)
+    if (String(to).endsWith('.old')) {
+      movedAside()
+      await settled(read)
+    }
+  })
+  try {
+    await map.build('a')
+  } finally {
+    vi.mocked(access).mockImplementation(realAccess)
+    vi.mocked(rename).mockImplementation(realRename)
+  }
+  expect(await reading).toBe(html)
 })
 
 it('retombe sur le rapport quand le HTML manque', async () => {
