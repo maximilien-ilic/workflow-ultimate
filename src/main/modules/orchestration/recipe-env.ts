@@ -1,31 +1,55 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
+import { killGroup } from '../agents/read-only'
 import { untrustedCodeEnv } from '../agents/agent-env'
 import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { pushBranch } from '../review/commit'
 import { createPullRequest, readPullRequest } from '../review/pull-request'
 
-const exec = promisify(execFile)
 const TEST_TIMEOUT_MS = 15 * 60_000
-const TEST_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+// Seule la fin de la sortie est montrée quand les tests échouent.
+const TEST_OUTPUT_CHARS = 64 * 1024
+const TEST_TIMEOUT_MESSAGE = `npm test a dépassé le délai de ${TEST_TIMEOUT_MS / 60_000} min.`
 const WORKTREE_CHANGED = 'Le worktree de la recette a disparu, changé de projet ou de branche : la recette repart de l’étape du worktree.'
+
+type TestResult = { ok: boolean; output: string }
 
 // shortcut: les tests sont `npm test` dans le worktree, comme le prescrit AGENTS.md ; une commande par projet viendra avec les réglages.
 // Le code testé vient de l'agent : ni secret de l'appli, ni redirection GIT_*.
-export async function runTests(worktreePath: string, signal: AbortSignal): Promise<{ ok: boolean; output: string }> {
-  try {
-    await exec('npm', ['test'], {
-      cwd: worktreePath, signal, timeout: TEST_TIMEOUT_MS, maxBuffer: TEST_MAX_OUTPUT_BYTES, env: { ...untrustedCodeEnv(), CI: '1' },
+// npm tourne dans son propre groupe : un abandon (arrêt, fermeture), un délai ou un échec arrête aussi vitest, les navigateurs e2e…
+export function runTests(worktreePath: string, signal: AbortSignal, timeoutMs = TEST_TIMEOUT_MS): Promise<TestResult> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const child = spawn('npm', ['test'], {
+      cwd: worktreePath, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...untrustedCodeEnv(), CI: '1' },
     })
-    return { ok: true, output: '' }
-  } catch (error) {
-    const { stdout = '', stderr = '', message, name } = error as { stdout?: string; stderr?: string; message: string; name: string }
-    if (name === 'AbortError') throw error
-    return { ok: false, output: `${stdout}\n${stderr}`.trim() || message }
-  }
+    let output = ''
+    let timedOut = false
+    const keep = (chunk: Buffer) => { output = (output + chunk.toString('utf8')).slice(-TEST_OUTPUT_CHARS) }
+    const stop = () => killGroup(child.pid)
+    const timer = setTimeout(() => {
+      timedOut = true
+      stop()
+    }, timeoutMs)
+    const finish = (code: number | null, failure?: string) => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
+      if (code !== 0) stop()
+      if (signal.aborted) return reject(signal.reason)
+      if (code === 0) return resolve({ ok: true, output: '' })
+      const reason = timedOut ? TEST_TIMEOUT_MESSAGE : failure
+      resolve({ ok: false, output: [output.trim(), reason].filter(Boolean).join('\n') || `npm test a échoué (code ${code}).` })
+    }
+    signal.addEventListener('abort', stop, { once: true })
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    // Un descendant peut garder stdout ouvert et retarder close : on tue le groupe dès la sortie en échec.
+    child.once('exit', (code, exitSignal) => { if (code !== 0 || exitSignal) stop() })
+    child.once('error', (error) => finish(null, error.message))
+    child.once('close', (code) => finish(code))
+  })
 }
 
 export async function revision(worktreePath: string): Promise<string | null> {

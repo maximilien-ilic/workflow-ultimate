@@ -67,7 +67,7 @@ export function runReadOnlyAgent(
   })
 }
 
-function killGroup(pid: number | undefined): void {
+export function killGroup(pid: number | undefined): void {
   if (pid === undefined) return
   // shortcut: un descendant qui ouvre sa propre session sort du groupe ; isoler le CLI dans un cgroup si ces descendants doivent aussi être arrêtés.
   try {

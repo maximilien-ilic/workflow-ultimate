@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -133,4 +133,52 @@ it('lance npm test sans les secrets ni les redirections Git de l’appli', async
   const env = readFileSync(seen, 'utf8')
   expect(env).not.toMatch(/^(DEPLOY_SECRET|OPENAI_API_KEY|GIT_DIR|GIT_WORK_TREE)=/m)
   expect(env).toMatch(/^CI=1$/m)
+})
+
+// Faux npm qui lance un enfant (comme vitest ou un navigateur e2e) et l'attend.
+function npmWithChild(end = 'wait'): string {
+  const pidFile = join(dir, 'child.pid')
+  writeFileSync(join(dir, 'npm'), `#!/bin/sh\nsleep 60 &\necho $! > '${pidFile}'\n${end}\n`, { mode: 0o700 })
+  vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+  return pidFile
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function childPid(pidFile: string): Promise<number> {
+  await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim()).toBeTruthy())
+  return Number(readFileSync(pidFile, 'utf8'))
+}
+
+it('l’abandon de npm test arrête aussi ses processus enfants', async () => {
+  const pidFile = npmWithChild()
+  const abort = new AbortController()
+  const running = runTests(worktree, abort.signal)
+  const pid = await childPid(pidFile)
+  abort.abort()
+  await expect(running).rejects.toThrow()
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
+})
+
+it('le délai de npm test arrête aussi ses processus enfants', async () => {
+  const pidFile = npmWithChild()
+  const running = runTests(worktree, signal, 500)
+  const pid = await childPid(pidFile)
+  await expect(running).resolves.toMatchObject({ ok: false })
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
+})
+
+it('un échec de npm arrête aussitôt l’enfant qui garde sa sortie ouverte', async () => {
+  const pidFile = npmWithChild('exit 1')
+  const running = runTests(worktree, signal)
+  const pid = await childPid(pidFile)
+  await expect(running).resolves.toMatchObject({ ok: false })
+  expect(alive(pid)).toBe(false)
 })

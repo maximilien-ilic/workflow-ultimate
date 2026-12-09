@@ -172,3 +172,20 @@ it('le sondage ne réécrit pas un état d’attente inchangé', async () => {
   await service.idle()
   expect(notify).not.toHaveBeenCalled()
 })
+
+it('la fermeture interrompt les étapes en cours et n’en relance plus', async () => {
+  let signal!: AbortSignal
+  runners.tests.mockImplementationOnce((_run, abort) => {
+    signal = abort
+    return new Promise(() => {})
+  })
+  const service = recipes()
+  service.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, 'w')
+  await vi.waitFor(() => expect(signal).toBeDefined())
+  service.close()
+  expect(signal.aborted).toBe(true)
+  service.tick()
+  expect(runners.tests).toHaveBeenCalledTimes(1)
+  // Toujours « en cours » en base : le prochain démarrage la marque interrompue et reprenable.
+  expect(only(service)).toMatchObject({ status: 'running', step: 'tests' })
+})

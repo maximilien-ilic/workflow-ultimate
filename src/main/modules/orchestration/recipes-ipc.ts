@@ -64,5 +64,10 @@ export function registerRecipes(db: DatabaseSync, agents: Pick<AgentSessions, 'i
   function projectOf(id: number): string {
     return (db.prepare('SELECT project_id AS projectId FROM recipe_runs WHERE id = ?').get(id) as { projectId: string }).projectId
   }
-  return { close: () => clearInterval(timer) }
+  return {
+    close() {
+      clearInterval(timer)
+      recipes.close()
+    },
+  }
 }
