@@ -26,6 +26,15 @@ export function Mission({ projectId }: { projectId?: string }) {
   const [boss, setBoss] = useState<MissionBoss | null>()
   const [quests, setQuests] = useState<Task[]>([])
   const [error, setError] = useState('')
+  // Au changement de projet, rien du projet précédent ne reste affiché pendant les nouvelles lectures.
+  const [shownProject, setShownProject] = useState(projectId)
+  if (shownProject !== projectId) {
+    setShownProject(projectId)
+    setMission(undefined)
+    setBoss(undefined)
+    setQuests([])
+    setError('')
+  }
 
   useEffect(() => {
     if (!projectId) return
