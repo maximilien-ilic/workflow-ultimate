@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { isRestoring, whileRestoring } from './worktree-busy'
 import { previewCleanup, runCleanup } from './worktree-cleanup'
 import { createWorktree } from './worktrees'
 
@@ -113,5 +114,39 @@ describe('runCleanup', () => {
     const path = await worktree('feat/garde', OLD_DATE)
     await runCleanup(repo, rules, [path], idle)
     expect(git(repo, 'branch', '--list', 'feat/garde')).toContain('feat/garde')
+  })
+
+  // Un agent ou un terminal qui démarre après le premier contrôle : les contrôles suivants le voient.
+  const startsAfterFirstCheck = (key: 'hasActiveTurn' | 'hasOpenTerminal') => {
+    let calls = 0
+    return { ...idle, [key]: () => ++calls > 1 }
+  }
+
+  it.each(['hasActiveTurn', 'hasOpenTerminal'] as const)('revérifie %s avant de supprimer', async (key) => {
+    const path = await worktree('feat/demarre', OLD_DATE)
+    const report = await runCleanup(repo, rules, [path], startsAfterFirstCheck(key))
+    expect(report.removed).toEqual([])
+    expect(report.skipped[0]?.reason).toMatch(/agent|terminal/)
+    expect(existsSync(path)).toBe(true)
+  })
+
+  it('réserve le worktree pendant la vérification et la suppression, puis le libère', async () => {
+    const path = await worktree('feat/reservee', OLD_DATE)
+    const reserved: boolean[] = []
+    const watching = { ...idle, hasActiveTurn: () => (reserved.push(isRestoring(path)), false) }
+    await runCleanup(repo, rules, [path], watching)
+    expect(reserved).toEqual([true, true])
+    expect(isRestoring(path)).toBe(false)
+  })
+
+  it('refuse un worktree en cours de restauration, sans lui retirer sa réservation', async () => {
+    const path = await worktree('feat/restauree', OLD_DATE)
+    await whileRestoring(path, async () => {
+      const report = await runCleanup(repo, rules, [path], idle)
+      expect(report.removed).toEqual([])
+      expect(report.skipped[0]?.reason).toMatch(/restauré/)
+      expect(isRestoring(path)).toBe(true)
+    })
+    expect(existsSync(path)).toBe(true)
   })
 })

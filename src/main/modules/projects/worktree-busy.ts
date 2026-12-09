@@ -41,8 +41,13 @@ export type WorktreeActivity = {
 const ACTIVE_TURN = 'Un agent travaille dans ce worktree : attendez la fin de son tour avant de le supprimer.'
 const OPEN_TERMINAL = 'Un terminal est ouvert dans ce worktree : fermez-le avant de supprimer le worktree.'
 
-export function assertWorktreeIdle(worktree: string, activity: WorktreeActivity): void {
-  assertNotRestoring(worktree)
+// Sans le contrôle de restauration : pour un appelant qui a déjà réservé le worktree (`whileRestoring`).
+export function assertNoActivity(worktree: string, activity: WorktreeActivity): void {
   if (activity.hasActiveTurn(worktree)) throw new Error(ACTIVE_TURN)
   if (activity.hasOpenTerminal(worktree)) throw new Error(OPEN_TERMINAL)
+}
+
+export function assertWorktreeIdle(worktree: string, activity: WorktreeActivity): void {
+  assertNotRestoring(worktree)
+  assertNoActivity(worktree, activity)
 }

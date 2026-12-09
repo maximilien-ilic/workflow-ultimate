@@ -1,6 +1,6 @@
 import type { CleanupCandidate, CleanupReason, CleanupReport } from '../../../shared/ipc'
 import { runGit } from './git-env'
-import { assertWorktreeIdle, type WorktreeActivity } from './worktree-busy'
+import { assertNoActivity, assertNotRestoring, type WorktreeActivity, whileRestoring } from './worktree-busy'
 import { defaultBranchRef, dirtyFileCount, listWorktreeRecords, removeWorktree } from './worktrees'
 
 const DAY_MS = 86_400_000
@@ -41,29 +41,41 @@ async function reasonsFor(repo: string, base: string, worktree: Worktree, rules:
   return reasons
 }
 
+async function candidateFor(repo: string, base: string, worktree: Worktree, rules: CleanupRules, now: number) {
+  if (worktree.main || !worktree.branch || `refs/heads/${worktree.branch}` === base) return null
+  const reasons = await reasonsFor(repo, base, worktree, rules, now)
+  if (reasons.length === 0) return null
+  const dirtyFiles = await dirtyFileCount(worktree.path)
+  return { path: worktree.path, branch: worktree.branch, reasons, dirtyFiles } satisfies CleanupCandidate
+}
+
+const noRule = (rules: CleanupRules) => !rules.merged && rules.inactiveDays === null
+
 // Lecture seule. Ni le worktree principal, ni la branche de base, ni un worktree détaché ne sont proposés.
 export async function previewCleanup(repo: string, rules: CleanupRules, now = Date.now()): Promise<CleanupCandidate[]> {
-  if (!rules.merged && rules.inactiveDays === null) return []
+  if (noRule(rules)) return []
   const base = await defaultBranchRef(repo)
   const candidates: CleanupCandidate[] = []
   for (const worktree of await listWorktreeRecords(repo)) {
-    if (worktree.main || !worktree.branch || `refs/heads/${worktree.branch}` === base) continue
-    const reasons = await reasonsFor(repo, base, worktree, rules, now)
-    if (reasons.length === 0) continue
-    candidates.push({ path: worktree.path, branch: worktree.branch, reasons, dirtyFiles: await dirtyFileCount(worktree.path) })
+    const candidate = await candidateFor(repo, base, worktree, rules, now)
+    if (candidate) candidates.push(candidate)
   }
   return candidates
 }
 
-async function removeOne(repo: string, candidate: CleanupCandidate, activity: WorktreeActivity): Promise<string | null> {
-  if (candidate.dirtyFiles > 0) return DIRTY
-  try {
-    assertWorktreeIdle(candidate.path, activity)
-    await removeWorktree(repo, candidate.path, { force: false })
+// Le worktree est réservé (`whileRestoring`) de la vérification à la suppression : tout lancement d'agent
+// ou de terminal y est refusé. L'activité est relue une fois la réservation prise, juste avant de supprimer.
+async function removeOne(repo: string, base: string, worktree: Worktree, rules: CleanupRules, activity: WorktreeActivity) {
+  assertNotRestoring(worktree.path)
+  return whileRestoring(worktree.path, async () => {
+    assertNoActivity(worktree.path, activity)
+    const candidate = await candidateFor(repo, base, worktree, rules, Date.now())
+    if (!candidate) return NOT_CANDIDATE
+    if (candidate.dirtyFiles > 0) return DIRTY
+    assertNoActivity(worktree.path, activity)
+    await removeWorktree(repo, worktree.path, { force: false })
     return null
-  } catch (error) {
-    return (error as Error).message
-  }
+  })
 }
 
 // Les candidats sont recalculés : le renderer ne désigne que des chemins, jamais ce qui est supprimé.
@@ -74,11 +86,14 @@ export async function runCleanup(
   paths: string[],
   activity: WorktreeActivity,
 ): Promise<CleanupReport> {
-  const candidates = new Map((await previewCleanup(repo, rules)).map((candidate) => [candidate.path, candidate]))
   const report: CleanupReport = { removed: [], skipped: [] }
+  const base = noRule(rules) ? '' : await defaultBranchRef(repo)
+  const worktrees = new Map((await listWorktreeRecords(repo)).map((worktree) => [worktree.path, worktree]))
   for (const path of paths) {
-    const candidate = candidates.get(path)
-    const problem = candidate ? await removeOne(repo, candidate, activity) : NOT_CANDIDATE
+    const worktree = worktrees.get(path)
+    const problem = worktree && base
+      ? await removeOne(repo, base, worktree, rules, activity).catch((error: Error) => error.message)
+      : NOT_CANDIDATE
     if (problem === null) report.removed.push(path)
     else report.skipped.push({ path, reason: problem })
   }
