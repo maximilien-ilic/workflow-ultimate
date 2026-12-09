@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
+import { untrustedCodeEnv } from '../agents/agent-env'
 import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { pushBranch } from '../review/commit'
@@ -13,10 +14,11 @@ const TEST_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const WORKTREE_CHANGED = 'Le worktree de la recette a disparu, changé de projet ou de branche : la recette repart de l’étape du worktree.'
 
 // shortcut: les tests sont `npm test` dans le worktree, comme le prescrit AGENTS.md ; une commande par projet viendra avec les réglages.
+// Le code testé vient de l'agent : ni secret de l'appli, ni redirection GIT_*.
 export async function runTests(worktreePath: string, signal: AbortSignal): Promise<{ ok: boolean; output: string }> {
   try {
     await exec('npm', ['test'], {
-      cwd: worktreePath, signal, timeout: TEST_TIMEOUT_MS, maxBuffer: TEST_MAX_OUTPUT_BYTES, env: { ...process.env, CI: '1' },
+      cwd: worktreePath, signal, timeout: TEST_TIMEOUT_MS, maxBuffer: TEST_MAX_OUTPUT_BYTES, env: { ...untrustedCodeEnv(), CI: '1' },
     })
     return { ok: true, output: '' }
   } catch (error) {
