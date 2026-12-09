@@ -141,6 +141,39 @@ it("un saut d'horloge entre deux vérifications est traité comme un réveil", (
   expect(delivered).toEqual([{ kind: 'stalled', quests: 1, minutes: DEFAULT_STALL_MINUTES }])
 })
 
+const BACKWARD_MINUTES = 60
+
+it("après un recul de l'horloge, l'attente d'un agent repart au moment de la correction, et le rappel reste unique", () => {
+  const reminders = start()
+  const session = waiting('a')
+  reminders.observe(session)
+  advance(reminders, 5)
+  now -= BACKWARD_MINUTES * MINUTE_MS
+  reminders.tick()
+  advance(reminders, DEFAULT_WAITING_MINUTES - 1)
+  expect(delivered).toEqual([])
+  advance(reminders, 1)
+  expect(delivered).toEqual([{ kind: 'waiting', session, minutes: DEFAULT_WAITING_MINUTES }])
+  advance(reminders, 2 * BACKWARD_MINUTES)
+  expect(delivered).toHaveLength(1)
+})
+
+it("après un recul de l'horloge, les horodatages encore dans le futur ne retardent pas « rien n'avance » et ne le répètent pas", () => {
+  doing(1)
+  const reminders = start()
+  advance(reminders, 5)
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s', 'codex', '/p', 'done', 1, ?)").run(now)
+  reminders.tick()
+  now -= BACKWARD_MINUTES * MINUTE_MS
+  reminders.tick()
+  advance(reminders, DEFAULT_STALL_MINUTES - 1)
+  expect(delivered).toEqual([])
+  advance(reminders, 1)
+  expect(delivered).toEqual([{ kind: 'stalled', quests: 1, minutes: DEFAULT_STALL_MINUTES }])
+  advance(reminders, 2 * BACKWARD_MINUTES)
+  expect(delivered).toHaveLength(1)
+})
+
 it("un agent qui travaille compte comme une avancée : pas de rappel « rien n'avance » tant qu'il travaille", () => {
   doing(1)
   const reminders = start()
