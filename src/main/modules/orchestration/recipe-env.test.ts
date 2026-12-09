@@ -136,9 +136,9 @@ it('lance npm test sans les secrets ni les redirections Git de l’appli', async
 })
 
 // Faux npm qui lance un enfant (comme vitest ou un navigateur e2e) et l'attend.
-function npmWithChild(): string {
+function npmWithChild(end = 'wait'): string {
   const pidFile = join(dir, 'child.pid')
-  writeFileSync(join(dir, 'npm'), `#!/bin/sh\nsleep 60 &\necho $! > '${pidFile}'\nwait\n`, { mode: 0o700 })
+  writeFileSync(join(dir, 'npm'), `#!/bin/sh\nsleep 60 &\necho $! > '${pidFile}'\n${end}\n`, { mode: 0o700 })
   vi.stubEnv('PATH', dir + ':' + process.env.PATH)
   return pidFile
 }
@@ -173,4 +173,12 @@ it('le délai de npm test arrête aussi ses processus enfants', async () => {
   const pid = await childPid(pidFile)
   await expect(running).resolves.toMatchObject({ ok: false })
   await vi.waitFor(() => expect(alive(pid)).toBe(false))
+})
+
+it('un échec de npm arrête aussitôt l’enfant qui garde sa sortie ouverte', async () => {
+  const pidFile = npmWithChild('exit 1')
+  const running = runTests(worktree, signal)
+  const pid = await childPid(pidFile)
+  await expect(running).resolves.toMatchObject({ ok: false })
+  expect(alive(pid)).toBe(false)
 })

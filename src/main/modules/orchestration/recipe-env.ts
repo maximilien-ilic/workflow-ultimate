@@ -45,6 +45,8 @@ export function runTests(worktreePath: string, signal: AbortSignal, timeoutMs = 
     signal.addEventListener('abort', stop, { once: true })
     child.stdout.on('data', keep)
     child.stderr.on('data', keep)
+    // Un descendant peut garder stdout ouvert et retarder close : on tue le groupe dès la sortie en échec.
+    child.once('exit', (code, exitSignal) => { if (code !== 0 || exitSignal) stop() })
     child.once('error', (error) => finish(null, error.message))
     child.once('close', (code) => finish(code))
   })
