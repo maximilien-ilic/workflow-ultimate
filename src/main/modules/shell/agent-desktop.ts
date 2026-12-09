@@ -209,7 +209,10 @@ export function registerAgentDesktop(
     }
     const { symbol, text } = notificationLabels[state]
     // Le corps nomme le projet, comme l'alerte ntfy, et non le dossier du worktree.
-    void projectName(session.cwd).catch(() => basename(session.cwd)).then((project) =>
-      notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, project))
+    void projectName(session.cwd).catch(() => basename(session.cwd)).then((project) => {
+      // La fenêtre a pu prendre le focus ou être détruite pendant la résolution du nom.
+      if (window.isDestroyed() || window.isFocused()) return
+      notify(window, session, `${symbol} ${agentLabel[agent]} ${text}`, project)
+    })
   }
 }
