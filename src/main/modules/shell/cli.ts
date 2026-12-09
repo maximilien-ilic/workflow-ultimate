@@ -37,6 +37,8 @@ Commandes :
 Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
   window.show, window.toggle, agents.quick-launch, agents.next-waiting, agents.overview
 
+Sans session graphique (SSH) : workflow-ultimate --ozone-platform=headless --disable-gpu <commande>
+
 Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide.`
 
 // Arguments donnés par l'utilisateur : sans l'exécutable, ni le script de l'appli en développement.
