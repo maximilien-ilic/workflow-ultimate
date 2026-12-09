@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
@@ -10,6 +10,44 @@ test.beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-e2e-agent-')))
 })
 test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+test('détecte un CLI tiers, le lance dans un terminal et affiche sa fin', async () => {
+  const repo = join(dir, 'proj')
+  const bin = join(dir, 'bin')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', repo])
+  mkdirSync(bin)
+  const cli = join(bin, 'gemini')
+  writeFileSync(cli, '#!/bin/sh\necho OTHER_CLI_RUNNING\nsleep 2\necho OTHER_CLI_FINISHED\n')
+  chmodSync(cli, 0o755)
+  const app = await _electron.launch(electronOptions(dir, {
+    PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`,
+  }))
+  try {
+    const page = await app.firstWindow()
+    const available = await page.evaluate(() => window.wu.invoke('agents:availableCli', {}))
+    expect(available).toContainEqual({ id: 'gemini', command: cli })
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'master', exact: true }).click()
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    const search = palette.getByRole('combobox')
+    await search.fill('Lancer gemini')
+    await expect(palette.getByRole('option', { selected: true })).toContainText(cli)
+    await search.press('Enter')
+    const tab = page.getByRole('tab').filter({ hasText: cli })
+    await expect(tab).toBeVisible()
+    const terminalId = await page.locator('.terminal-host').getAttribute('data-terminal-id')
+    const terminalText = () => page.evaluate((id) =>
+      (window as unknown as { __wuTerminalText: (terminalId: string) => string }).__wuTerminalText(id!), terminalId)
+    await expect.poll(terminalText).toContain('OTHER_CLI_RUNNING')
+    await expect.poll(terminalText).toContain('OTHER_CLI_FINISHED')
+    await expect.poll(terminalText).toContain('processus terminé, code 0')
+  } finally {
+    await app.close()
+  }
+})
 
 test("un agent lancé depuis un projet remonte ses états jusqu'à l'onglet", async () => {
   const repo = join(dir, 'proj')

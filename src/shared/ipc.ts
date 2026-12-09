@@ -18,6 +18,7 @@ export const maxWorktreeBranchLength = 200
 // Points du bilan de structure d'un projet (#470).
 export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
 const dimension = z.number().int().min(1).max(1000)
+export const otherAgentCliIds = ['gemini', 'opencode', 'aider'] as const
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pane'), id: z.uuid() }).strict(),
@@ -229,6 +230,8 @@ export const ipcRequestSchemas = {
       rows: dimension,
     })
     .strict(),
+  'agents:availableCli': z.object({}).strict(),
+  'agents:launchCli': z.object({ terminalId: z.uuid(), cwd: absolutePath, agent: z.enum(otherAgentCliIds), cols: dimension, rows: dimension }).strict(),
   'agents:resume': z
     .object({ sessionId: z.uuid(), terminalId: z.uuid(), cols: dimension, rows: dimension })
     .strict(),
@@ -566,6 +569,8 @@ interface IpcResponses {
   'shell:openUrl': null
   'shell:focusQuest': null
   'agents:start': AgentSession
+  'agents:availableCli': { id: (typeof otherAgentCliIds)[number]; command: string }[]
+  'agents:launchCli': { pid: number; command: string }
   'agents:resume': AgentSession
   'agents:list': AgentSession[]
   'prompts:models': CodexModel[]

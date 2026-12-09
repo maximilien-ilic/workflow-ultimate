@@ -227,3 +227,11 @@ export async function startAgentTab(
   const terminalId = await startAgent(cwd, title, { agent, choice })
   terminalStore.openAttachedTab(cwd, title, terminalId, true)
 }
+
+export async function startOtherAgentCliTab(
+  cwd: string, label: string, agent: 'gemini' | 'opencode' | 'aider',
+): Promise<void> {
+  const terminalId = crypto.randomUUID()
+  const { command } = await window.wu.invoke('agents:launchCli', { terminalId, cwd, agent, cols: 120, rows: 30 })
+  terminalStore.openAttachedTab(cwd, `${agent} · ${label} · ${command}`, terminalId, true)
+}
