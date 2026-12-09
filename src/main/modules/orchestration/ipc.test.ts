@@ -18,10 +18,10 @@ vi.mock('../shell/ipc', async (importOriginal) => {
   }
 })
 vi.mock('./github-sync', () => ({ syncIssues: vi.fn() }))
-vi.mock('./mission', () => ({ readMission: vi.fn(async () => null) }))
+vi.mock('./mission', () => ({ readMission: vi.fn(async () => null), readMissionBoss: vi.fn(async () => null) }))
 vi.mock('./task-progress', () => ({ readTaskProgress: vi.fn(async () => new Map([['feat/x', 'En cours : tests écrits']])) }))
 const { syncIssues } = await import('./github-sync')
-const { readMission } = await import('./mission')
+const { readMission, readMissionBoss } = await import('./mission')
 const registry = await import('../projects/registry')
 const pullRequests = await import('../review/pull-request')
 const { migrate } = await import('../shell/db')
@@ -161,9 +161,18 @@ it('ajoute la ligne d’avancement du dossier de tâche aux détails de carte qu
 })
 
 it('lit docs/MISSION.md à la racine du projet enregistré et refuse un projet inconnu', async () => {
-  const mission = { vision: 'V', antiVision: 'A', mission: 'M', bossTitle: '', boss: null }
+  const mission = { vision: 'V', antiVision: 'A', mission: 'M', bossTitle: '' }
   vi.mocked(readMission).mockResolvedValueOnce(mission)
   expect(await invoke('mission:read', { projectId })).toEqual(mission)
   expect(readMission).toHaveBeenCalledWith('/repo')
   await expect(invoke('mission:read', { projectId: randomUUID() })).rejects.toThrow()
+})
+
+it('cherche le boss à part, pour un projet enregistré et une requête valide seulement', async () => {
+  const boss = { title: 'Jalon', open: 1, closed: 2 }
+  vi.mocked(readMissionBoss).mockResolvedValueOnce(boss)
+  expect(await invoke('mission:boss', { projectId })).toEqual(boss)
+  expect(readMissionBoss).toHaveBeenCalledWith('/repo')
+  await expect(invoke('mission:boss', { projectId: randomUUID() })).rejects.toThrow()
+  await expect(invoke('mission:boss', { projectId, title: 'x' })).rejects.toThrow()
 })

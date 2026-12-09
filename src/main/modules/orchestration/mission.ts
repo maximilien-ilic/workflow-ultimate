@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Mission } from '../../../shared/ipc'
+import type { Mission, MissionBoss } from '../../../shared/ipc'
 import { readMissionFile, parseMission } from '../projects/mission-file'
 import { gh } from '../review/pull-request'
 import { readGithubRepo } from './github-sync'
@@ -20,7 +20,7 @@ async function fetchMilestonePage(root: string, repo: string, page: number) {
 }
 
 // Lit les pages jusqu'au jalon cherché ; toute erreur, ou une page manquante au-delà de la borne, laisse le boss à null.
-async function readBoss(root: string, title: string): Promise<Mission['boss']> {
+async function readBoss(root: string, title: string): Promise<MissionBoss | null> {
   if (!title) return null
   try {
     const repo = await readGithubRepo(root)
@@ -38,7 +38,10 @@ async function readBoss(root: string, title: string): Promise<Mission['boss']> {
 
 export async function readMission(root: string): Promise<Mission | null> {
   const text = await readMissionFile(root)
-  if (text === null) return null
-  const parsed = parseMission(text)
-  return { ...parsed, boss: await readBoss(root, parsed.bossTitle) }
+  return text === null ? null : parseMission(text)
+}
+
+export async function readMissionBoss(root: string): Promise<MissionBoss | null> {
+  const mission = await readMission(root)
+  return mission && readBoss(root, mission.bossTitle)
 }

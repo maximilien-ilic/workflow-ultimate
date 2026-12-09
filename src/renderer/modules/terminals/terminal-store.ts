@@ -7,6 +7,8 @@ type State = TerminalLayout & { created: Set<string>; focusRequest: number }
 let state: State = { tabs: [], activeTab: null, created: new Set(), focusRequest: 0 }
 const listeners = new Set<() => void>()
 const restored = new Map<string, TerminalHistory>()
+let workspaceRestored = false
+let pendingShowPaneIds: string[] | null = null
 
 function set(next: TerminalLayout, requestFocus = false) {
   const changed = next.tabs !== state.tabs || next.activeTab !== state.activeTab
@@ -22,6 +24,7 @@ export async function restoreTerminalWorkspace() {
     const live = new Set(livePanes)
     const created = new Set(layout.tabs.flatMap((tab) => paneIds(tab.tree)).filter((id) => !live.has(id)))
     state = { ...layout, created, focusRequest: 0 }
+    finishWorkspaceRestoration()
     await Promise.all(
       historyPanes.map(async (id) => {
         const history = await window.wu.invoke('terminal:loadHistory', { id })
@@ -30,7 +33,16 @@ export async function restoreTerminalWorkspace() {
     )
   } catch (error) {
     console.error('Restauration des terminaux impossible', error)
+    finishWorkspaceRestoration()
   }
+}
+
+function finishWorkspaceRestoration() {
+  workspaceRestored = true
+  if (!pendingShowPaneIds) return
+  const paneIds = pendingShowPaneIds
+  pendingShowPaneIds = null
+  terminalStore.showFirstPane(paneIds)
 }
 
 const activeTabOf = () => state.tabs.find((t) => t.id === state.activeTab)
@@ -99,6 +111,10 @@ export const terminalStore = {
   },
   // Affiche le premier de ces volets encore ouvert (notification groupée) ; aucun si tous sont fermés.
   showFirstPane(paneIds: string[]) {
+    if (!workspaceRestored) {
+      pendingShowPaneIds = paneIds
+      return
+    }
     const open = paneIds.find((paneId) => this.hasPane(paneId))
     if (open) this.showPane(open)
   },

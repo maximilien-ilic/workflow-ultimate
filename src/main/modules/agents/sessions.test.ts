@@ -780,6 +780,8 @@ describe('prompt initial', () => {
     agent === 'claude-code' ? sessionReady() : emitOutput(terminalId, idle)
   const unsentPromptNotices = () =>
     appendNotice.mock.calls.map(([id, message]) => ['terminal:event', { type: 'error', id, message }] as const)
+  const storedState = (id: string) =>
+    (db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(id) as { state: string } | undefined)?.state
 
   async function start(agent: 'claude-code' | 'codex', prompt: string | null = task) {
     spawn.mockResolvedValue(1)
@@ -918,12 +920,34 @@ describe('prompt initial', () => {
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
 
-    it('n’agit plus quand le terminal s’est fermé avant le signal', async () => {
+    it('signale la sortie de Codex avant le signal sans écrire au PTY', async () => {
       const { id, terminalId } = await start('codex')
       terminalExited(terminalId, 0)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
       expect(agents.liveState(id)).toBeUndefined()
-      expect(unsentPromptNotices()).toHaveLength(0)
+      expect(storedState(id)).toBe('error')
+      expect(unsentPromptNotices()).toHaveLength(1)
+      expect(unsentPromptNotices()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+
+    it('signale une sortie propre avant le signal et conserve le prompt sans écrire au PTY', async () => {
+      const { id, terminalId } = await start('claude-code')
+      terminalExited(terminalId, 0)
+      expect(agents.liveState(id)).toBeUndefined() // la sortie ferme la session; l’erreur reste signalée dans le terminal
+      expect(storedState(id)).toBe('error')
+      expect(unsentPromptNotices()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      sessionReady()
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+
+    it('garde l’état erreur quand le volet se ferme avant le signal, sans notification système au premier plan', async () => {
+      const { id, terminalId } = await start('claude-code')
+      terminalExited(terminalId, 0)
+      expect(storedState(id)).toBe('error')
+      expect(unsentPromptNotices()).toHaveLength(1)
+      expect(vi.mocked(event.sender.send).mock.calls.some(([channel]) => channel === 'notification:show')).toBe(false)
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
   })
