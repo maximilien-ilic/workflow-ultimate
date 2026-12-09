@@ -58,3 +58,35 @@ it('n’appelle pas GitHub sans boss', async () => {
   expect(await readMission(root)).toMatchObject({ vision: 'Seule', bossTitle: '', boss: null })
   expect(gh).not.toHaveBeenCalled()
 })
+
+const MILESTONES_PER_PAGE = 100
+const MAX_MILESTONE_PAGES = 10
+const fullPage = (title = 'Ancien') =>
+  Array.from({ length: MILESTONES_PER_PAGE }, (_, index) => ({ title: `${title} ${index}`, open_issues: 0, closed_issues: 1 }))
+
+it('trouve le jalon sur une page suivante de GitHub', async () => {
+  write(DOC)
+  vi.mocked(gh)
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify([{ title: 'Jalon décembre', open_issues: 2, closed_issues: 6 }]) })
+  expect((await readMission(root))?.boss).toEqual({ title: 'Jalon décembre', open: 2, closed: 6 })
+  expect(vi.mocked(gh).mock.calls.map(([, args]) => args[3])).toEqual([
+    `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=1`,
+    `repos/example/projet/milestones?state=all&per_page=${MILESTONES_PER_PAGE}&page=2`,
+  ])
+})
+
+it('borne les pages lues et laisse le boss à null sans perdre le texte du fichier', async () => {
+  write(DOC)
+  vi.mocked(gh).mockImplementation(async () => ({ code: 0, error: '', stdout: JSON.stringify(fullPage()) }))
+  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
+  expect(gh).toHaveBeenCalledTimes(MAX_MILESTONE_PAGES)
+})
+
+it('garde le texte du fichier quand une page suivante échoue', async () => {
+  write(DOC)
+  vi.mocked(gh)
+    .mockResolvedValueOnce({ code: 0, error: '', stdout: JSON.stringify(fullPage()) })
+    .mockResolvedValueOnce({ code: 1, error: 'limite atteinte', stdout: '' })
+  expect(await readMission(root)).toMatchObject({ vision: 'Un poste de pilotage rapide.', boss: null })
+})
