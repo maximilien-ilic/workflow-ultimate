@@ -21,10 +21,14 @@ export async function freeBranch(repo: string, name: string): Promise<string> {
 
 // Crée les dossiers un par un, en refusant un lien symbolique ou un fichier sur le chemin : rien n'est créé
 // en dehors du worktree, même quand un dossier de la base est un lien vers un dossier existant.
+// Un chemin vide, absolu ou avec « .. » est refusé avant toute création. Ensuite, dès qu'un segment manque,
+// tous les suivants manquent aussi : un lien ou un fichier ne peut se trouver qu'avant le premier dossier créé.
 export async function ensureDirectory(root: string, directory: string): Promise<boolean> {
+  if (!directory || directory.startsWith('/')) return false
+  const segments = directory.split('/').filter((part) => part && part !== '.')
+  if (segments.includes('..')) return false
   let current = root
-  for (const segment of directory.split('/').filter((part) => part && part !== '.')) {
-    if (segment === '..') return false
+  for (const segment of segments) {
     current = join(current, segment)
     const info = await lstat(current).catch(() => null)
     if (!info) await mkdir(current)

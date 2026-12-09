@@ -33,9 +33,9 @@ describe('ensureDirectory', () => {
     expect(await ensureDirectory(root, 'docs/specs')).toBe(true)
   })
 
-  it('refuse un segment « .. » et ne crée rien hors de la racine', async () => {
-    expect(await ensureDirectory(root, 'docs/../../dehors')).toBe(false)
-    expect(existsSync(join(root, 'docs'))).toBe(true)
+  it('refuse un segment « .. » avant de créer le moindre dossier', async () => {
+    expect(await ensureDirectory(root, 'docs/specs/../../../dehors')).toBe(false)
+    expect(existsSync(join(root, 'docs'))).toBe(false)
     expect(existsSync(join(dir, 'dehors'))).toBe(false)
   })
 
@@ -45,6 +45,26 @@ describe('ensureDirectory', () => {
     symlinkSync(outside, join(root, 'lien'))
     expect(await ensureDirectory(root, 'lien/sous-dossier')).toBe(false)
     expect(existsSync(join(outside, 'sous-dossier'))).toBe(false)
+  })
+
+  it('refuse un lien symbolique plus loin sur le chemin sans créer les dossiers précédents', async () => {
+    mkdirSync(join(root, 'docs'))
+    symlinkSync(join(dir, 'ailleurs'), join(root, 'docs/lien'))
+    expect(await ensureDirectory(root, 'docs/lien/specs')).toBe(false)
+    expect(existsSync(join(root, 'docs/lien'))).toBe(false)
+    expect(existsSync(join(dir, 'ailleurs'))).toBe(false)
+  })
+
+  it.each([
+    ['vide', ''],
+    ['absolu', '/docs'],
+  ])('refuse un chemin %s sans rien créer', async (_label, directory) => {
+    expect(await ensureDirectory(root, directory)).toBe(false)
+    expect(existsSync(join(root, 'docs'))).toBe(false)
+  })
+
+  it('accepte la racine elle-même, comme dirname le donne pour un fichier à la racine', async () => {
+    expect(await ensureDirectory(root, '.')).toBe(true)
   })
 
   it('refuse un fichier à la place d’un dossier', async () => {
