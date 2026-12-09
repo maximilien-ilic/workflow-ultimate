@@ -42,10 +42,17 @@ export function createReminders({ db, settings, canNotify, deliver, now = Date.n
   const questCount = db.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'doing'")
   const lastProgress = db.prepare('SELECT MAX(COALESCE((SELECT MAX(updated_at) FROM agent_sessions), 0), COALESCE((SELECT MAX(at) FROM activity_log), 0)) AS at')
 
+  // Après un recul de l'horloge, les horodatages situés dans le futur repartent de la correction, une fois pour toutes.
+  // Fait à chaque vérification, même fenêtre au premier plan : sinon le délai repartirait de la perte du focus.
+  function discardFutureTimestamps(at: number) {
+    for (const entry of waiting.values()) entry.since = Math.min(entry.since, at)
+    workedAt = Math.min(workedAt, at)
+    const recorded = (lastProgress.get() as { at: number }).at
+    if (recorded > at) staleProgress = Math.max(staleProgress, recorded)
+  }
+
   function checkWaiting(at: number, { waitingMinutes }: RemindersSettings) {
     for (const entry of waiting.values()) {
-      // Après un recul de l'horloge, un début d'attente situé dans le futur repart de maintenant, une fois pour toutes.
-      entry.since = Math.min(entry.since, at)
       const since = Math.max(entry.since, floor)
       if (entry.reminded || at - since < waitingMinutes * MINUTE_MS) continue
       entry.reminded = true
@@ -55,9 +62,8 @@ export function createReminders({ db, settings, canNotify, deliver, now = Date.n
 
   function checkStalled(at: number, { stallMinutes }: RemindersSettings) {
     const quests = (questCount.get() as { total: number }).total
-    workedAt = working.size > 0 ? at : Math.min(workedAt, at)
+    if (working.size > 0) workedAt = at
     const recorded = (lastProgress.get() as { at: number }).at
-    if (recorded > at) staleProgress = Math.max(staleProgress, recorded)
     const progress = Math.max(floor, workedAt, recorded === staleProgress ? 0 : recorded)
     if (quests === 0 || stalledAfter === progress || at - progress < stallMinutes * MINUTE_MS) return
     stalledAfter = progress
@@ -80,6 +86,7 @@ export function createReminders({ db, settings, canNotify, deliver, now = Date.n
         const at = now()
         if (at - lastTick > MAX_TICK_GAP_MS || at < lastTick) floor = at
         lastTick = at
+        discardFutureTimestamps(at)
         const config = settings()
         if (!config.enabled || !canNotify()) return
         checkWaiting(at, config)

@@ -174,6 +174,39 @@ it("après un recul de l'horloge, les horodatages encore dans le futur ne retard
   expect(delivered).toHaveLength(1)
 })
 
+it("un recul de l'horloge pendant que la fenêtre a le focus compte dès la correction, pas dès la perte du focus", () => {
+  const reminders = start()
+  const session = waiting('a')
+  reminders.observe(session)
+  advance(reminders, 5)
+  focused = true
+  now -= BACKWARD_MINUTES * MINUTE_MS
+  reminders.tick()
+  advance(reminders, 20)
+  expect(delivered).toEqual([])
+  focused = false
+  reminders.tick()
+  expect(delivered).toEqual([{ kind: 'waiting', session, minutes: 20 }])
+  advance(reminders, 2 * BACKWARD_MINUTES)
+  expect(delivered).toHaveLength(1)
+})
+
+it("un horodatage SQLite d'avant un recul d'horloge, vu pendant que la fenêtre a le focus, n'allonge pas « rien n'avance »", () => {
+  doing(1)
+  const reminders = start()
+  advance(reminders, 5)
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s', 'codex', '/p', 'done', 1, ?)").run(now)
+  focused = true
+  now -= BACKWARD_MINUTES * MINUTE_MS
+  reminders.tick()
+  advance(reminders, DEFAULT_STALL_MINUTES + 5)
+  focused = false
+  reminders.tick()
+  expect(delivered).toEqual([{ kind: 'stalled', quests: 1, minutes: DEFAULT_STALL_MINUTES + 5 }])
+  advance(reminders, 2 * BACKWARD_MINUTES)
+  expect(delivered).toHaveLength(1)
+})
+
 it("un agent qui travaille compte comme une avancée : pas de rappel « rien n'avance » tant qu'il travaille", () => {
   doing(1)
   const reminders = start()
