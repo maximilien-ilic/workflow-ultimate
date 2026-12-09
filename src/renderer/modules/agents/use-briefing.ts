@@ -30,7 +30,7 @@ export function useBriefing(projectId: string | undefined) {
     acknowledge: async () => {
       if (!projectId) return
       try {
-        await window.wu.invoke('briefing:acknowledge', {})
+        await window.wu.invoke('briefing:acknowledge', { through: shown?.morning?.computedAt })
         update(projectId, { morning: null })
       } catch (cause) {
         update(projectId, { error: automationErrorMessage(cause) })

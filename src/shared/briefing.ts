@@ -8,6 +8,8 @@ export type ProposedQuest = { id: number; title: string }
 export type MorningBriefing = {
   // Faux une fois le briefing acquitté aujourd'hui.
   due: boolean
+  // Instant à partir duquel le briefing a lu le journal : « Briefing lu » acquitte jusque-là, pas jusqu'au clic.
+  computedAt: number
   away: AwaySummary
   boss: Boss | null
   bossError: string | null

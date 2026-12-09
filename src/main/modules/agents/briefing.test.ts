@@ -92,6 +92,54 @@ it('le briefing du matin résume le travail, le boss et trois quêtes, une fois 
   expect((await call<MorningBriefing>('briefing:morning', { projectId })).due).toBe(true)
 })
 
+it("l'acquittement couvre les événements du briefing affiché : ceux arrivés ensuite restent pour le jour suivant", async () => {
+  const activity = setup()
+  now = NOON - HOUR_MS
+  activity.recordSession(session('/w/avant', 'done'))
+  now = NOON
+  const morning = await call<MorningBriefing>('briefing:morning', { projectId })
+  expect(morning.computedAt).toBe(NOON)
+  expect(morning.away.items.map(({ subject }) => subject)).toEqual(['avant'])
+
+  now = NOON + 1000
+  activity.recordSession(session('/w/pendant', 'done'))
+  now = NOON + 5000
+  await call('briefing:acknowledge', { through: morning.computedAt })
+  expect((await call<MorningBriefing>('briefing:morning', { projectId })).due).toBe(false)
+
+  now += 24 * HOUR_MS
+  const next = await call<MorningBriefing>('briefing:morning', { projectId })
+  expect(next.due).toBe(true)
+  expect(next.away.items.map(({ subject }) => subject)).toEqual(['pendant'])
+})
+
+it("un briefing lu après minuit reste masqué le reste de la journée, même calculé la veille", async () => {
+  setup()
+  now = new Date(2026, 11, 8, 23, 59, 58).getTime()
+  const morning = await call<MorningBriefing>('briefing:morning', { projectId })
+  now = new Date(2026, 11, 9, 0, 0, 10).getTime()
+  await call('briefing:acknowledge', { through: morning.computedAt })
+  now = new Date(2026, 11, 9, 8).getTime()
+  expect((await call<MorningBriefing>('briefing:morning', { projectId })).due).toBe(false)
+  now = new Date(2026, 11, 10, 8).getTime()
+  expect((await call<MorningBriefing>('briefing:morning', { projectId })).due).toBe(true)
+})
+
+it("l'acquittement ne recule jamais : un `through` plus ancien que le précédent est ignoré", async () => {
+  const activity = setup()
+  now = NOON - 2 * HOUR_MS
+  activity.recordSession(session('/w/deja-lu', 'done'))
+  now = NOON
+  await call('briefing:acknowledge', { through: NOON })
+  now = NOON + HOUR_MS
+  activity.recordSession(session('/w/apres', 'done'))
+  now = NOON + 2 * HOUR_MS
+  await call('briefing:acknowledge', { through: NOON - 5 * HOUR_MS })
+  now += 24 * HOUR_MS
+  const next = await call<MorningBriefing>('briefing:morning', { projectId })
+  expect(next.away.items.map(({ subject }) => subject)).toEqual(['apres'])
+})
+
 it('le briefing garde le résumé et les quêtes quand GitHub répond mal', async () => {
   setup()
   addTasks('Un')
