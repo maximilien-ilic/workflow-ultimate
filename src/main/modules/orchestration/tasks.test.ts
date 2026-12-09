@@ -109,3 +109,12 @@ it('n’ajoute aucune tâche planifiée si l’une échoue', () => {
   ])).toThrow()
   expect(tasks.list(PROJECT)).toEqual([])
 })
+
+it('préserve l’erreur d’insertion si SQLite a déjà annulé la transaction', () => {
+  db.exec(`CREATE TRIGGER abort_planned_task BEFORE INSERT ON tasks
+    BEGIN SELECT RAISE(ROLLBACK, 'insertion annulée'); END`)
+  const tasks = createTasks(db)
+  expect(() => tasks.createPlanned(PROJECT, [
+    { title: 'Annulée', body: '', size: 'small' },
+  ])).toThrow('insertion annulée')
+})
