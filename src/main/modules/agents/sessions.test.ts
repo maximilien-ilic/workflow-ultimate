@@ -33,6 +33,7 @@ const size = { cols: 80, rows: 24 }
 
 let dir: string
 let claudeConfig: string
+const managedSettings = () => join(dir, 'managed-settings.json') // jamais le vrai /etc/claude-code
 let db: DatabaseSync
 const spawn = vi.fn()
 const writeConfirmed = vi.fn()
@@ -59,6 +60,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       socketPath: '/tmp/x.sock',
       onStateChange,
       bins: { 'claude-code': 'claude', codex: 'codex' },
+      managedSettings: managedSettings(),
       ...(capture && { captureCheckpoint: capture }),
     },
   )
@@ -401,6 +403,7 @@ describe('sessions refusées par le PTY', () => {
     handlers.clear()
     registerAgentHandlers(db, { spawn, onOutput: () => {}, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
       notify: { node: '/n', script: '/s' },
+      managedSettings: managedSettings(),
       socketPath: '/tmp/x.sock',
       bins: { 'claude-code': 'claude', codex: 'codex' },
     })
@@ -639,6 +642,7 @@ describe('proposition mémoire de Codex', () => {
       { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: (listener) => { terminalExited = listener }, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
+        managedSettings: managedSettings(),
         socketPath: '/tmp/x.sock',
         bins: { 'claude-code': 'claude', codex: 'codex' },
         memory: async () => ({ text: '', started: () => {}, propose }),
@@ -841,6 +845,23 @@ describe('prompt initial', () => {
       expect(readFileSync(join(claudeConfig, 'settings.json'), 'utf8')).toBe('{"disableAllHooks":true}') // jamais modifiée
     })
 
+    it('laisse partir le prompt quand un réglage local remet les hooks que ceux de l’utilisateur coupent', async () => {
+      disableHooks()
+      mkdirSync(join(dir, '.claude'))
+      writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify({ disableAllHooks: false }))
+      const { id } = await start('claude-code')
+      expect(agents.liveState(id)).toBe('starting')
+      expect(terminalErrors()).toHaveLength(0)
+      sessionReady()
+      await vi.waitFor(() => expect(writeConfirmed).toHaveBeenCalledOnce())
+    })
+
+    it('suit les réglages de l’administrateur, qui l’emportent', async () => {
+      writeFileSync(managedSettings(), JSON.stringify({ disableAllHooks: true }))
+      const { id } = await start('claude-code')
+      expect(agents.liveState(id)).toBe('error')
+    })
+
     it('ne change rien pour Codex, qui n’a pas besoin de ces hooks pour son signal', async () => {
       disableHooks()
       const { id } = await start('codex')
@@ -946,6 +967,7 @@ describe('prompt initial', () => {
       { spawn, writeConfirmed, onOutput: (listener) => { emitOutput = listener }, onExit: () => {}, onUserInput: () => {}, holdInput },
       {
         notify: { node: '/n', script: '/s' },
+        managedSettings: managedSettings(),
         socketPath: '/tmp/x.sock',
         bins: { 'claude-code': 'claude', codex: 'codex' },
         memory: async () => ({ text: 'Note factice : clé du coffre', started: () => {}, propose: () => {} }),

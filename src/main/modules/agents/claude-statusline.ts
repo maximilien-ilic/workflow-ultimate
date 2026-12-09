@@ -19,17 +19,18 @@ function configuredIn(file: string): boolean {
   }
 }
 
-type SettingsLocation = { cwd: string; env?: NodeJS.ProcessEnv; home?: string }
+// `managed` : réglages de l'administrateur, injectable pour que les tests n'utilisent que des fichiers temporaires.
+export type SettingsLocation = { cwd: string; env?: NodeJS.ProcessEnv; home?: string; managed?: string }
 
-// Réglages que Claude Code lit pour ce worktree, du plus général au plus local, puis ceux de l'administrateur.
+// Réglages que Claude Code lit pour ce worktree, du plus général au plus local, puis ceux de l'administrateur (prioritaires).
 // shortcut: seuls le dossier du worktree et la config utilisateur sont lus (pas un `.claude/` d'un dossier parent), à étendre si ça arrive.
-export function claudeSettingsFiles({ cwd, env = process.env, home = homedir() }: SettingsLocation): string[] {
+export function claudeSettingsFiles({ cwd, env = process.env, home = homedir(), managed = MANAGED_SETTINGS }: SettingsLocation): string[] {
   const userDirectory = env['CLAUDE_CONFIG_DIR'] || join(home, '.claude')
   return [
     join(userDirectory, 'settings.json'),
     join(cwd, '.claude', 'settings.json'),
     join(cwd, '.claude', 'settings.local.json'),
-    MANAGED_SETTINGS,
+    managed,
   ]
 }
 
