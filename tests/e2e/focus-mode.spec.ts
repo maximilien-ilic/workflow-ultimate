@@ -188,7 +188,6 @@ function initRepo(path: string) {
 const proposedProjects = (page: Page) =>
   page.evaluate(() => (JSON.parse(localStorage.getItem('wu.template-proposed') ?? '[]') as string[]).length)
 
-const AUTOMATIC_PROPOSAL_SETTLE_MS = 1_000
 const SEEN_SETTINGS = JSON.stringify({ orcaImport: { seen: true } })
 
 async function launchWithProject(profileDir: string, name: string) {
@@ -245,8 +244,8 @@ test('une proposition automatique arrivée en mode Focus n’est marquée qu’u
     await page.locator('[role="treeitem"][aria-level="2"]').last().evaluate((item) => (item as HTMLElement).click())
     const template = page.getByRole('region', { name: 'Gabarit du projet' })
     await expect(template).toBeHidden()
-    // shortcut: attente fixe, la proposition n'a aucun signal visible tant que la section est masquée ; à remplacer si un signal existe.
-    await page.waitForTimeout(AUTOMATIC_PROPOSAL_SETTLE_MS)
+    // La proposition du second projet est arrivée (section masquée mais présente dans le DOM).
+    await expect(page.locator('section[aria-label="Gabarit du projet"] h2', { hasText: 'second' })).toBeAttached()
     expect(await proposedProjects(page)).toBe(before)
     await page.keyboard.press(FOCUS_SHORTCUT)
     await expect(template).toBeVisible()
