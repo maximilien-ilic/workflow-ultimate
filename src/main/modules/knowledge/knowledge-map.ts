@@ -8,6 +8,31 @@ import { BACKGROUND_NICE, buildGraph, GRAPHIFY_TIMEOUT_MS, remainingTime } from 
 type Options = { bin: string; root: string; projectPath: (projectId: string) => Promise<string> }
 
 const exists = (path: string) => access(path).then(() => true, () => false)
+const PREVIOUS_SUFFIX = '.old'
+
+// L'ancienne carte est mise de côté puis restaurée si la nouvelle ne peut pas prendre sa place.
+async function replaceGraph(built: string, graph: string): Promise<void> {
+  const previous = graph + PREVIOUS_SUFFIX
+  await rm(previous, { recursive: true, force: true })
+  const hadGraph = await exists(graph)
+  if (hadGraph) await rename(graph, previous)
+  try {
+    await rename(built, graph)
+  } catch (error) {
+    if (hadGraph) await rename(previous, graph)
+    throw error
+  }
+  await rm(previous, { recursive: true, force: true })
+}
+
+// Après un plantage entre les deux renommages, seule la carte mise de côté existe : elle reprend sa place.
+// À côté d'une carte en place, la copie mise de côté est obsolète.
+async function recoverGraph(graph: string): Promise<void> {
+  const previous = graph + PREVIOUS_SUFFIX
+  if (!(await exists(previous))) return
+  if (await exists(graph)) await rm(previous, { recursive: true, force: true })
+  else await rename(previous, graph)
+}
 
 // Résout aussi les liens parmi les ancêtres d'une destination qui n'existe pas encore.
 async function realDestination(path: string): Promise<string> {
@@ -58,23 +83,32 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
   const pending = new Map<string, Promise<void>>()
   const outDir = (projectId: string) => join(root, projectId)
   const graphDir = (projectId: string) => join(outDir(projectId), 'graphify-out')
+  // Remplacement et reprise de la carte ne s'entrelacent jamais : une lecture n'annule pas un remplacement en cours.
+  let swaps: Promise<unknown> = Promise.resolve()
+  const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = swaps.then(task)
+    swaps = run.catch(() => undefined)
+    return run
+  }
+  // Une lecture tente la reprise sans jamais échouer à cause d'elle.
+  const recoverQuietly = (projectId: string) => recoverGraph(graphDir(projectId)).catch(() => undefined)
 
   async function construct(projectId: string, background: boolean): Promise<void> {
     const deadline = performance.now() + GRAPHIFY_TIMEOUT_MS
     const repo = await realpath(await projectPath(projectId))
     const destination = await outputOutsideRepo(outDir(projectId), repo)
     await mkdir(destination, { recursive: true })
+    const graph = join(destination, 'graphify-out')
+    await exclusive(() => recoverGraph(graph))
     const staging = await mkdtemp(join(destination, 'build-'))
     try {
       const source = background ? join(staging, 'source') : repo
       if (background) await fetchDefaultBranch(repo, source, deadline)
       await buildGraph({ bin, projectPath: source, outDir: staging, background }, deadline)
       const built = join(staging, 'graphify-out')
-      const graph = join(destination, 'graphify-out')
       await access(join(built, 'graph.json'))
       remainingTime(deadline)
-      await rm(graph, { recursive: true, force: true })
-      await rename(built, graph)
+      await exclusive(() => replaceGraph(built, graph))
     } finally {
       await rm(staging, { recursive: true, force: true })
     }
@@ -99,12 +133,16 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
   }
 
   // Le HTML interactif d'abord, le rapport à défaut ; null si aucune carte n'a été construite.
-  async function openable(projectId: string): Promise<string | null> {
-    for (const name of ['graph.html', 'GRAPH_REPORT.md']) {
-      const path = join(graphDir(projectId), name)
-      if (await exists(path)) return path
-    }
-    return null
+  // Sous le verrou : un remplacement ne peut pas retirer la carte entre la reprise et la vérification.
+  function openable(projectId: string): Promise<string | null> {
+    return exclusive(async () => {
+      await recoverQuietly(projectId)
+      for (const name of ['graph.html', 'GRAPH_REPORT.md']) {
+        const path = join(graphDir(projectId), name)
+        if (await exists(path)) return path
+      }
+      return null
+    })
   }
 
   // `openPath` renvoie un message d'erreur, ou une chaîne vide quand le système a ouvert le fichier (shell.openPath).
@@ -117,6 +155,7 @@ export function createKnowledgeMap({ bin, root, projectPath }: Options) {
 
   // Reconstruction après une PR fusionnée : seulement pour une carte déjà construite, sans alerte en cas d'échec.
   async function rebuildIfBuilt(projectId: string): Promise<void> {
+    await exclusive(() => recoverQuietly(projectId))
     if (!(await exists(join(graphDir(projectId), 'graph.json')))) return
     await build(projectId, true).catch((error: unknown) =>
       console.warn(`Carte du projet ${projectId} non reconstruite : ${(error as Error).message}`))

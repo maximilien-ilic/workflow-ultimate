@@ -63,7 +63,7 @@ export function createTasks(db: DatabaseSync) {
           insertPlanned.run(projectId, title, body, JSON.stringify([plannedSizeLabel[size]]))
         db.exec('COMMIT')
       } catch (error) {
-        db.exec('ROLLBACK')
+        if (db.isTransaction) db.exec('ROLLBACK')
         throw error
       }
     },

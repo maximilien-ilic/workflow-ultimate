@@ -171,3 +171,15 @@ it('une confirmation d’envoi tardive ne retire que l’entrée effectivement e
   await flushing
   expect(bodies(queue)).toEqual(['nouveau'])
 })
+
+it('envoi multiple : une erreur sur un ancien prompt ne retire pas le nouveau', async () => {
+  session(SESSION, 'done')
+  const queue = createAgentQueue(db, agents, notify)
+  queue.add(SESSION, 'ancien')
+  writePrompt.mockRejectedValueOnce(new Error('PTY fermé'))
+
+  const [result] = await queue.sendMany([SESSION], 'nouveau')
+
+  expect(result).toEqual({ sessionId: SESSION, status: 'queued' })
+  expect(bodies(queue)).toEqual(['ancien', 'nouveau'])
+})

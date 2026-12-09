@@ -95,6 +95,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
 
   async function sendMany(sessionIds: string[], body: string): Promise<PromptSendResult[]> {
     const added = new Map<string, number>()
+    // Une session qui avait déjà un prompt en file l'envoie d'abord : une erreur d'envoi le concerne, pas le nouveau.
+    const alreadyQueued = new Set(list().map((item) => item.sessionId))
     const results: PromptSendResult[] = []
     for (const sessionId of sessionIds) {
       const message = refusal(sessionId)
@@ -110,7 +112,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
       const id = added.get(result.sessionId)
       if (id === undefined) return result
       const error = errors.get(result.sessionId)
-      if (error) {
+      if (error && !alreadyQueued.has(result.sessionId)) {
         remove(id)
         return { sessionId: result.sessionId, status: 'refused', message: error }
       }
