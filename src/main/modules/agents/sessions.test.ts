@@ -918,7 +918,18 @@ describe('prompt initial', () => {
       terminalExited(terminalId, 0)
       await vi.advanceTimersByTimeAsync(PROMPT_READY_TIMEOUT_MS)
       expect(agents.liveState(id)).toBeUndefined()
-      expect(terminalErrors()).toHaveLength(0)
+      expect(terminalErrors()).toHaveLength(1)
+      expect(terminalErrors()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+    })
+
+    it('signale une sortie propre avant le signal et conserve le prompt sans écrire au PTY', async () => {
+      const { id, terminalId } = await start('claude-code')
+      terminalExited(terminalId, 0)
+      expect(agents.liveState(id)).toBeUndefined() // la sortie ferme la session; l’erreur reste signalée dans le terminal
+      expect(terminalErrors()[0]![1].message).toContain('Incident privé\r\nligne 2')
+      expect(writeConfirmed).not.toHaveBeenCalled()
+      sessionReady()
       expect(writeConfirmed).not.toHaveBeenCalled()
     })
   })

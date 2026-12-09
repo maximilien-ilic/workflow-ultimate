@@ -294,9 +294,14 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!session) return
     const { hookId, propose } = session
-    initialPrompts.forget(sessionId)
+    const unsentPrompt = initialPrompts.forget(sessionId)
     if (propose && row(sessionId)?.agent === 'codex') lateCodexProposals.set(hookId, { sessionId, propose })
-    apply(sessionId, { type: 'pty-exit', code: exitCode })
+    if (unsentPrompt !== undefined) {
+      reportUnsentPrompt(sessionId, unsentPrompt, 'le CLI a quitté avant le signal de disponibilité')
+      apply(sessionId, { type: 'pty-exit', code: 1 })
+    } else {
+      apply(sessionId, { type: 'pty-exit', code: exitCode })
+    }
     // Processus fini : la session n'est plus « ouverte » et peut être reprise (--resume).
     live.delete(sessionId)
     byTerminal.delete(terminalId)
