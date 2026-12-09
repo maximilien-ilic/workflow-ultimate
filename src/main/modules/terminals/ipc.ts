@@ -7,6 +7,7 @@ import { assertNotRestoring } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { FlowControl } from './flow-control'
 import { Pending, PendingTimeout } from './pending'
+import { PASTE_END, trackPaste, type PasteState } from './paste'
 import type { PtyHost } from './pty-host'
 
 // Variables qu'un shell ne doit pas hériter d'Electron (sinon `node` ou `electron` lancés dedans se comportent mal),
@@ -30,9 +31,6 @@ export const MAX_HELD_INPUT_CHARS = 512 * 1024
 export const MAX_HOLD_MS = 30_000
 const INPUT_REFUSED = 'Le point de reprise du tour précédent est en cours d’enregistrement : saisie refusée, réessayez dans un instant.'
 const INPUT_EXPIRED = 'La saisie retenue pendant le point de reprise a dépassé la durée maximale : elle a été écartée.'
-
-const PASTE_START = '\x1b[200~'
-const PASTE_END = '\x1b[201~'
 
 export type SpawnSpec = {
   id: string
@@ -67,7 +65,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const inputListeners: UserInputListener[] = []
   const outputListeners: OutputListener[] = []
   const held = new Map<string, { since: number; chunks: string[]; size: number; refused: boolean }>()
-  const pastes = new Map<string, { open: boolean; tail: string }>() // collage encadré livré au PTY, par terminal
+  const pastes = new Map<string, PasteState>() // collage encadré livré au PTY, par terminal
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
@@ -156,19 +154,10 @@ export function registerTerminalHandlers(host: PtyHost) {
     return written
   }
 
-  // Le découpage IPC peut couper un délimiteur : on garde la fin de l'entrée précédente.
-  function trackPaste(id: string, data: string) {
-    const paste = pastes.get(id) ?? { open: false, tail: '' }
-    const input = paste.tail + data
-    const start = input.lastIndexOf(PASTE_START)
-    const end = input.lastIndexOf(PASTE_END)
-    if (start !== end) paste.open = start > end
-    paste.tail = input.slice(1 - PASTE_START.length)
-    pastes.set(id, paste)
-  }
-
   function writeUserInput(id: string, data: string) {
-    trackPaste(id, data)
+    const paste = pastes.get(id) ?? { open: false, tail: '' }
+    trackPaste(paste, data)
+    pastes.set(id, paste)
     host.send({ type: 'write', id, data })
     for (const listener of inputListeners) listener(id, data)
   }

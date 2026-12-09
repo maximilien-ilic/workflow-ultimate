@@ -1,18 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
+import { pastedPrompt } from '../terminals/paste'
 
 type Agents = Pick<AgentSessions, 'liveState' | 'promptable' | 'writePrompt'>
 type Notify = (error?: string) => void
 
 const NOT_RUNNING = 'L’agent est fermé : reprenez sa session pour lui envoyer un prompt.'
 const IN_ERROR = 'L’agent est en erreur : rien ne lui est envoyé.'
-
-// Collage entre crochets, puis Entrée : le prompt part en un seul message. Les caractères de contrôle
-// (dont ESC) sont retirés pour qu'un prompt ne puisse ni fermer le collage ni taper des touches.
-export function pastedPrompt(body: string): string {
-  return `\x1b[200~${body.replace(/[^\P{Cc}\n\t]/gu, '')}\x1b[201~\r`
-}
 
 export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notify) {
   const sending = new Set<string>()

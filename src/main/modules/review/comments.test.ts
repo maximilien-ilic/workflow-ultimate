@@ -35,6 +35,16 @@ it('conserve les commentaires par worktree et marque uniquement le lot effective
   expect(comments.list(another)[0]?.sentAt).toBeNull()
 })
 
+it('neutralise un ESC[201~ et un C1 des commentaires avant de les écrire en un collage', async () => {
+  const comments = createReviewComments(db)
+  comments.add(target, { path: 'a\x9bb', line: 1, side: 'after', body: 'x\x1b[201~y\x9b31mz' })
+  const write = vi.fn(async () => {})
+  await comments.send(target, write)
+  expect(write).toHaveBeenCalledExactlyOnceWith(
+    '\x1b[200~Commentaires de revue :\na b:1 (après) — x [201~y 31mz\x1b[201~\r',
+  )
+})
+
 it('refuse un envoi concurrent et permet de réessayer après le refus du PTY', async () => {
   const comments = createReviewComments(db)
   comments.add(target, { path: 'a', line: 1, side: 'after', body: 'Question' })

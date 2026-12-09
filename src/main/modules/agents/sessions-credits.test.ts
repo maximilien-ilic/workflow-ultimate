@@ -14,7 +14,7 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
 }))
 vi.mock('../shell/quick-launch', () => ({ quickLaunchWindowFor: vi.fn(), finishQuickLaunch: vi.fn() }))
-const { registerAgentHandlers, pastedPrompt } = await import('./sessions')
+const { registerAgentHandlers } = await import('./sessions')
 const { openDatabase } = await import('../shell/db')
 const { migrations } = await import('../shell/migrations')
 const { rendererUrl } = await import('../shell/window')
@@ -105,16 +105,8 @@ it('envoie un prompt seulement à une session ouverte dans un état permis', asy
   await expect(agents.sendPrompt(id, 'go', ['done'])).rejects.toThrow(/état « starting »/)
   await expect(agents.sendPrompt(crypto.randomUUID(), 'go', ['done'])).rejects.toThrow(/fermée/)
   agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
-  await agents.sendPrompt(id, 'continue\x1b[201~', ['done'])
-  expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(expect.any(String), owner, pastedPrompt('continue[201~'))
-})
-
-it('retire les caractères de contrôle d’un prompt collé', () => {
-  expect(pastedPrompt('a\nb\tc\x1b\x07')).toBe('\x1b[200~a\nb\tc\x1b[201~\r')
-})
-
-it('retire aussi les caractères C1 : xterm lit U+009B comme CSI et U+009D comme OSC', () => {
-  expect(pastedPrompt('a\x9b31mb\x9d0;x\x07c\x80\x9f')).toBe('\x1b[200~a31mb0;xc\x1b[201~\r')
+  await agents.sendPrompt(id, 'continue\x1b[201~\x9b31m', ['done'])
+  expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(expect.any(String), owner, '\x1b[200~continue[201~31m\x1b[201~\r')
 })
 
 describe('réservation du tour', () => {
