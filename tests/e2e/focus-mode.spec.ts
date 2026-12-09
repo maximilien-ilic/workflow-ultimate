@@ -137,3 +137,44 @@ test('le raccourci du mode Focus se règle et le main accepte la quête', async 
     await app.close()
   }
 })
+
+test('le mode Focus masque la proposition de gabarit ouverte et la retrouve à la sortie', async ({ profileDir }) => {
+  mkdirSync(join(profileDir, 'config', 'workflow-ultimate'), { recursive: true })
+  writeFileSync(join(profileDir, 'config', 'workflow-ultimate', 'settings.json'), JSON.stringify({ orcaImport: { seen: true } }))
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    const repo = join(profileDir, 'projet')
+    mkdirSync(repo, { recursive: true })
+    execFileSync('git', ['init', '-qb', 'main', repo])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'init'])
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    await page.keyboard.press('Control+Shift+T')
+    await expect(page.locator('.terminal-pane')).toBeVisible()
+
+    await page.keyboard.press('Control+Shift+P')
+    const search = page.getByRole('combobox', { name: 'Rechercher une commande' })
+    await search.fill('Proposer le gabarit du projet')
+    await search.press('Enter')
+    const template = page.getByRole('region', { name: 'Gabarit du projet' })
+    const createBranch = template.getByRole('button', { name: 'Créer la branche' })
+    await expect(createBranch).toBeVisible()
+
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(page.locator('.shell[data-focus-mode]')).toBeVisible()
+    await expect(template).toBeHidden()
+    await expect(createBranch).toBeHidden()
+    // La palette reste accessible en mode Focus.
+    await page.keyboard.press('Control+Shift+P')
+    await expect(page.getByRole('dialog', { name: 'Palette de commandes' })).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await page.keyboard.press(FOCUS_SHORTCUT)
+    await expect(template).toBeVisible()
+    await expect(createBranch).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
