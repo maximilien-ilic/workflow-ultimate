@@ -37,6 +37,8 @@ async function readBoss(root: string, title: string): Promise<MissionBoss | null
 }
 
 // Dernière lecture par dossier : le boss cherché est celui du texte affiché, même si le fichier change entre-temps.
+// Bornée : au-delà, la plus ancienne est oubliée et le boss de ce dossier relit le fichier.
+const MAX_KEPT_READS = 32
 const lastReads = new Map<string, Promise<Mission | null>>()
 
 async function readMissionText(root: string): Promise<Mission | null> {
@@ -46,7 +48,9 @@ async function readMissionText(root: string): Promise<Mission | null> {
 
 export function readMission(root: string): Promise<Mission | null> {
   const read = readMissionText(root)
+  lastReads.delete(root)
   lastReads.set(root, read)
+  if (lastReads.size > MAX_KEPT_READS) lastReads.delete(lastReads.keys().next().value!)
   return read
 }
 
