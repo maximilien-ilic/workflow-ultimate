@@ -1029,3 +1029,40 @@ describe('prompt initial', () => {
     }
   })
 })
+
+describe('sessions orphelines après un redémarrage', () => {
+  it.each(['starting', 'working', 'waiting'])('passe une session « %s » à « error » au démarrage', (state) => {
+    db.prepare(
+      "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('orphan', 'claude-code', ?, ?, 1, 1)",
+    ).run(dir, state)
+    setupAgents()
+    expect(db.prepare("SELECT state FROM agent_sessions WHERE id = 'orphan'").get()).toEqual({ state: 'error' })
+  })
+
+  it('laisse les sessions terminées ou en erreur telles quelles', () => {
+    const insert = db.prepare(
+      "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, ?, 1, 1)",
+    )
+    insert.run('finished', dir, 'done')
+    insert.run('failed', dir, 'error')
+    setupAgents()
+    expect(db.prepare('SELECT id, updated_at FROM agent_sessions ORDER BY id').all()).toEqual([
+      { id: 'failed', updated_at: 1 },
+      { id: 'finished', updated_at: 1 },
+    ])
+  })
+
+  it('traite d’un coup une même base : seules les sessions actives passent à « error »', () => {
+    const insert = db.prepare(
+      "INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, ?, 1, 1)",
+    )
+    for (const state of ['starting', 'working', 'waiting', 'done']) insert.run(state, dir, state)
+    setupAgents()
+    expect(db.prepare('SELECT id, state FROM agent_sessions ORDER BY id').all()).toEqual([
+      { id: 'done', state: 'done' },
+      { id: 'starting', state: 'error' },
+      { id: 'waiting', state: 'error' },
+      { id: 'working', state: 'error' },
+    ])
+  })
+})
