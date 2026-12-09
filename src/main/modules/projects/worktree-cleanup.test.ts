@@ -149,4 +149,19 @@ describe('runCleanup', () => {
     })
     expect(existsSync(path)).toBe(true)
   })
+
+  it('refuse une restauration démarrée pendant le nettoyage, sans lever sa réservation', async () => {
+    const path = await worktree('feat/concurrente', OLD_DATE)
+    const attempts: Promise<unknown>[] = []
+    const watching = {
+      ...idle,
+      hasActiveTurn: () => {
+        attempts.push(whileRestoring(path, async () => 'restauré').then(() => 'accepté', (error: Error) => error.message))
+        return false
+      },
+    }
+    const report = await runCleanup(repo, rules, [path], watching)
+    expect(await Promise.all(attempts)).toEqual([expect.stringContaining('occupé'), expect.stringContaining('occupé')])
+    expect(report.removed).toEqual([path])
+  })
 })

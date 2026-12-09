@@ -18,12 +18,16 @@ export function canonicalPath(path: string): string {
 // Appelé à chaque frappe d'un terminal : sans restauration en cours, aucun accès au système de fichiers.
 export const isRestoring = (worktree: string) => restoring.size > 0 && restoring.has(canonicalPath(worktree))
 
+const BUSY = 'Ce worktree est occupé par une autre opération (restauration ou nettoyage) : réessayez dans un instant.'
+
 export function assertNotRestoring(worktree: string): void {
   if (isRestoring(worktree)) throw new Error('Ce worktree est en train d’être restauré : réessayez dans un instant.')
 }
 
 export async function whileRestoring<T>(worktree: string, task: () => Promise<T>): Promise<T> {
   const key = canonicalPath(worktree)
+  // Réservation exclusive : un second appelant est refusé, et n'efface jamais celle d'un autre.
+  if (restoring.has(key)) throw new Error(BUSY)
   restoring.add(key)
   try {
     return await task()
