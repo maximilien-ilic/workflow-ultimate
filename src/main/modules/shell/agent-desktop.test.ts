@@ -401,7 +401,10 @@ it('notifie avec le nom du projet et ouvre le bon terminal si la fenêtre reste 
 
 it('dédoublonne les projets de la notification groupée en indiquant leur nombre', async () => {
   projectName.mockImplementation(async (cwd) => (cwd.endsWith('/c') ? 'beta' : 'alpha'))
-  const change = registerAgentDesktop(window(false), publishNtfy, projectName)
+  const projectIdentity = async (cwd: string) => cwd.endsWith('/c')
+    ? { id: 'beta-repo', name: 'beta', path: '/clients/beta' }
+    : { id: 'alpha-repo', name: 'alpha', path: '/clients/alpha' }
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName, projectIdentity)
   focusQuest(quest)
   change(other('a'))
   change(other('b'))
@@ -409,4 +412,42 @@ it('dédoublonne les projets de la notification groupée en indiquant leur nombr
   await flush()
   focusQuest(null)
   expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({ title: '✓ 3 agents ont terminé', body: 'alpha (2), beta' })
+})
+
+it('sépare les dépôts homonymes tout en regroupant leurs worktrees par identité', async () => {
+  const project = (id: string, path: string) => ({ id, name: 'alpha', path })
+  projectName.mockImplementation(async () => 'alpha')
+  const projectIdentity = async (cwd: string) => {
+    if (cwd.endsWith('/a') || cwd.endsWith('/b'))
+      return project('/clients/alpha/.git', '/clients/alpha')
+    return project('/perso/alpha/.git', '/perso/alpha')
+  }
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName, projectIdentity)
+  focusQuest(quest)
+  change(other('a'))
+  change(other('b'))
+  change(other('c'))
+  await flush()
+  focusQuest(null)
+
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    title: '✓ 3 agents ont terminé',
+    body: 'alpha (/clients/alpha) (2), alpha (/perso/alpha)',
+  })
+})
+
+it('garde séparés les dossiers homonymes si la résolution de l’identité échoue', async () => {
+  projectName.mockResolvedValue('alpha')
+  const projectIdentity = async () => { throw new Error('dépôt inconnu') }
+  const change = registerAgentDesktop(window(false), publishNtfy, projectName, projectIdentity)
+  focusQuest(quest)
+  change({ ...other('a'), cwd: '/clients/alpha' })
+  change({ ...other('b'), cwd: '/perso/alpha' })
+  await flush()
+  focusQuest(null)
+
+  expect(mocks.notifications.mock.calls[0]?.[0]).toMatchObject({
+    title: '✓ 2 agents ont terminé',
+    body: 'alpha (/clients/alpha), alpha (/perso/alpha)',
+  })
 })

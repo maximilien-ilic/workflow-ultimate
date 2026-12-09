@@ -1,9 +1,9 @@
 import { app, dialog, powerMonitor } from 'electron'
 import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
-import { repoRoot } from './modules/projects/registry'
+import { repoInfo, repoRoot } from './modules/projects/registry'
 import { installAppImageDesktop } from './modules/shell/appimage-desktop'
-import { presentReminder, registerAgentDesktop } from './modules/shell/agent-desktop'
+import { presentReminder, registerAgentDesktop, type ProjectIdentity } from './modules/shell/agent-desktop'
 import { createReminders, startReminders } from './modules/shell/reminders'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
@@ -45,6 +45,10 @@ const QUIT_WAIT_MS = 4_000
 
 // Electron convertit aussi ELECTRON_DISABLE_SANDBOX en switch Chromium avant de charger le main.
 const projectName = async (cwd: string) => basename(await repoRoot(cwd).catch(() => cwd))
+const projectIdentity = async (cwd: string): Promise<ProjectIdentity> => {
+  const { gitDir, root } = await repoInfo(cwd)
+  return { id: gitDir, name: basename(root), path: root }
+}
 const publishNtfy = createNtfyPublisher(readNtfySettings, projectName)
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
 if (sandboxError) {
@@ -186,7 +190,7 @@ async function startWhenReady(): Promise<void> {
     })
   })
   const window = createMainWindow()
-  const onAgentStateChange = registerAgentDesktop(window, publishNtfy, projectName)
+  const onAgentStateChange = registerAgentDesktop(window, publishNtfy, projectName, projectIdentity)
   const reminders = createReminders({
     db,
     settings: readReminders,
