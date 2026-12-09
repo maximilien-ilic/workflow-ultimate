@@ -7,7 +7,7 @@ import notificationSoundUrl from '../shell/notification.wav'
 import { resumedTitle } from './resumed-title'
 
 window.wu.onAgentDesktopEvent((event) => {
-  if (event.type === 'show-terminal') terminalStore.showPane(event.terminalId)
+  if (event.type === 'show-terminal') terminalStore.showFirstPane([event.terminalId, ...(event.fallbackIds ?? [])])
   else void new Audio(notificationSoundUrl).play().catch(() => {})
 })
 

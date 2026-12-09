@@ -74,3 +74,17 @@ it('enregistre le volet actif uniquement quand la disposition change', async () 
     tabs: [{ ...layout.tabs[0], activePane: livePane }],
   })
 })
+
+it('ouvre le premier volet encore présent parmi ceux d’une notification groupée', async () => {
+  const { terminalStore } = await restoreWorkspace()
+  terminalStore.focusPane('onglet', restoredPane, true)
+  terminalStore.showFirstPane(['volet-fermé', livePane, restoredPane])
+  expect(terminalStore.activePane()).toBe(livePane)
+})
+
+it('ne sélectionne aucun volet étranger quand tous ceux du groupe sont fermés', async () => {
+  const { terminalStore } = await restoreWorkspace()
+  const before = terminalStore.activePane()
+  terminalStore.showFirstPane(['volet-fermé', 'autre-volet-fermé'])
+  expect(terminalStore.activePane()).toBe(before)
+})
