@@ -43,13 +43,21 @@ const PROVIDER_ENV_PREFIXES: Record<AgentKind, string[]> = {
 
 const AGENT_TERMINAL_ENV = { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'workflow-ultimate' }
 
-export function agentEnv(agent: AgentKind, env: NodeJS.ProcessEnv = process.env, allowTestFixtures = false): Record<string, string> {
-  const prefixes = [...AGENT_ENV_PREFIXES, ...PROVIDER_ENV_PREFIXES[agent]]
+function keptEnv(env: NodeJS.ProcessEnv, prefixes: string[], allowTestFixtures: boolean): Record<string, string> {
   const kept: Record<string, string> = {}
   for (const [key, value] of Object.entries(env)) {
     const allowed = AGENT_ENV_NAMES.has(key) || prefixes.some((prefix) => key.startsWith(prefix)) ||
       (allowTestFixtures && TEST_FIXTURE_ENV_NAMES.has(key))
     if (value !== undefined && allowed) kept[key] = value
   }
-  return { ...kept, ...AGENT_TERMINAL_ENV }
+  return kept
+}
+
+export function agentEnv(agent: AgentKind, env: NodeJS.ProcessEnv = process.env, allowTestFixtures = false): Record<string, string> {
+  return { ...keptEnv(env, [...AGENT_ENV_PREFIXES, ...PROVIDER_ENV_PREFIXES[agent]], allowTestFixtures), ...AGENT_TERMINAL_ENV }
+}
+
+// Code écrit par un agent mais lancé par l'appli (tests d'une recette) : la même liste fermée, sans clé de fournisseur.
+export function untrustedCodeEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return keptEnv(env, AGENT_ENV_PREFIXES, false)
 }

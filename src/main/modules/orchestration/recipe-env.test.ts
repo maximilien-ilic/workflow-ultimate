@@ -119,6 +119,22 @@ esac
   await expect(openPullRequest(db, run(), testedRevision, signal)).rejects.toThrow(/branche du worktree a changé/)
 })
 
+it('lance npm test sans les secrets ni les redirections Git de l’appli', async () => {
+  const seen = join(dir, 'env.txt')
+  writeFileSync(join(dir, 'npm'), `#!/bin/sh\nenv > '${seen}'\n`, { mode: 0o700 })
+  vi.stubEnv('PATH', dir + ':' + process.env.PATH)
+  vi.stubEnv('DEPLOY_SECRET', 'secret')
+  vi.stubEnv('OPENAI_API_KEY', 'cle')
+  vi.stubEnv('GIT_DIR', join(repo, '.git'))
+  vi.stubEnv('GIT_WORK_TREE', repo)
+
+  await expect(runTests(worktree, signal)).resolves.toEqual({ ok: true, output: '' })
+
+  const env = readFileSync(seen, 'utf8')
+  expect(env).not.toMatch(/^(DEPLOY_SECRET|OPENAI_API_KEY|GIT_DIR|GIT_WORK_TREE)=/m)
+  expect(env).toMatch(/^CI=1$/m)
+})
+
 // Faux npm qui lance un enfant (comme vitest ou un navigateur e2e) et l'attend.
 function npmWithChild(): string {
   const pidFile = join(dir, 'child.pid')

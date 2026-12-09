@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { killGroup } from '../agents/read-only'
+import { untrustedCodeEnv } from '../agents/agent-env'
 import { NO_FSMONITOR, runGit } from '../projects/git-env'
 import { checkedProjectPath, repoInfo } from '../projects/registry'
 import { pushBranch } from '../review/commit'
@@ -16,12 +17,13 @@ const WORKTREE_CHANGED = 'Le worktree de la recette a disparu, changé de projet
 type TestResult = { ok: boolean; output: string }
 
 // shortcut: les tests sont `npm test` dans le worktree, comme le prescrit AGENTS.md ; une commande par projet viendra avec les réglages.
+// Le code testé vient de l'agent : ni secret de l'appli, ni redirection GIT_*.
 // npm tourne dans son propre groupe : un abandon (arrêt, fermeture), un délai ou un échec arrête aussi vitest, les navigateurs e2e…
 export function runTests(worktreePath: string, signal: AbortSignal, timeoutMs = TEST_TIMEOUT_MS): Promise<TestResult> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = spawn('npm', ['test'], {
-      cwd: worktreePath, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' },
+      cwd: worktreePath, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...untrustedCodeEnv(), CI: '1' },
     })
     let output = ''
     let timedOut = false
