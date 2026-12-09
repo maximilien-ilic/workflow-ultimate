@@ -31,11 +31,14 @@ const bossSchema = z.object({
 }).nullable()
 
 const acknowledgedFile = () => join(appDirectory('config'), 'briefing.json')
-const stateSchema = z.object({ acknowledgedAt: z.number().int().nonnegative() })
+// `acknowledgedAt` : le journal est acquitté jusqu'à cet instant. `clickedAt` : quand « Briefing lu » a été cliqué, ce qui
+// masque le briefing jusqu'à la fin de la journée (absent des anciens fichiers : on prend `acknowledgedAt`).
+const stateSchema = z.object({ acknowledgedAt: z.number().int().nonnegative(), clickedAt: z.number().int().nonnegative().optional() })
 
-function readAcknowledgedAt(): number | null {
+function readAcknowledgement(): { acknowledgedAt: number; clickedAt: number } | null {
   try {
-    return stateSchema.parse(JSON.parse(readFileSync(acknowledgedFile(), 'utf8'))).acknowledgedAt
+    const { acknowledgedAt, clickedAt } = stateSchema.parse(JSON.parse(readFileSync(acknowledgedFile(), 'utf8')))
+    return { acknowledgedAt, clickedAt: clickedAt ?? acknowledgedAt }
   } catch {
     return null
   }
@@ -116,10 +119,11 @@ async function eveningReview(db: DatabaseSync, activity: ActivityLog, projectId:
 export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: () => number = Date.now) {
   handle('briefing:morning', async ({ projectId }) => {
     const at = now()
-    const acknowledgedAt = readAcknowledgedAt()
+    const acknowledgement = readAcknowledgement()
     const briefing: MorningBriefing = {
-      due: acknowledgedAt === null || acknowledgedAt < startOfDay(at),
-      away: activity.summary(acknowledgedAt ?? at - MORNING_FALLBACK_MS),
+      due: acknowledgement === null || acknowledgement.clickedAt < startOfDay(at),
+      computedAt: at,
+      away: activity.summary(acknowledgement?.acknowledgedAt ?? at - MORNING_FALLBACK_MS),
       boss: null,
       bossError: null,
       proposedQuests: proposedQuests(db, projectId),
@@ -131,8 +135,9 @@ export function registerBriefing(db: DatabaseSync, activity: ActivityLog, now: (
     }
     return briefing
   })
-  handle('briefing:acknowledge', () => {
-    writeAtomicJson(acknowledgedFile(), { acknowledgedAt: now() })
+  handle('briefing:acknowledge', ({ through }) => {
+    const clickedAt = now()
+    writeAtomicJson(acknowledgedFile(), { acknowledgedAt: Math.min(through ?? clickedAt, clickedAt), clickedAt })
     return null
   })
   // Aperçu : rien n'est écrit tant que l'utilisateur ne valide pas.

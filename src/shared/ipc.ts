@@ -254,7 +254,7 @@ export const ipcRequestSchemas = {
   'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
   // Briefing du matin (travail depuis le dernier acquittement, boss, quêtes) et bilan du soir d'un projet.
   'briefing:morning': z.strictObject({ projectId: z.uuid() }),
-  'briefing:acknowledge': z.strictObject({}),
+  'briefing:acknowledge': z.strictObject({ through: z.number().int().nonnegative().optional() }),
   'briefing:evening': z.strictObject({ projectId: z.uuid() }),
   'briefing:writeEvening': z.strictObject({ projectId: z.uuid() }),
   // Diff d'un worktree par rapport au point de départ de sa branche.
