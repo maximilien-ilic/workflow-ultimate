@@ -28,12 +28,14 @@ const OPEN_ACTION = 0
 const MAX_RETAINED_NOTIFICATIONS = 64
 const notifications = new Set<Notification>()
 
-function openAgent(window: BrowserWindow, terminalId: string): void {
+function openAgent(window: BrowserWindow, terminalId: string, fallbackIds: string[] = []): void {
   if (window.isDestroyed()) return
   showMainWindow(window)
   const contents = window.webContents
   const selectTerminal = () =>
-    contents.send('agents:desktop', { type: 'show-terminal', terminalId } satisfies AgentDesktopEvent)
+    contents.send('agents:desktop', {
+      type: 'show-terminal', terminalId, ...(fallbackIds.length > 0 && { fallbackIds }),
+    } satisfies AgentDesktopEvent)
   if (contents.isLoadingMainFrame()) contents.once('did-finish-load', selectTerminal)
   else selectTerminal()
 }
@@ -91,10 +93,10 @@ function projectSummary(projects: string[]): string {
 const sessionIcon = (session: AgentSession) =>
   portraits[`../../../renderer/modules/agents/portraits/${agentPortraitFile(session.id, session.agent)}`] ?? appIconPath
 
-function notify(window: BrowserWindow, session: AgentSession, title: string, project: string): void {
+function notify(window: BrowserWindow, session: AgentSession, title: string, project: string, fallbackIds: string[] = []): void {
   const { terminalId } = session
   if (!terminalId) return
-  present(window, { title, body: project, icon: sessionIcon(session), onClick: () => openAgent(window, terminalId) })
+  present(window, { title, body: project, icon: sessionIcon(session), onClick: () => openAgent(window, terminalId, fallbackIds) })
 }
 
 // Rappel rare (voir reminders.ts) : l'agent attendu s'ouvre au clic, les quêtes ramènent la fenêtre.
@@ -174,7 +176,9 @@ export function registerAgentDesktop(
     if (!first || window.isDestroyed()) return
     const { symbol, text } = notificationLabels.done
     if (entries.length === 1) return notify(window, first.session, `${symbol} ${agentLabel[first.session.agent]} ${text}`, first.project)
-    notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, projectSummary(entries.map(({ project }) => project)))
+    // Les entrées retenues ont toutes un terminal : le clic ouvre le premier encore présent du groupe.
+    const fallbackIds = entries.slice(1).map(({ session }) => session.terminalId!)
+    notify(window, first.session, `${symbol} ${entries.length} agents ont terminé`, projectSummary(entries.map(({ project }) => project)), fallbackIds)
   }
   handle('shell:focusQuest', ({ terminalId }) => {
     focusQuest = terminalId

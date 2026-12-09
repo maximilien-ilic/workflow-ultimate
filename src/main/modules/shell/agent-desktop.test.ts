@@ -248,7 +248,10 @@ it('livre en une seule notification les fins retenues à la sortie du mode Focus
   expect(mocks.closed).toHaveBeenCalledWith(grouped)
   expect(mocks.showWindow).not.toHaveBeenCalled()
   grouped.emit('action', { actionIndex: 0 })
-  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', { type: 'show-terminal', terminalId: 'terminal-a' })
+  // Le premier volet a pu être fermé avant le clic : le renderer ouvre le premier encore présent du groupe.
+  expect(mocks.send).toHaveBeenCalledWith('agents:desktop', {
+    type: 'show-terminal', terminalId: 'terminal-a', fallbackIds: ['terminal-c'],
+  })
   focusQuest(null)
   expect(mocks.notifications).toHaveBeenCalledOnce()
 })
