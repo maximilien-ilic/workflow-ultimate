@@ -204,6 +204,7 @@ export const ipcRequestSchemas = {
   'terminal:kill': z.object({ id: z.uuid() }).strict(),
   // Renvoie la sortie déjà produite, puis le flux reprend en direct (après un rechargement du renderer).
   'terminal:attach': z.object({ id: z.uuid() }).strict(),
+  'terminal:ports': z.object({ id: z.uuid() }).strict(),
   // Accusé de réception : nombre de caractères affichés par le renderer (contrôle de flux).
   'terminal:ack': z.object({ id: z.uuid(), chars: z.number().int().min(0).max(10_000_000) }).strict(),
   'terminal:workspace': z.object({}).strict(),
@@ -555,6 +556,7 @@ interface IpcResponses {
   'terminal:resize': null
   'terminal:kill': null
   'terminal:attach': { data: string; offset: number }
+  'terminal:ports': number[]
   'terminal:ack': null
   'terminal:workspace': { layout: TerminalLayout; livePanes: string[]; historyPanes: string[] }
   'terminal:saveLayout': null

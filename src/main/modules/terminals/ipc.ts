@@ -9,6 +9,7 @@ import { handle } from '../shell/ipc'
 import { FlowControl } from './flow-control'
 import { Pending, PendingTimeout } from './pending'
 import { PASTE_END, trackPaste, type PasteState } from './paste'
+import { listeningPorts } from './ports'
 import type { PtyHost } from './pty-host'
 
 // Variables qu'un shell ne doit pas hériter d'Electron (sinon `node` ou `electron` lancés dedans se comportent mal),
@@ -254,6 +255,11 @@ export function registerTerminalHandlers(host: PtyHost) {
     const replay = replays.wait(id, 5000)
     host.send({ type: 'replay', id })
     return replay
+  })
+  handle('terminal:ports', ({ id }, event) => {
+    owned(id, event.sender)
+    const pid = processIds.get(id)
+    return pid ? listeningPorts(pid) : []
   })
 
   return {
