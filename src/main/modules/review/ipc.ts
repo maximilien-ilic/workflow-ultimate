@@ -15,6 +15,7 @@ import { reviewGuards } from './guards'
 import { createPullRequest, mergePullRequest, readMergeState, readPullRequest, readWorktreePrState } from './pull-request'
 import { requestReview } from './reviewer'
 import { createWorktreePrCache } from './worktree-pr-cache'
+import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
 
 // Le renderer désigne un worktree ; on vérifie qu'il appartient bien à ce projet avant toute lecture.
 async function checkedWorktreeRecord(projectPath: string, worktreePath: string) {
@@ -41,7 +42,7 @@ export async function checkedMutationWorktree(db: DatabaseSync, projectId: strin
 }
 
 export function registerReviewHandlers(
-  db: DatabaseSync, agents: Pick<AgentSessions, 'reviewAuthor' | 'writeReview'>,
+  db: DatabaseSync, agents: Pick<AgentSessions, 'hasActiveTurn' | 'reviewAuthor' | 'writeReview'>,
   ownsLocalBranch: (projectId: string, branch: string) => boolean,
   bins: Record<AgentKind, string>,
   onPullRequestMerged: () => void = () => undefined,
@@ -143,5 +144,15 @@ export function registerReviewHandlers(
   handle('review:file', async ({ projectId, worktreePath, mergeBase, file }) => {
     const { binary, before, after } = await fileVersions(await checkedWorktree(db, projectId, worktreePath), mergeBase, file)
     return { binary, before, after }
+  })
+  handle('review:readFile', async ({ projectId, worktreePath, path }) =>
+    readWorktreeFile(await checkedWorktree(db, projectId, worktreePath), path),
+  )
+  handle('review:writeFile', async ({ projectId, worktreePath, path, content, fingerprint }) => {
+    const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
+    assertNotRestoring(worktree)
+    if (agents.hasActiveTurn(worktree))
+      throw new Error('Un agent travaille dans ce worktree : attendez la fin de son tour avant d’enregistrer.')
+    return writeWorktreeFile(worktree, path, content, fingerprint)
   })
 }
