@@ -145,7 +145,8 @@ le projet actif) si Plasma a attribué le raccourci. Avec le paquet pacman,
 
 ### CLI pour les agents
 
-`workflow-ultimate projects list` (ou `worktrees list`, `terminals list`, `tasks list`, `context`)
+`workflow-ultimate projects list` (ou `worktrees list`, `terminals list`, `terminals read <id>`, `terminals wait <id>`,
+`tasks list`, `context`)
 interroge l'appli lancée et imprime du JSON. Depuis un agent lancé par l'appli, `context` donne sa
 session, son projet et sa tâche. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
 

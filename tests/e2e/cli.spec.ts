@@ -23,6 +23,7 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
   // Le faux agent lance la CLI depuis son terminal, avec l'environnement que l'appli lui donne.
   const agent = join(profileDir, 'agent')
   const contextFile = join(profileDir, 'context.json')
+  const stopFile = join(profileDir, 'stop')
   const options = electronOptions(profileDir, { WU_CLAUDE_BIN: agent })
   const app = await _electron.launch(options)
   const executable = await app.evaluate(() => process.execPath)
@@ -31,7 +32,7 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
   const cli = (...args: string[]) => exec(executable, [...cliArgs, ...args], { env: options.env, timeout: 30_000 })
   const command = [executable, ...cliArgs, 'context'].map(quote).join(' ')
   // Le journal de Chromium va sur la sortie d'erreur : seule la sortie standard est du JSON.
-  writeFileSync(agent, `#!/bin/sh\n${command} > ${quote(contextFile)} 2> ${quote(contextFile + '.err')}\nexec sleep 60\n`, { mode: 0o700 })
+  writeFileSync(agent, `#!/bin/sh\n${command} > ${quote(contextFile)} 2> ${quote(contextFile + '.err')}\nprintf '\\033[32mAGENT PRET\\033[0m\\n'\nwhile [ ! -f ${quote(stopFile)} ]; do sleep 0.2; done\nexit 3\n`, { mode: 0o700 })
 
   try {
     const page = await app.firstWindow()
@@ -55,6 +56,17 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
     expect(context).toMatchObject({ session: { agent: 'claude-code', cwd: repo }, project, task: null })
     const terminals = JSON.parse((await cli('terminals', 'list')).stdout)
     expect(terminals).toEqual([expect.objectContaining({ id: context.session.terminalId, cwd: repo })])
+
+    const id: string = context.session.terminalId
+    const wait = async (until: string, timeout: string) =>
+      JSON.parse((await cli('terminals', 'wait', id, '--for', until, '--timeout', timeout)).stdout)
+    expect(await wait('idle', '20')).toEqual({ id, reason: 'idle' })
+    await expect(wait('exit', '1')).rejects.toMatchObject({ code: 124, stdout: /"reason": "timeout"/ })
+    expect(JSON.parse((await cli('terminals', 'read', id)).stdout).lines).toContain('AGENT PRET')
+    const exited = wait('exit', '25')
+    writeFileSync(stopFile, '')
+    expect(await exited).toEqual({ id, reason: 'exit', exitCode: 3 })
+    await expect(cli('terminals', 'read', 'inconnu')).rejects.toMatchObject({ code: 1, stderr: /not_found/ })
   } finally {
     await app.close()
   }

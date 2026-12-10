@@ -15,7 +15,11 @@ import { migrations } from './migrations'
 let dir: string
 let repo: string
 let db: DatabaseSync
-const terminals = { list: vi.fn(() => [{ id: 't1', cwd: '/wt', pid: 7 }]) }
+const terminals = {
+  list: vi.fn(() => [{ id: 't1', cwd: '/wt', pid: 7 }]),
+  activity: vi.fn((id: string) => (id === 't1' ? { lastOutputAt: 0, exitCode: 2 } : undefined)),
+  output: vi.fn(async () => 'un\r\ndeux\r\n'),
+}
 const sessionByHook = vi.fn<(hookId: string) => AgentSession | undefined>()
 const handle = () => cliHandlers(db, { terminals, agents: { sessionByHook } })
 const session = (cwd: string): AgentSession => ({
@@ -131,6 +135,35 @@ it('ne renvoie qu’un code au client et garde le détail de l’erreur pour le 
     await expect(exchange(path, JSON.stringify({ command: 'context', sessionId: 'hook' }))).resolves.toEqual({
       ok: false, error: 'not_found',
     })
+  } finally {
+    await socket.close()
+  }
+})
+
+it('lit et attend un terminal connu, et signale un terminal inconnu', async () => {
+  await expect(handle()({ command: 'terminals.read', terminalId: 't1', lines: 1 })).resolves.toEqual({ id: 't1', lines: ['deux'] })
+  await expect(handle()({ command: 'terminals.wait', terminalId: 't1', until: 'exit', timeoutSeconds: 1 }))
+    .resolves.toEqual({ id: 't1', reason: 'exit', exitCode: 2 })
+  await expect(handle()({ command: 'terminals.read', terminalId: 'x', lines: 1 })).rejects.toBeInstanceOf(CliNotFoundError)
+  await expect(handle()({ command: 'terminals.wait', terminalId: 'x', until: 'exit', timeoutSeconds: 1 }))
+    .rejects.toBeInstanceOf(CliNotFoundError)
+})
+
+it('abandonne l’attente quand le client se déconnecte', async () => {
+  const path = join(dir, 'wait.sock')
+  const settled = vi.fn()
+  const warn = vi.fn()
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents: { sessionByHook } })
+  const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
+  const socket = await startCliSocket(path, waiting, warn)
+  try {
+    const client = createConnection(path)
+    client.write(JSON.stringify({ command: 'terminals.wait', terminalId: 't1', until: 'exit', timeoutSeconds: 600 }) + '\n')
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled())
+    expect(settled).not.toHaveBeenCalled()
+    client.destroy()
+    await vi.waitFor(() => expect(settled).toHaveBeenCalled())
+    expect(warn).not.toHaveBeenCalled()
   } finally {
     await socket.close()
   }
