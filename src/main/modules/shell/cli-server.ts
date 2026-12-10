@@ -160,6 +160,7 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliS
         return openSessions(db, agents)
       case 'sessions.send': {
         const { sessionId, message, timeoutSeconds, callerSessionId } = request
+        // shortcut: garde-fou contre l'erreur, pas une frontière de sécurité ; un agent qui retire WU_SESSION_ID peut s'auto-bloquer jusqu'au délai (≤ 600 s), à revoir si le socket authentifie l'appelant
         if (callerSessionId && agents.sessionByHook(callerSessionId)?.id === sessionId)
           throw new CliInvalidRequestError('Un agent ne peut pas s’envoyer un message à lui-même : son tour attendrait la commande.')
         if (!agents.liveState(sessionId)) throw new CliNotFoundError("Session d'agent inconnue ou fermée")
