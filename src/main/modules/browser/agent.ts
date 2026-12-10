@@ -99,6 +99,8 @@ async function pageText(contents: WebContents) {
 
 type Evaluation = { result: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } }
 
+// shortcut: eval s'exécute avec les droits de la page ; ses requêtes réseau (fetch) ne sont pas filtrées, comme pour le
+// JavaScript de la page elle-même. Seules les navigations passent par policy.ts. À filtrer si un agent doit lire une page non fiable.
 // Chromium interrompt un script qui dépasse le délai (le protocole répond alors par une erreur interne) ;
 // la valeur revient en JSON, bornée.
 async function evaluate(contents: WebContents, script: string) {
