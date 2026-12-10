@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net'
 import { parseArgs } from 'node:util'
+import { maxAgentPromptLength } from '../../../shared/ipc'
 import type { CliRequest, CliResponse } from './cli-server'
 import { parseAction } from './single-instance'
 
@@ -11,6 +12,8 @@ const CLI_TIMEOUT_MS = 30_000
 export const MAX_READ_LINES = 1_000
 export const MAX_WAIT_SECONDS = 600
 const DEFAULT_READ_LINES = 100
+// Le socket coupe les lignes plus longues.
+const MAX_REQUEST_BYTES = 64 * 1024
 const EXIT_OK = 0
 const EXIT_FAILED = 1
 const EXIT_USAGE = 2
@@ -21,6 +24,7 @@ const PROJECT_OPTION = '--project'
 const listCommands = {
   projects: 'projects.list',
   terminals: 'terminals.list',
+  sessions: 'sessions.list',
   worktrees: 'worktrees.list',
   tasks: 'tasks.list',
 } as const
@@ -41,6 +45,15 @@ Commandes :
                                       Attend la fin du processus (exit) ou 3 s sans sortie (idle ; la fin
                                       du processus compte aussi). Délai obligatoire, ${MAX_WAIT_SECONDS} s au plus.
                                       Imprime (id, reason : exit avec exitCode, idle ou timeout).
+  sessions list                       Sessions d'agent ouvertes (id, agent, cwd, state).
+  sessions send <id> <message> [--wait --timeout <secondes>]
+                                      Envoie un message à un agent par sa file de prompts : tout de suite s'il a
+                                      fini son tour, sinon à la fin du tour en cours. --wait attend la fin du tour
+                                      de ce message (state done), ou une demande à l'utilisateur (waiting), une
+                                      erreur (error) ou la fermeture (closed). Délai obligatoire avec --wait,
+                                      ${MAX_WAIT_SECONDS} s au plus. Imprime (id, status : sent, queued ou refused ; state et
+                                      reason : timeout). Un message en file y reste après le délai.
+                                      Un message qui commence par - se met après --.
   tasks list [--project <id>]         Tâches du tableau (projectId, id, title, body, status, issueNumber…).
   context                             Session de l'agent courant, son projet et sa tâche.
                                       À lancer depuis un agent de l'appli (lit WU_SESSION_ID).
@@ -51,7 +64,7 @@ Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
 
 Sans session graphique (SSH) : workflow-ultimate --ozone-platform=headless --disable-gpu <commande>
 
-Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide ; 124 délai de terminals wait expiré (JSON avec reason timeout).
+Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide ; 124 délai d'attente expiré (JSON avec reason timeout).
 Erreurs de l'instance : not_found (projet ou session inconnus), invalid_request, internal (détail dans le journal de l'appli).`
 
 // Arguments donnés par l'utilisateur : sans l'exécutable, ni le script de l'appli en développement.
@@ -114,6 +127,29 @@ function terminalRequest(verb: 'read' | 'wait', args: string[]): CliInvocation {
   }
 }
 
+function sendRequest(args: string[]): CliInvocation {
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      options: { wait: { type: 'boolean' }, timeout: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+      allowPositionals: true,
+    })
+    if (values.help) return { help: true }
+    const [sessionId, message = '', ...extra] = positionals
+    if (!sessionId || !message.trim() || extra.length)
+      return { error: 'Attendu : sessions send <id> <message> (message entre guillemets)' }
+    if (!values.wait && values.timeout !== undefined) return { error: '--timeout ne vaut qu’avec --wait' }
+    const timeoutSeconds = values.wait ? integerWithin(values.timeout ?? '', MAX_WAIT_SECONDS) : undefined
+    if (timeoutSeconds === null) return { error: `--wait exige --timeout : un entier de 1 à ${MAX_WAIT_SECONDS} secondes` }
+    const request = { command: 'sessions.send' as const, sessionId, message, ...(timeoutSeconds && { timeoutSeconds }) }
+    if (message.length > maxAgentPromptLength || Buffer.byteLength(JSON.stringify(request)) >= MAX_REQUEST_BYTES)
+      return { error: `Message trop long (${maxAgentPromptLength} caractères au plus)` }
+    return { request }
+  } catch {
+    return { error: 'Option inconnue ou sans valeur pour sessions send (voir --help)' }
+  }
+}
+
 // null : pas une commande de la CLI, l'appli démarre ou reçoit son action comme avant.
 export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaultApp: boolean): CliInvocation | null {
   if (parseAction(argv) !== null) return null
@@ -124,6 +160,8 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   if (name === 'help') return { help: true }
   if (name !== 'context' && !(name in listCommands)) return null
   const rest = verb === undefined ? options : [verb, ...options]
+  // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
+  if (name === 'sessions' && verb === 'send') return sendRequest(options)
   if (rest.some((arg) => HELP_WORDS.has(arg))) return { help: true }
   if (name === 'context') return contextRequest(rest, env)
   if (name === 'terminals' && (verb === 'read' || verb === 'wait')) return terminalRequest(verb, options)
@@ -131,9 +169,9 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   return listRequest(name as keyof typeof listCommands, options)
 }
 
-// L'instance ne répond à terminals wait qu'à la fin de l'attente demandée.
+// L'instance ne répond à une attente qu'à sa fin.
 function responseTimeout(request: CliRequest): number {
-  const waitMs = request.command === 'terminals.wait' ? request.timeoutSeconds * 1000 : 0
+  const waitMs = 'timeoutSeconds' in request ? (request.timeoutSeconds ?? 0) * 1000 : 0
   return CLI_TIMEOUT_MS + waitMs
 }
 
@@ -162,8 +200,11 @@ function failure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-const waitTimedOut = (request: CliRequest, data: unknown) =>
-  request.command === 'terminals.wait' && (data as { reason?: string }).reason === 'timeout'
+function exitCode(data: unknown): number {
+  const { reason, status } = data as { reason?: string; status?: string }
+  if (reason === 'timeout') return EXIT_TIMEOUT
+  return status === 'refused' ? EXIT_FAILED : EXIT_OK
+}
 
 const errorJson = (error: string) => JSON.stringify({ error })
 
@@ -184,5 +225,5 @@ export async function runCli(invocation: CliInvocation, socketPath: string, out:
     return EXIT_FAILED
   }
   out.stdout(JSON.stringify(response.data, null, 2))
-  return waitTimedOut(invocation.request, response.data) ? EXIT_TIMEOUT : EXIT_OK
+  return exitCode(response.data)
 }

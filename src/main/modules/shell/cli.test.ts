@@ -18,6 +18,11 @@ describe('parseCli', () => {
     [['terminals', 'read', 't1'], { command: 'terminals.read', terminalId: 't1', lines: 100 }],
     [['terminals', 'read', 't1', '--lines', '5'], { command: 'terminals.read', terminalId: 't1', lines: 5 }],
     [['terminals', 'wait', 't1', '--for', 'idle', '--timeout=30'], { command: 'terminals.wait', terminalId: 't1', until: 'idle', timeoutSeconds: 30 }],
+    [['sessions', 'list'], { command: 'sessions.list' }],
+    [['sessions', 'send', 's1', 'relis la PR'], { command: 'sessions.send', sessionId: 's1', message: 'relis la PR' }],
+    [['sessions', 'send', 's1', 'help'], { command: 'sessions.send', sessionId: 's1', message: 'help' }],
+    [['sessions', 'send', 's1', '--', '--help'], { command: 'sessions.send', sessionId: 's1', message: '--help' }],
+    [['sessions', 'send', 's1', 'suite', '--wait', '--timeout', '30'], { command: 'sessions.send', sessionId: 's1', message: 'suite', timeoutSeconds: 30 }],
   ])('lit la commande %j', (args, request) => {
     expect(packaged(...args)).toEqual({ request })
   })
@@ -34,7 +39,7 @@ describe('parseCli', () => {
     expect(parseCli(['/usr/bin/electron', 'out/main/index.js'], {}, true)).toBeNull()
   })
 
-  it.each([[['--help']], [['-h']], [['help']], [['tasks', '--help']]])('affiche l’aide (%j)', (args) => {
+  it.each([[['--help']], [['-h']], [['help']], [['tasks', '--help']], [['sessions', '--help']], [['sessions', 'send', '-h']]])('affiche l’aide (%j)', (args) => {
     expect(packaged(...args)).toEqual({ help: true })
   })
 
@@ -60,6 +65,14 @@ describe('parseCli', () => {
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '601']],
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '1.5']],
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '5', '--other']],
+    [['sessions', 'send', 's1']],
+    [['sessions', 'send', 's1', 'deux', 'mots']],
+    [['sessions', 'send', 's1', '  ']],
+    [['sessions', 'send', 's1', 'x'.repeat(20_001)]],
+    [['sessions', 'send', 's1', '\u0001'.repeat(20_000)]],
+    [['sessions', 'send', 's1', 'x', '--wait']],
+    [['sessions', 'send', 's1', 'x', '--timeout', '5']],
+    [['sessions', 'send', 's1', 'x', '--wait', '--timeout', '601']],
   ])('refuse un usage invalide (%j)', (args) => {
     expect(packaged(...args)).toEqual({ error: expect.any(String) })
   })
@@ -89,6 +102,21 @@ describe('runCli', () => {
     const out = output()
     await expect(runCli({ request: { command: 'projects.list' } }, join(dir, 'absent.sock'), out)).resolves.toBe(1)
     expect(JSON.parse(out.stderr.mock.calls[0]![0])).toEqual({ error: expect.stringContaining('pas lancé') })
+  })
+
+  it.each([
+    [{ id: 's1', status: 'sent', state: 'working', reason: 'timeout' }, 124],
+    [{ id: 's1', status: 'refused', state: 'error' }, 1],
+    [{ id: 's1', status: 'sent', state: 'done' }, 0],
+  ])('traduit la réponse de sessions send (%j) en code %i', async (data, code) => {
+    const path = join(dir, 'cli.sock')
+    const socket = await startCliSocket(path, async () => data, vi.fn())
+    try {
+      const request = { command: 'sessions.send', sessionId: 's1', message: 'x', timeoutSeconds: 1 } as const
+      await expect(runCli({ request }, path, output())).resolves.toBe(code)
+    } finally {
+      await socket.close()
+    }
   })
 
   it('sort avec le code 124 quand le délai de terminals wait expire', async () => {

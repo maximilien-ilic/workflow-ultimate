@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AgentSession } from '../../../shared/ipc'
+import type { AgentSession, PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
 import { createTasks } from '../orchestration/tasks'
 import { CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
@@ -21,7 +21,11 @@ const terminals = {
   output: vi.fn(async () => 'un\r\ndeux\r\n'),
 }
 const sessionByHook = vi.fn<(hookId: string) => AgentSession | undefined>()
-const handle = () => cliHandlers(db, { terminals, agents: { sessionByHook } })
+const liveState = vi.fn<(id: string) => AgentSession['state'] | undefined>()
+const agents = { sessionByHook, liveState }
+const queued: QueuedPrompt[] = []
+const queue = { sendMany: vi.fn<(ids: string[], body: string) => Promise<PromptSendResult[]>>(), list: () => queued }
+const handle = () => cliHandlers(db, { terminals, agents, queue })
 const session = (cwd: string): AgentSession => ({
   id: 's1', agent: 'claude-code', cwd, state: 'working', terminalId: 't1', updatedAt: 1,
 })
@@ -35,6 +39,9 @@ beforeEach(() => {
   db = new DatabaseSync(':memory:')
   migrate(db, migrations)
   sessionByHook.mockReset()
+  liveState.mockReset()
+  queue.sendMany.mockReset()
+  queued.length = 0
 })
 
 afterEach(() => {
@@ -153,7 +160,7 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   const path = join(dir, 'wait.sock')
   const settled = vi.fn()
   const warn = vi.fn()
-  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents: { sessionByHook } })
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue })
   const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
   const socket = await startCliSocket(path, waiting, warn)
   try {
@@ -167,4 +174,68 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   } finally {
     await socket.close()
   }
+})
+
+const send = (timeoutSeconds?: number, signal?: AbortSignal) =>
+  handle()({ command: 'sessions.send', sessionId: 's1', message: 'suite', ...(timeoutSeconds && { timeoutSeconds }) }, signal)
+const sent = (status: PromptSendResult['status']) => queue.sendMany.mockResolvedValue([{ sessionId: 's1', status }])
+
+it('liste les seules sessions d’agent ouvertes', async () => {
+  const insert = db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/wt', 'done', 1, 1)")
+  insert.run('s1')
+  insert.run('fermee')
+  liveState.mockImplementation((id) => (id === 's1' ? 'done' : undefined))
+  await expect(handle()({ command: 'sessions.list' })).resolves.toEqual([{ id: 's1', agent: 'codex', cwd: '/wt', state: 'done' }])
+})
+
+it('envoie le message par la file de prompts, sans attendre par défaut', async () => {
+  liveState.mockReturnValue('done')
+  sent('sent')
+  await expect(send()).resolves.toEqual({ id: 's1', status: 'sent' })
+  expect(queue.sendMany).toHaveBeenCalledExactlyOnceWith(['s1'], 'suite')
+})
+
+it('refuse d’envoyer à une session inconnue ou fermée, et signale un refus de la file', async () => {
+  await expect(send()).rejects.toThrow(CliNotFoundError)
+  expect(queue.sendMany).not.toHaveBeenCalled()
+  liveState.mockReturnValue('error')
+  sent('refused')
+  await expect(send(5)).resolves.toEqual({ id: 's1', status: 'refused', state: 'error' })
+})
+
+it('attend la fin du tour du message envoyé', async () => {
+  liveState.mockReturnValue('working')
+  sent('sent')
+  const waiting = send(5)
+  setTimeout(() => liveState.mockReturnValue('done'), 150)
+  await expect(waiting).resolves.toEqual({ id: 's1', status: 'sent', state: 'done' })
+})
+
+it('ne prend pas la fin du tour précédent pour celle d’un message encore en file', async () => {
+  liveState.mockReturnValue('working')
+  queued.push({ id: 4, sessionId: 's1', body: 'suite' })
+  sent('queued')
+  const waiting = send(5)
+  setTimeout(() => liveState.mockReturnValue('done'), 100)
+  setTimeout(() => { queued.length = 0; liveState.mockReturnValue('working') }, 300)
+  setTimeout(() => liveState.mockReturnValue('done'), 500)
+  await expect(waiting).resolves.toEqual({ id: 's1', status: 'sent', state: 'done' })
+  expect(queued).toEqual([])
+})
+
+it.each(['waiting', 'error', undefined] as const)('rend la main quand l’agent passe à %s', async (state) => {
+  liveState.mockReturnValueOnce('working').mockReturnValue(state)
+  queued.push({ id: 4, sessionId: 's1', body: 'suite' })
+  sent('queued')
+  await expect(send(5)).resolves.toEqual({ id: 's1', status: 'queued', state: state ?? 'closed' })
+})
+
+it('abandonne au délai maximum, et à la déconnexion du client', async () => {
+  liveState.mockReturnValue('working')
+  sent('sent')
+  await expect(send(1)).resolves.toEqual({ id: 's1', status: 'sent', state: 'working', reason: 'timeout' })
+  const gone = new AbortController()
+  const waiting = send(600, gone.signal)
+  setTimeout(() => gone.abort(), 50)
+  await expect(waiting).rejects.toThrow()
 })

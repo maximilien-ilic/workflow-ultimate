@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
-import type { AgentSession, Project, Task } from '../../../shared/ipc'
+import { maxAgentPromptLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { servePrivateSocket, type AgentSocket } from '../agents/socket'
+import type { createAgentQueue } from '../orchestration/agent-queue'
+import { sendToSession } from '../orchestration/send-and-wait'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
 import { listWorktrees } from '../projects/worktrees'
@@ -22,6 +24,13 @@ const cliRequestSchema = z.discriminatedUnion('command', [
     until: z.enum(['exit', 'idle']),
     timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS),
   }),
+  z.strictObject({ command: z.literal('sessions.list') }),
+  z.strictObject({
+    command: z.literal('sessions.send'),
+    sessionId: id,
+    message: z.string().trim().min(1).max(maxAgentPromptLength),
+    timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS).optional(),
+  }),
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
@@ -39,7 +48,11 @@ type Terminals = {
   activity(id: string): TerminalActivity | undefined
   output(id: string): Promise<string>
 }
-type CliSources = { terminals: Terminals; agents: Pick<AgentSessions, 'sessionByHook'> }
+type CliSources = {
+  terminals: Terminals
+  agents: Pick<AgentSessions, 'sessionByHook' | 'liveState'>
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
+}
 
 const INVALID_REQUEST: CliResponse = { ok: false, error: 'invalid_request' }
 
@@ -90,6 +103,15 @@ async function agentContext(db: DatabaseSync, session: AgentSession) {
   return { session, project, task }
 }
 
+function openSessions(db: DatabaseSync, agents: CliSources['agents']) {
+  const rows = db.prepare('SELECT id, agent, cwd FROM agent_sessions ORDER BY updated_at DESC')
+    .all() as Pick<AgentSession, 'id' | 'agent' | 'cwd'>[]
+  return rows.flatMap((row) => {
+    const state = agents.liveState(row.id)
+    return state ? [{ ...row, state }] : []
+  })
+}
+
 async function worktreesOf(projects: Project[], strict: boolean) {
   const listed = await Promise.allSettled(
     projects.map(async ({ id, path }) => (await listWorktrees(path)).map((worktree) => ({ projectId: id, ...worktree }))),
@@ -100,7 +122,7 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
-export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources): CliHandler {
+export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
     try {
@@ -129,6 +151,13 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
         const activity = knownTerminal(request.terminalId)
         const result = await waitForTerminal(activity, request.until, request.timeoutSeconds * 1000, signal)
         return { id: request.terminalId, ...result }
+      }
+      case 'sessions.list':
+        return openSessions(db, agents)
+      case 'sessions.send': {
+        const { sessionId, message, timeoutSeconds } = request
+        if (!agents.liveState(sessionId)) throw new CliNotFoundError("Session d'agent inconnue ou fermée")
+        return sendToSession(queue, agents, { sessionId, message, timeoutSeconds }, signal)
       }
       case 'worktrees.list':
         return worktreesOf(projectsOf(request.projectId), request.projectId !== undefined)

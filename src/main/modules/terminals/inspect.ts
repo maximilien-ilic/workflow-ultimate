@@ -8,7 +8,7 @@ export const IDLE_QUIET_MS = 3_000
 const POLL_MS = 100
 
 // L'abandon efface le timer et rejette : rien ne reste en attente.
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const abort = () => {
