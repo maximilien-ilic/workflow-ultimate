@@ -59,6 +59,26 @@ it('ajoute un avis interne au flux du PTY sans contrat IPC renderer', async () =
   expect(sender.send).not.toHaveBeenCalled()
 })
 
+it('arrête de force le groupe de processus du terminal, sans erreur s’il a déjà disparu', async ({ onTestFinished }) => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const event = { sender: { send: vi.fn(), isDestroyed: () => false }, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/tmp', cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 4242 })
+  await started
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('absent'), { code: 'ESRCH' })
+  })
+  onTestFinished(() => kill.mockRestore())
+
+  terminals.forceKill(id)
+  expect(kill).toHaveBeenCalledExactlyOnceWith(-4242, 'SIGKILL')
+  host.emit('event', { type: 'exit', id, exitCode: 0, signal: null })
+  terminals.forceKill(id)
+  expect(kill).toHaveBeenCalledOnce()
+})
+
 it('signale un terminal vivant ouvert dans un worktree ou un de ses sous-dossiers', async () => {
   const host = Object.assign(new EventEmitter(), { send: vi.fn() })
   const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)

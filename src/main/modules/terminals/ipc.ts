@@ -265,6 +265,16 @@ export function registerTerminalHandlers(host: PtyHost) {
     holdInput,
     // Arrête le processus du terminal ; sa sortie est signalée ensuite par onExit.
     kill: (id: string) => host.send({ type: 'kill', id }),
+    // Le PTY est chef de session (forkpty) : son pid est aussi celui de son groupe de processus.
+    forceKill: (id: string) => {
+      const pid = processIds.get(id)
+      if (!pid) return
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      }
+    },
     appendNotice: (id: string, data: string) => {
       if (owners.has(id)) host.send({ type: 'notice', id, data })
     },

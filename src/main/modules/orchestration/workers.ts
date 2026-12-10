@@ -15,6 +15,8 @@ export type WorkerDeps = {
   resume: AgentSessions['resume']
   isOpen: AgentSessions['isOpen']
   kill(terminalId: string): void
+  // SIGKILL au groupe de processus du terminal (l'agent et ses sous-processus).
+  forceKill(terminalId: string): void
   // Ouvre le terminal de l'agent dans la fenêtre, comme un envoi de tâche.
   announce(owner: WebContents, event: TaskAgentStarted): void
 }
@@ -25,8 +27,9 @@ type Capture = { attemptId?: number; text: string }
 // Fin de sortie gardée par essai : assez pour lire le dernier tour sans charger tout l'historique du terminal.
 export const MAX_WORKER_OUTPUT_CHARS = 50_000
 const TERMINAL_SIZE = { cols: 120, rows: 30 }
-// Délai laissé au terminal d'un essai fini pour se fermer avant la relance.
+// Délai laissé au terminal d'un essai fini pour se fermer avant la relance, puis après l'arrêt forcé de son groupe.
 export const WORKER_CLOSE_TIMEOUT_MS = 10_000
+export const WORKER_FORCE_KILL_TIMEOUT_MS = 3_000
 const STATUS_OF_STATE: Record<AgentState, WorkerStatus> = {
   starting: 'running', working: 'running', waiting: 'running', done: 'done', error: 'failed',
 }
@@ -130,23 +133,30 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
       : deps.start({ cwd: worker.worktreePath, agent: worker.agent, terminalId, prompt, ...TERMINAL_SIZE }, owner))
   }
 
-  // Un agent qui a fini son tour garde son terminal ouvert : on le ferme et on attend sa sortie.
-  function closeTerminal(attemptId: number): Promise<void> {
+  // Vrai si le terminal sort avant le délai ; l'attente reste enregistrée pour le délai suivant.
+  function exitsWithin(exited: Promise<void>, ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms)
+      void exited.then(() => {
+        clearTimeout(timer)
+        resolve(true)
+      })
+    })
+  }
+
+  // Un agent qui a fini son tour garde son terminal ouvert : on le ferme, de force s'il le faut, avant la relance.
+  async function closeTerminal(attemptId: number): Promise<void> {
     const capture = captureOf(attemptId)
-    if (!capture) return Promise.reject(new Error('Terminal de l’essai précédent introuvable : arrêtez-le à la main.'))
+    if (!capture) throw new Error('Terminal de l’essai précédent introuvable : arrêtez-le à la main.')
     const [terminalId] = capture
     closing.add(attemptId)
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        exits.delete(terminalId)
-        reject(new Error('Le terminal de l’essai précédent ne s’est pas fermé.'))
-      }, WORKER_CLOSE_TIMEOUT_MS)
-      exits.set(terminalId, () => {
-        clearTimeout(timer)
-        resolve()
-      })
-      deps.kill(terminalId)
-    })
+    const exited = new Promise<void>((resolve) => exits.set(terminalId, resolve))
+    deps.kill(terminalId)
+    if (await exitsWithin(exited, WORKER_CLOSE_TIMEOUT_MS)) return
+    deps.forceKill(terminalId)
+    if (await exitsWithin(exited, WORKER_FORCE_KILL_TIMEOUT_MS)) return
+    exits.delete(terminalId)
+    throw new Error('Le terminal de l’essai précédent tourne encore malgré l’arrêt forcé : relance annulée.')
   }
 
   async function retry(id: number, owner: WebContents): Promise<Worker[]> {

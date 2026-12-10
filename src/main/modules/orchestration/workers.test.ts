@@ -1,11 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentSession, AgentState } from '../../../shared/ipc'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
 import type { DispatchRequest } from './task-dispatch'
-import { createWorkers, type WorkerDeps } from './workers'
+import { createWorkers, WORKER_CLOSE_TIMEOUT_MS, WORKER_FORCE_KILL_TIMEOUT_MS, type WorkerDeps } from './workers'
 
 vi.mock('electron', () => ({}))
 
@@ -45,6 +45,7 @@ beforeEach(() => {
     }),
     isOpen: vi.fn(() => false),
     kill: vi.fn(),
+    forceKill: vi.fn(),
     announce: vi.fn(),
   }
 })
@@ -169,6 +170,41 @@ it('relance un essai terminé dont le terminal reste ouvert après l’avoir fer
   const [after] = await retried
   expect(deps.resume).toHaveBeenCalledWith('s1', expect.anything(), owner)
   expect(after!.attempts.map(({ status }) => status)).toEqual(['done', 'running'])
+})
+
+afterEach(() => { vi.useRealTimers() })
+
+async function finishedAndOpen() {
+  vi.useFakeTimers()
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
+  workers.onSessionState(state('s1', 'done'))
+  deps.isOpen.mockReturnValue(true)
+  return { workers, id: worker!.id }
+}
+
+it('tue le groupe d’un terminal qui ignore le premier signal, puis relance', async () => {
+  const { workers, id } = await finishedAndOpen()
+  const retried = workers.retry(id, owner)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS)
+  expect(deps.forceKill).toHaveBeenCalledWith(terminals[0])
+  expect(deps.resume).not.toHaveBeenCalled()
+  deps.isOpen.mockReturnValue(false)
+  workers.onExit(terminals[0]!)
+
+  const [after] = await retried
+  expect(deps.resume).toHaveBeenCalledOnce()
+  expect(after!.attempts.map(({ status }) => status)).toEqual(['done', 'running'])
+})
+
+it('refuse la relance si le terminal survit à l’arrêt forcé', async () => {
+  const { workers, id } = await finishedAndOpen()
+  const retried = expect(workers.retry(id, owner)).rejects.toThrow(/arrêt forcé/)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS + WORKER_FORCE_KILL_TIMEOUT_MS)
+  await retried
+  expect(deps.resume).not.toHaveBeenCalled()
 })
 
 it('marque en échec les essais interrompus par le redémarrage de l’appli', async () => {
