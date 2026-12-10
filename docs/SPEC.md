@@ -176,6 +176,7 @@ Le module `browser` fait partie du périmètre actuel : navigateur intégré san
 ### browser
 - Page « Navigateur » : plusieurs onglets par worktree, barre d'adresse, précédent, suivant, recharger. Chaque onglet est une `WebContentsView` sans preload, avec `sandbox`, `contextIsolation` et sans `nodeIntegration`, dans la session persistante `persist:browser-<projectId>` de son projet.
 - Origines autorisées : `localhost`, `127.0.0.1`, `[::1]` et les origines des adresses ouvertes explicitement par l'utilisateur dans l'onglet. Toute autre navigation ou redirection, de n'importe quel frame, est bloquée et signalée avec « Ouvrir ici ». Popups, permissions et téléchargements sont refusés.
+- Le main garde la table onglet → projet et ignore toute requête `browser:*` pour un onglet inconnu ou ouvert par un autre projet. La vue web est masquée tant qu'un dialogue ou un menu de l'appli est ouvert. Échap et les raccourcis Ctrl+Maj tapés dans la page sont rejoués dans l'appli.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.

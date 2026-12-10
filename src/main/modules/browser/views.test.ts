@@ -64,14 +64,14 @@ const windowListeners = new Map<string, Listener>()
 const window = {
   isDestroyed: () => false,
   contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
-  webContents: { send, on: (name: string, listener: Listener) => windowListeners.set(name, listener) },
+  webContents: { send, focus: vi.fn(), on: (name: string, listener: Listener) => windowListeners.set(name, listener) },
 }
 registerBrowser(window as never)
 const invoke = (channel: string, request: unknown) => handlers.get(channel)!(event, request)
 const open = (url: string, id = tabId, project = projectId) => invoke('browser:open', { tabId: id, projectId: project, url })
 
 beforeEach(async () => {
-  await invoke('browser:close', { tabId })
+  await invoke('browser:close', { tabId, projectId })
   views.length = 0
   send.mockClear()
 })
@@ -130,9 +130,9 @@ describe('vues du navigateur intégré', () => {
   it('affiche seulement l’onglet demandé, aux bornes demandées', async () => {
     await open('http://localhost:3000/')
     const bounds = { x: 10, y: 20, width: 300, height: 200 }
-    await invoke('browser:layout', { tabId, bounds })
+    await invoke('browser:layout', { tab: { tabId, projectId }, bounds })
     expect(views[0]).toMatchObject({ visible: true, bounds })
-    await invoke('browser:layout', { tabId: null, bounds })
+    await invoke('browser:layout', { tab: null, bounds })
     expect(views[0]!.visible).toBe(false)
   })
 
@@ -146,9 +146,51 @@ describe('vues du navigateur intégré', () => {
 
   it('ferme la vue de l’onglet', async () => {
     await open('http://localhost:3000/')
-    await invoke('browser:close', { tabId })
+    await invoke('browser:close', { tabId, projectId })
     expect(window.contentView.removeChildView).toHaveBeenCalledWith(views[0])
     expect(views[0]!.webContents.close).toHaveBeenCalled()
+  })
+
+  it('refuse sans effet un onglet inconnu ou d’un autre projet', async () => {
+    await open('http://localhost:3000/')
+    const [view] = views
+    const contents = view!.webContents
+    const bounds = { x: 1, y: 2, width: 3, height: 4 }
+    const unknown = '523e4567-e89b-42d3-a456-426614174000'
+    await open('https://evil.test/', tabId, otherProject)
+    for (const target of [{ tabId, projectId: otherProject }, { tabId: unknown, projectId }]) {
+      await invoke('browser:command', { ...target, command: 'reload' })
+      await invoke('browser:layout', { tab: target, bounds })
+      await invoke('browser:close', target)
+    }
+    expect(views).toHaveLength(1)
+    expect(contents.loadURL).toHaveBeenCalledTimes(1)
+    expect(contents.reload).not.toHaveBeenCalled()
+    expect(view).toMatchObject({ visible: false })
+    expect(contents.close).not.toHaveBeenCalled()
+    await invoke('browser:command', { tabId, projectId, command: 'reload' })
+    expect(contents.reload).toHaveBeenCalledOnce()
+  })
+
+  it('relaie à l’appli la palette et Échap tapés dans la page web', async () => {
+    await open('http://localhost:3000/')
+    const relay = views[0]!.webContents.listeners.get('before-input-event')!
+    const key = (input: Partial<Electron.Input>) => {
+      const event = { preventDefault: vi.fn() }
+      relay(event as never, { type: 'keyDown', key: 'a', code: 'KeyA', control: false, alt: false, shift: false, meta: false, ...input } as never)
+      return event.preventDefault
+    }
+    expect(key({ key: 'P', code: 'KeyP', control: true, shift: true })).toHaveBeenCalled()
+    expect(send).toHaveBeenLastCalledWith('browser:event', {
+      type: 'key', tabId, key: 'P', code: 'KeyP', control: true, alt: false, shift: true, meta: false,
+    })
+    expect(window.webContents.focus).toHaveBeenCalled()
+    expect(key({ key: 'Escape', code: 'Escape' })).not.toHaveBeenCalled()
+    expect(send).toHaveBeenLastCalledWith('browser:event', expect.objectContaining({ type: 'key', key: 'Escape' }))
+    send.mockClear()
+    expect(key({ key: 'c', code: 'KeyC', control: true })).not.toHaveBeenCalled()
+    expect(key({ key: 'P', code: 'KeyP', control: true, shift: true, type: 'keyUp' })).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('ferme toutes les vues quand le renderer principal se recharge', async () => {

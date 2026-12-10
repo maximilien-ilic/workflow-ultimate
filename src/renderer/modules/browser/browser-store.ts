@@ -85,9 +85,9 @@ export const browserStore = {
       else nextActive.delete(tab.cwd)
     }
     commit(tabs.filter(({ id }) => id !== tabId), nextActive)
-    void window.wu.invoke('browser:close', { tabId })
+    void window.wu.invoke('browser:close', { tabId, projectId: tab.projectId })
   },
-  apply(event: BrowserEvent) {
+  apply(event: Exclude<BrowserEvent, { type: 'key' }>) {
     if (event.type === 'blocked') return update(event.tabId, { blocked: event.url })
     const { url, title, canGoBack, canGoForward } = event
     update(event.tabId, { url, title, canGoBack, canGoForward })

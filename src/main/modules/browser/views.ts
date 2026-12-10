@@ -1,9 +1,10 @@
 import { session as sessions, WebContentsView, type BrowserWindow } from 'electron'
 import type { BrowserEvent } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
-import { isNavigationAllowed } from './policy'
+import { isNavigationAllowed, relaysToApp } from './policy'
 
-type Tab = { view: WebContentsView; openedOrigins: Set<string> }
+type Tab = { view: WebContentsView; projectId: string; openedOrigins: Set<string> }
+type TabRef = { tabId: string; projectId: string }
 
 const lockedPartitions = new Set<string>()
 
@@ -32,7 +33,7 @@ export function registerBrowser(window: BrowserWindow): void {
     const view = new WebContentsView({
       webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
     })
-    const tab = { view, openedOrigins: new Set<string>() }
+    const tab = { view, projectId, openedOrigins: new Set<string>() }
     const contents = view.webContents
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     const guard = (event: Electron.Event<{ url: string }>) => {
@@ -50,6 +51,14 @@ export function registerBrowser(window: BrowserWindow): void {
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
     })
+    // Une page web qui a le focus garde le clavier : les raccourcis de l'appli sont rejoués dans le renderer.
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !relaysToApp(input)) return
+      if (input.key !== 'Escape') event.preventDefault()
+      window.webContents.focus()
+      const { key, code, control, alt, shift, meta } = input
+      send({ type: 'key', tabId, key, code, control, alt, shift, meta })
+    })
     contents.on('did-navigate', report)
     contents.on('did-navigate-in-page', report)
     contents.on('page-title-updated', report)
@@ -57,6 +66,12 @@ export function registerBrowser(window: BrowserWindow): void {
     window.contentView.addChildView(view)
     tabs.set(tabId, tab)
     return tab
+  }
+
+  // Un onglet n'est accessible qu'avec le projet qui l'a ouvert.
+  const owned = ({ tabId, projectId }: TabRef) => {
+    const tab = tabs.get(tabId)
+    return tab?.projectId === projectId ? tab : undefined
   }
 
   function close(tabId: string): void {
@@ -68,15 +83,16 @@ export function registerBrowser(window: BrowserWindow): void {
   }
 
   handle('browser:open', ({ tabId, projectId, url }) => {
-    const tab = tabs.get(tabId) ?? createTab(tabId, projectId)
+    const tab = tabs.has(tabId) ? owned({ tabId, projectId }) : createTab(tabId, projectId)
+    if (!tab) return null
     tab.openedOrigins.add(new URL(url).origin)
     // shortcut: un échec de chargement laisse la page vide, afficher l'erreur si le cas gêne.
     tab.view.webContents.loadURL(url).catch(() => {})
     return null
   })
 
-  handle('browser:command', ({ tabId, command }) => {
-    const contents = tabs.get(tabId)?.view.webContents
+  handle('browser:command', ({ command, ...ref }) => {
+    const contents = owned(ref)?.view.webContents
     if (command === 'back') contents?.navigationHistory.goBack()
     if (command === 'forward') contents?.navigationHistory.goForward()
     if (command === 'reload') contents?.reload()
@@ -84,16 +100,17 @@ export function registerBrowser(window: BrowserWindow): void {
   })
 
   // Le renderer place la vue sur sa zone d'affichage ; les autres onglets restent cachés.
-  handle('browser:layout', ({ tabId, bounds }) => {
+  handle('browser:layout', ({ tab, bounds }) => {
+    if (tab && !owned(tab)) return null
     for (const [id, { view }] of tabs) {
-      view.setVisible(id === tabId)
-      if (id === tabId) view.setBounds(bounds)
+      view.setVisible(id === tab?.tabId)
+      if (id === tab?.tabId) view.setBounds(bounds)
     }
     return null
   })
 
-  handle('browser:close', ({ tabId }) => {
-    close(tabId)
+  handle('browser:close', (ref) => {
+    if (owned(ref)) close(ref.tabId)
     return null
   })
 

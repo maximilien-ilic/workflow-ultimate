@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isNavigationAllowed } from './policy'
+import { isNavigationAllowed, relaysToApp } from './policy'
 
 const none = new Set<string>()
 
@@ -26,5 +26,18 @@ describe('navigation du navigateur intégré', () => {
     'pas une url',
   ])('refuse %s', (url) => {
     expect(isNavigationAllowed(url, none)).toBe(false)
+  })
+})
+
+describe('raccourcis relayés à l’appli', () => {
+  it.each([
+    [{ key: 'Escape', control: false, shift: false }, true],
+    [{ key: 'P', control: true, shift: true }, true],
+    [{ key: '1', control: true, shift: true }, true],
+    [{ key: 'Shift', control: true, shift: true }, false],
+    [{ key: 'c', control: true, shift: false }, false],
+    [{ key: 'P', control: false, shift: true }, false],
+  ])('%o → %s', (input, relayed) => {
+    expect(relaysToApp(input)).toBe(relayed)
   })
 })

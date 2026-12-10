@@ -46,7 +46,7 @@ describe('onglets par worktree', () => {
     expect(browserStore.activeOf('/a')?.id).toBe(third)
     browserStore.close(third)
     expect(browserStore.activeOf('/a')?.id).toBe(first)
-    expect(invoke).toHaveBeenCalledWith('browser:close', { tabId: second })
+    expect(invoke).toHaveBeenCalledWith('browser:close', { tabId: second, projectId })
   })
 
   it('un nouvel onglet vide n’ouvre rien avant la saisie d’une adresse', () => {

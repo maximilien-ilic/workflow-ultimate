@@ -20,6 +20,16 @@ function visibleViews(app: ElectronApplication) {
     BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length)
 }
 
+// Touche tapée dans la vue web, comme au clavier.
+function typeInView(app: ElectronApplication, prefix: string, keyCode: string, modifiers: ('control' | 'shift')[] = []) {
+  return app.evaluate(({ webContents }, { prefix, keyCode, modifiers }) => {
+    const view = webContents.getAllWebContents().find((contents) => contents.getURL().startsWith(prefix))!
+    view.focus()
+    view.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+    view.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+  }, { prefix, keyCode, modifiers })
+}
+
 async function openFromTerminal(page: Page, worktree: string, url: string) {
   await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Atelier' }).click()
   const tree = page.getByRole('tree', { name: 'Projets et worktrees' })
@@ -91,6 +101,50 @@ test('le navigateur intégré ouvre les serveurs locaux dans des vues sandboxée
     await expect(tabs.getByRole('button', { name: 'Page /beta' })).toHaveCount(0)
     await expect.poll(() => app.evaluate(({ webContents }, prefix) =>
       webContents.getAllWebContents().some((contents) => contents.getURL().startsWith(prefix)), `${origin}/beta`)).toBe(false)
+  } finally {
+    await app.close()
+    server.close()
+  }
+})
+
+test('la palette passe par-dessus un onglet ouvert, et ses raccourcis marchent depuis la page web', async ({ profileDir }) => {
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    response.end('<title>Locale</title><p>ok</p>')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await openFromTerminal(page, repo, `${origin}/`)
+    await expect(page.getByRole('button', { name: 'Locale' })).toBeVisible()
+    await expect.poll(() => visibleViews(app)).toBe(1)
+
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await page.getByRole('button', { name: /^Commandes/ }).click()
+    await expect(palette).toBeVisible()
+    await expect.poll(() => visibleViews(app)).toBe(0)
+    await page.keyboard.press('Escape')
+    await expect(palette).toBeHidden()
+    await expect.poll(() => visibleViews(app)).toBe(1)
+
+    // La page web a le focus : la palette et Échap reviennent quand même à l'appli.
+    await inView(app, origin, `window.keys = []; addEventListener('keydown', (event) => keys.push(event.key))`)
+    await typeInView(app, origin, 'P', ['control', 'shift'])
+    await expect(palette).toBeVisible()
+    await expect.poll(() => visibleViews(app)).toBe(0)
+    expect(await inView(app, origin, 'window.keys')).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect.poll(() => visibleViews(app)).toBe(1)
+    await typeInView(app, origin, 'Escape')
+    await expect(page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Atelier' }))
+      .toHaveAttribute('aria-current', 'page')
+    await expect.poll(() => visibleViews(app)).toBe(0)
   } finally {
     await app.close()
     server.close()

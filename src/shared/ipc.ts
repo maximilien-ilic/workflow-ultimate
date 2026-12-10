@@ -31,6 +31,7 @@ const webUrl = z.url({ protocol: /^https?$/ }).max(4096)
 const pixels = z.number().int().min(0).max(100_000)
 const browserBounds = z.strictObject({ x: pixels, y: pixels, width: pixels, height: pixels })
 export const browserCommands = ['back', 'forward', 'reload'] as const
+const browserTab = { tabId: z.uuid(), projectId: z.uuid() }
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pane'), id: z.uuid() }).strict(),
@@ -237,10 +238,11 @@ export const ipcRequestSchemas = {
   // Mode Focus : terminal de la quête en cours, ou null à la sortie du mode.
   'shell:focusQuest': z.object({ terminalId: z.uuid().nullable() }).strict(),
   // Navigateur intégré : un onglet = une vue web sandboxée, dans la session de son projet.
-  'browser:open': z.strictObject({ tabId: z.uuid(), projectId: z.uuid(), url: webUrl }),
-  'browser:command': z.strictObject({ tabId: z.uuid(), command: z.enum(browserCommands) }),
-  'browser:layout': z.strictObject({ tabId: z.uuid().nullable(), bounds: browserBounds }),
-  'browser:close': z.strictObject({ tabId: z.uuid() }),
+  // Le main refuse un onglet inconnu ou ouvert pour un autre projet.
+  'browser:open': z.strictObject({ ...browserTab, url: webUrl }),
+  'browser:command': z.strictObject({ ...browserTab, command: z.enum(browserCommands) }),
+  'browser:layout': z.strictObject({ tab: z.strictObject(browserTab).nullable(), bounds: browserBounds }),
+  'browser:close': z.strictObject(browserTab),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -708,6 +710,8 @@ export type TerminalEvent =
 export type BrowserEvent =
   | { type: 'page'; tabId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean }
   | { type: 'blocked'; tabId: string; url: string }
+  // Raccourci de l'appli tapé dans la page web, rejoué dans le renderer.
+  | { type: 'key'; tabId: string; key: string; code: string; control: boolean; alt: boolean; shift: boolean; meta: boolean }
 
 export type ReviewGuardAlert = { path: string; reason: string }
 export type CommitProgress = { projectId: string; worktreePath: string; output: string }

@@ -4,7 +4,9 @@ import { registerCommand } from '../palette/commands'
 import type { WorktreeSelection } from '../projects/workspace'
 import { Button, Input } from '../shell/design-primitives'
 import { iconSize } from '../shell/icon-size'
+import type { browserCommands } from '../../../shared/ipc'
 import { addressToUrl, browserStore, type BrowserTab } from './browser-store'
+import { replayKey, useAppOverlayOpen } from './overlay'
 import './browser.css'
 
 const MESSAGE_NO_WORKTREE = 'Sélectionnez un worktree dans la barre latérale.'
@@ -14,9 +16,7 @@ const MESSAGE_INVALID = 'Adresse invalide : seules les adresses http et https s�
 const tabLabel = (tab: BrowserTab) => tab.title || tab.url || 'Nouvel onglet'
 
 // La vue web est une vue native posée par le main sur cette zone : on lui envoie ses bornes.
-// shortcut: les dialogues de l'appli (palette…) passent sous la vue web et ses raccourcis ne marchent pas quand
-// la page web a le focus ; masquer la vue pendant un dialogue et relayer les raccourcis si ça gêne.
-function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: string | null) {
+function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: string | null, projectId: string | null) {
   useLayoutEffect(() => {
     const element = viewport.current
     const place = () => {
@@ -27,7 +27,8 @@ function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: s
         width: Math.round(rect?.width ?? 0),
         height: Math.round(rect?.height ?? 0),
       }
-      void window.wu.invoke('browser:layout', { tabId, bounds })
+      const tab = tabId && projectId ? { tabId, projectId } : null
+      void window.wu.invoke('browser:layout', { tab, bounds })
     }
     place()
     if (!element || !tabId) return
@@ -38,7 +39,7 @@ function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: s
       observer.disconnect()
       window.removeEventListener('resize', place)
     }
-  }, [viewport, tabId])
+  }, [viewport, tabId, projectId])
 }
 
 export function BrowserView({ active, onOpen, selection }: {
@@ -47,14 +48,18 @@ export function BrowserView({ active, onOpen, selection }: {
   selection: WorktreeSelection | undefined
 }) {
   useSyncExternalStore(browserStore.subscribe, browserStore.version)
-  useEffect(() => window.wu.onBrowserEvent(browserStore.apply), [])
+  useEffect(() => window.wu.onBrowserEvent((event) => (event.type === 'key' ? replayKey(event) : browserStore.apply(event))), [])
+  const overlayOpen = useAppOverlayOpen()
   useEffect(() => registerCommand({ id: 'browser.open', title: 'Ouvrir le navigateur', run: onOpen }), [onOpen])
   const [invalid, setInvalid] = useState(false)
   const viewport = useRef<HTMLDivElement>(null)
   const cwd = selection?.worktree.path
   const tabs = cwd ? browserStore.tabsOf(cwd) : []
   const tab = cwd ? browserStore.activeOf(cwd) : undefined
-  usePlacement(viewport, active && tab?.url ? tab.id : null)
+  const shown = active && !overlayOpen && tab?.url ? tab : undefined
+  usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
+  const command = (name: (typeof browserCommands)[number]) =>
+    tab && void window.wu.invoke('browser:command', { tabId: tab.id, projectId: tab.projectId, command: name })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -80,15 +85,15 @@ export function BrowserView({ active, onOpen, selection }: {
         </nav>
         <form key={`${tab?.id}:${tab?.url}`} className="browser-toolbar" onSubmit={submit}>
           <Button aria-label="Page précédente" disabled={!tab?.canGoBack}
-            onClick={() => tab && void window.wu.invoke('browser:command', { tabId: tab.id, command: 'back' })}>
+            onClick={() => command('back')}>
             <ArrowLeft aria-hidden="true" size={iconSize.small} />
           </Button>
           <Button aria-label="Page suivante" disabled={!tab?.canGoForward}
-            onClick={() => tab && void window.wu.invoke('browser:command', { tabId: tab.id, command: 'forward' })}>
+            onClick={() => command('forward')}>
             <ArrowRight aria-hidden="true" size={iconSize.small} />
           </Button>
           <Button aria-label="Recharger" disabled={!tab?.url}
-            onClick={() => tab && void window.wu.invoke('browser:command', { tabId: tab.id, command: 'reload' })}>
+            onClick={() => command('reload')}>
             <RotateCw aria-hidden="true" size={iconSize.small} />
           </Button>
           <Input name="address" aria-label="Adresse" defaultValue={tab?.url} placeholder="localhost:5173"
