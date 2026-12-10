@@ -262,7 +262,9 @@ export const ipcRequestSchemas = {
   'review:changes': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:comparison': z.object({ projectId: z.uuid(), worktreePath: absolutePath }).strict(),
   'review:readFile': z.strictObject(reviewFileShape),
-  'review:writeFile': z.strictObject({ ...reviewFileShape, content: z.string() }),
+  'review:writeFile': z.strictObject({
+    ...reviewFileShape, content: z.string(), fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'empreinte sha256 attendue'),
+  }),
   'review:guards': reviewGuardTarget,
   'review:guardAnalysis': reviewGuardTarget,
   // Indexe les fichiers choisis (tous si `paths` est absent), commite, puis pousse à part.
@@ -589,8 +591,8 @@ interface IpcResponses {
   'review:changes': { base: string; mergeBase: string; files: ChangedFile[] }
   'review:comparison': { base: string; mergeBase: string; files: ChangedFile[]; head: string; headFiles: string[] }
   'review:file': { binary: boolean; before: string; after: string }
-  'review:readFile': { binary: boolean; content: string }
-  'review:writeFile': null
+  'review:readFile': { binary: boolean; content: string; fingerprint: string }
+  'review:writeFile': { fingerprint: string }
   'review:guards': ReviewGuardAlert[]
   'review:guardAnalysis': { alerts: ReviewGuardAlert[]; fingerprint: string }
   'review:commit': { sha: string }

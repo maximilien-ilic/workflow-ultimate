@@ -148,12 +148,11 @@ export function registerReviewHandlers(
   handle('review:readFile', async ({ projectId, worktreePath, path }) =>
     readWorktreeFile(await checkedWorktree(db, projectId, worktreePath), path),
   )
-  handle('review:writeFile', async ({ projectId, worktreePath, path, content }) => {
+  handle('review:writeFile', async ({ projectId, worktreePath, path, content, fingerprint }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     assertNotRestoring(worktree)
     if (agents.hasActiveTurn(worktree))
       throw new Error('Un agent travaille dans ce worktree : attendez la fin de son tour avant d’enregistrer.')
-    await writeWorktreeFile(worktree, path, content)
-    return null
+    return writeWorktreeFile(worktree, path, content, fingerprint)
   })
 }

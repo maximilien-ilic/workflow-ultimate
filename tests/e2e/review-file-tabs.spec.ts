@@ -52,6 +52,13 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
   await expect(review.getByText('Modifié, non enregistré')).toHaveCount(0)
   expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).toContain('// edité')
 
+  // Un second enregistrement passe : l'empreinte suit ce que l'onglet vient d'écrire.
+  await fileEditor.focus()
+  await page.keyboard.type(' deux fois')
+  await review.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(review.getByText('Modifié, non enregistré')).toHaveCount(0)
+  expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).toContain('// edité deux fois')
+
   await review.getByRole('button', { name: 'Voir le diff' }).click()
   await expect(review.getByRole('tab', { name: 'Diff' })).toHaveAttribute('aria-selected', 'true')
   await expect(review.locator('.editor.modified')).toContainText('// edité')

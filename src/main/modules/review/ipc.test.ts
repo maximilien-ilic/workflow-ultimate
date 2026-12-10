@@ -469,11 +469,17 @@ it('lit et écrit un fichier du worktree sans sortir du projet', async () => {
   registerReviewHandlers(db, agents, () => false, bins)
   const target = { projectId: project.id, worktreePath: repo }
 
-  await expect(invoke('review:readFile', { ...target, path: 'a.txt' })).resolves.toEqual({ binary: false, content: 'un\n' })
-  await invoke('review:writeFile', { ...target, path: 'a.txt', content: 'deux\n' })
-  await expect(invoke('review:readFile', { ...target, path: 'a.txt' })).resolves.toEqual({ binary: false, content: 'deux\n' })
+  const read = await invoke('review:readFile', { ...target, path: 'a.txt' }) as { content: string; fingerprint: string }
+  expect(read.content).toBe('un\n')
+  const { fingerprint } = read
+  await invoke('review:writeFile', { ...target, path: 'a.txt', content: 'deux\n', fingerprint })
+  await expect(invoke('review:readFile', { ...target, path: 'a.txt' })).resolves.toMatchObject({ content: 'deux\n' })
+  // L'empreinte de la première lecture est périmée.
+  await expect(invoke('review:writeFile', { ...target, path: 'a.txt', content: 'trois\n', fingerprint }))
+    .rejects.toThrow(/a changé sur le disque/)
+  await expect(invoke('review:writeFile', { ...target, path: 'a.txt', content: 'trois\n' })).rejects.toThrow(/Requête IPC invalide/)
   await expect(invoke('review:readFile', { ...target, path: '../a.txt' })).rejects.toThrow(/hors du worktree/)
-  await expect(invoke('review:writeFile', { ...target, path: '.git/config', content: '' })).rejects.toThrow(/hors du worktree/)
+  await expect(invoke('review:writeFile', { ...target, path: '.git/config', content: '', fingerprint })).rejects.toThrow(/hors du worktree/)
   await expect(invoke('review:readFile', { ...target, worktreePath: join(repo, 'src') , path: 'a.txt' })).rejects.toThrow()
 })
 
@@ -488,7 +494,7 @@ it('refuse d’écrire un fichier pendant un tour d’agent dans le worktree', a
   registerReviewHandlers(db, agents, () => false, bins)
   agents.hasActiveTurn.mockReturnValueOnce(true)
 
-  const write = invoke('review:writeFile', { projectId: project.id, worktreePath: repo, path: 'a.txt', content: 'écrasé\n' })
+  const write = invoke('review:writeFile', { projectId: project.id, worktreePath: repo, path: 'a.txt', content: 'écrasé\n', fingerprint: 'a'.repeat(64) })
 
   await expect(write).rejects.toThrow(/Un agent travaille dans ce worktree/)
   expect(agents.hasActiveTurn).toHaveBeenCalledWith(repo)

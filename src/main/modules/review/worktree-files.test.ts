@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
+
+const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
 
 let repo: string
 beforeEach(() => {
@@ -13,12 +16,12 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true, force: true }))
 
 it('lit un fichier texte du worktree', async () => {
-  expect(await readWorktreeFile(repo, 'src/a.ts')).toEqual({ binary: false, content: 'const a = 1\n' })
+  expect(await readWorktreeFile(repo, 'src/a.ts')).toEqual({ binary: false, content: 'const a = 1\n', fingerprint: sha256('const a = 1\n') })
 })
 
 it('signale un fichier binaire sans son contenu', async () => {
   writeFileSync(join(repo, 'img.bin'), Buffer.from([1, 0, 2]))
-  expect(await readWorktreeFile(repo, 'img.bin')).toEqual({ binary: true, content: '' })
+  expect(await readWorktreeFile(repo, 'img.bin')).toMatchObject({ binary: true, content: '' })
 })
 
 it('refuse un chemin hors du worktree, dans .git ou un lien symbolique', async () => {
@@ -26,17 +29,17 @@ it('refuse un chemin hors du worktree, dans .git ou un lien symbolique', async (
   await expect(readWorktreeFile(repo, '../x')).rejects.toThrow('hors du worktree')
   await expect(readWorktreeFile(repo, '.git/config')).rejects.toThrow('hors du worktree')
   await expect(readWorktreeFile(repo, 'lien')).rejects.toThrow()
-  await expect(writeWorktreeFile(repo, 'lien', 'x')).rejects.toThrow()
+  await expect(writeWorktreeFile(repo, 'lien', 'x', sha256('x'))).rejects.toThrow()
 })
 
 it('écrit un fichier existant et ne crée pas de fichier', async () => {
-  await writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n')
+  const { fingerprint } = await writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', sha256('const a = 1\n'))
   expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe('const a = 2\n')
-  await expect(writeWorktreeFile(repo, 'src/neuf.ts', 'x')).rejects.toThrow()
+  await expect(writeWorktreeFile(repo, 'src/neuf.ts', 'x', fingerprint)).rejects.toThrow()
 })
 
 it('refuse un contenu trop gros', async () => {
-  await expect(writeWorktreeFile(repo, 'src/a.ts', 'x'.repeat(2 * 1024 * 1024 + 1))).rejects.toThrow('trop gros')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'x'.repeat(2 * 1024 * 1024 + 1), sha256('const a = 1\n'))).rejects.toThrow('trop gros')
 })
 
 it('refuse un dossier parent qui est un lien symbolique, sans toucher sa cible', async () => {
@@ -45,7 +48,7 @@ it('refuse un dossier parent qui est un lien symbolique, sans toucher sa cible',
     writeFileSync(join(outside, 'secret'), 'intact')
     symlinkSync(outside, join(repo, 'dossier'))
     await expect(readWorktreeFile(repo, 'dossier/secret')).rejects.toThrow('hors du worktree')
-    await expect(writeWorktreeFile(repo, 'dossier/secret', 'x')).rejects.toThrow('hors du worktree')
+    await expect(writeWorktreeFile(repo, 'dossier/secret', 'x', sha256('intact'))).rejects.toThrow('hors du worktree')
     expect(readFileSync(join(outside, 'secret'), 'utf8')).toBe('intact')
   } finally {
     rmSync(outside, { recursive: true, force: true })
@@ -55,6 +58,21 @@ it('refuse un dossier parent qui est un lien symbolique, sans toucher sa cible',
 it('refuse d’écraser un fichier devenu trop gros sur le disque', async () => {
   const grown = 'x'.repeat(2 * 1024 * 1024 + 1)
   writeFileSync(join(repo, 'src', 'a.ts'), grown)
-  await expect(writeWorktreeFile(repo, 'src/a.ts', 'court')).rejects.toThrow('trop gros')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'court', sha256('const a = 1\n'))).rejects.toThrow('trop gros')
   expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe(grown)
+})
+
+it('refuse d’enregistrer un fichier modifié depuis sa lecture, sans le toucher', async () => {
+  const { fingerprint } = await readWorktreeFile(repo, 'src/a.ts')
+  writeFileSync(join(repo, 'src', 'a.ts'), 'const a = 9 // écrit ailleurs\n')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', fingerprint))
+    .rejects.toThrow('Le fichier a changé sur le disque')
+  expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe('const a = 9 // écrit ailleurs\n')
+})
+
+it('enregistre deux fois de suite avec l’empreinte rendue, y compris quand le contenu raccourcit', async () => {
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  const first = await writeWorktreeFile(repo, 'src/a.ts', 'a\n', read.fingerprint)
+  await writeWorktreeFile(repo, 'src/a.ts', 'bb\n', first.fingerprint)
+  expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe('bb\n')
 })

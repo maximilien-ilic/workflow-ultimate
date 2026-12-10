@@ -17,6 +17,7 @@ const MESSAGE_BINARY = 'Fichier binaire : pas d’aperçu.'
 export function FileTab({ projectId, worktreePath, path, visible, changed, onShowDiff, onSaved }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null)
+  const fingerprint = useRef('')
   const [editing, setEditing] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [message, setMessage] = useState('Chargement…')
@@ -30,6 +31,7 @@ export function FileTab({ projectId, worktreePath, path, visible, changed, onSho
         window.wu.invoke('review:readFile', { projectId, worktreePath, path }),
       ])
       if (cancelled || !host.current) return
+      fingerprint.current = file.fingerprint
       if (file.binary) return setMessage(MESSAGE_BINARY)
       const model = monaco.editor.createModel(file.content, languageOf(path))
       editor.current = monaco.editor.create(host.current, {
@@ -60,7 +62,10 @@ export function FileTab({ projectId, worktreePath, path, visible, changed, onSho
     if (!editing || !dirty || !editor.current) return
     setError('')
     try {
-      await window.wu.invoke('review:writeFile', { projectId, worktreePath, path, content: editor.current.getValue() })
+      const saved = await window.wu.invoke('review:writeFile', {
+        projectId, worktreePath, path, content: editor.current.getValue(), fingerprint: fingerprint.current,
+      })
+      fingerprint.current = saved.fingerprint
       setDirty(false)
       onSaved()
     } catch (e) {
