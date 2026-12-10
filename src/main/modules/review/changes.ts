@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, open, readlink } from 'node:fs/promises'
+import { lstat, open, readlink, type FileHandle } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gitEnv, NO_FSMONITOR, runGit } from '../projects/git-env'
@@ -149,6 +149,19 @@ export async function withWorktreeEntry<T>(repo: string, path: string, read: (fu
   }
 }
 
+// Lit au plus maxBytes + 1 octets : un résultat plus long que maxBytes signale un fichier trop gros, même
+// s'il a grossi depuis son stat. Lecture positionnée : la position du descripteur ne bouge pas.
+export async function readCapped(file: FileHandle, maxBytes: number): Promise<Buffer> {
+  const buffer = Buffer.alloc(maxBytes + 1)
+  let offset = 0
+  while (offset < buffer.length) {
+    const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset)
+    if (bytesRead === 0) break
+    offset += bytesRead
+  }
+  return buffer.subarray(0, offset)
+}
+
 // Version du dossier de travail. Un lien symbolique est versionné comme sa cible : on montre la cible,
 // sans jamais la suivre (elle pourrait pointer hors du worktree).
 export function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Promise<Buffer | null> {
@@ -162,14 +175,7 @@ export function readAfter(repo: string, path: string, maxBytes = MAX_BYTES): Pro
     const file = await open(fullPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
       if (!(await file.stat()).isFile()) return null
-      const buffer = Buffer.alloc(maxBytes + 1)
-      let offset = 0
-      while (offset < buffer.length) {
-        const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset)
-        if (bytesRead === 0) break
-        offset += bytesRead
-      }
-      return buffer.subarray(0, offset)
+      return await readCapped(file, maxBytes)
     } finally {
       await file.close()
     }

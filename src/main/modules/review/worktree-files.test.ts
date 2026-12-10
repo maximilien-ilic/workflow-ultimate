@@ -1,9 +1,26 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
+
+// Fait grossir ce fichier juste après le fstat du descripteur, comme le ferait un autre programme.
+const growth = vi.hoisted(() => ({ path: '' }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  const open: typeof actual.open = async (...args) => {
+    const handle = await actual.open(...args)
+    const stat = handle.stat.bind(handle)
+    handle.stat = (async () => {
+      const info = await stat()
+      if (growth.path && info.isFile()) appendFileSync(growth.path, 'x'.repeat(2 * 1024 * 1024))
+      return info
+    }) as typeof handle.stat
+    return handle
+  }
+  return { ...actual, open }
+})
 
 const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
 
@@ -13,7 +30,10 @@ beforeEach(() => {
   mkdirSync(join(repo, 'src'))
   writeFileSync(join(repo, 'src', 'a.ts'), 'const a = 1\n')
 })
-afterEach(() => rmSync(repo, { recursive: true, force: true }))
+afterEach(() => {
+  growth.path = ''
+  rmSync(repo, { recursive: true, force: true })
+})
 
 it('lit un fichier texte du worktree', async () => {
   expect(await readWorktreeFile(repo, 'src/a.ts')).toEqual({ binary: false, content: 'const a = 1\n', fingerprint: sha256('const a = 1\n') })
@@ -75,4 +95,12 @@ it('enregistre deux fois de suite avec l’empreinte rendue, y compris quand le 
   const first = await writeWorktreeFile(repo, 'src/a.ts', 'a\n', read.fingerprint)
   await writeWorktreeFile(repo, 'src/a.ts', 'bb\n', first.fingerprint)
   expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe('bb\n')
+})
+
+it('refuse un fichier qui dépasse la limite après le fstat, à la lecture comme avant l’écriture', async () => {
+  growth.path = join(repo, 'src', 'a.ts')
+  await expect(readWorktreeFile(repo, 'src/a.ts')).rejects.toThrow('trop gros')
+  writeFileSync(growth.path, 'const a = 1\n')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'court', sha256('const a = 1\n'))).rejects.toThrow('trop gros')
+  expect(readFileSync(growth.path, 'utf8').startsWith('const a = 1\nxxx')).toBe(true)
 })

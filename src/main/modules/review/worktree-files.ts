@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
-import { insideWorktree, MAX_FILE_MIB, withWorktreeEntry } from './changes'
+import { open, type FileHandle } from 'node:fs/promises'
+import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './changes'
 
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
 const BINARY_SAMPLE_BYTES = 8000
@@ -21,11 +21,18 @@ async function openRegular(fullPath: string, flags: number) {
   return file
 }
 
+// Le fstat ne suffit pas : le fichier peut grossir ensuite, la lecture est donc plafonnée.
+async function readWithinLimit(file: FileHandle): Promise<Buffer> {
+  const content = await readCapped(file, MAX_BYTES)
+  if (content.length > MAX_BYTES) throw new Error(TOO_BIG)
+  return content
+}
+
 export async function readWorktreeFile(repo: string, path: string): Promise<{ binary: boolean; content: string; fingerprint: string }> {
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
     const file = await openRegular(fullPath, constants.O_RDONLY)
     try {
-      const buffer = await file.readFile()
+      const buffer = await readWithinLimit(file)
       const fingerprint = sha256(buffer)
       if (buffer.subarray(0, BINARY_SAMPLE_BYTES).includes(0)) return { binary: true, content: '', fingerprint }
       return { binary: false, content: buffer.toString('utf8'), fingerprint }
@@ -45,9 +52,8 @@ export async function writeWorktreeFile(
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
     const file = await openRegular(fullPath, constants.O_RDWR)
     try {
-      // Lecture positionnée : la position d'écriture reste au début.
-      const current = Buffer.concat(await file.createReadStream({ start: 0, autoClose: false }).toArray())
-      if (sha256(current) !== fingerprint) throw new Error(CHANGED_ON_DISK)
+      // La lecture ne déplace pas le descripteur : l'écriture commence au début.
+      if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
       await file.truncate()
       await file.writeFile(content)
       return { fingerprint: sha256(content) }
