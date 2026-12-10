@@ -33,6 +33,12 @@ describe('parseCli', () => {
     expect(parseCli(argv, {}, false)).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
   })
 
+  it('joint la session appelante à sessions send, pour refuser l’envoi à soi-même', () => {
+    const argv = ['/opt/wu/workflow-ultimate', 'sessions', 'send', 's1', 'x']
+    expect(parseCli(argv, { WU_SESSION_ID: 'h1' }, false))
+      .toEqual({ request: { command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'h1' } })
+  })
+
   it('saute le script de l’appli en développement', () => {
     const argv = ['/usr/bin/electron', '--inspect=0', 'out/main/index.js', '--user-data-dir=/p', 'projects', 'list']
     expect(parseCli(argv, {}, true)).toEqual({ request: { command: 'projects.list' } })

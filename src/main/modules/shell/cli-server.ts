@@ -28,6 +28,7 @@ const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({
     command: z.literal('sessions.send'),
     sessionId: id,
+    callerSessionId: id.optional(),
     message: z.string().trim().min(1).max(maxAgentPromptLength),
     timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS).optional(),
   }),
@@ -39,7 +40,8 @@ const cliRequestSchema = z.discriminatedUnion('command', [
 export type CliRequest = z.output<typeof cliRequestSchema>
 // Le serveur ne renvoie qu'un code (invalid_request, not_found, internal) : le détail d'une erreur
 // (chemins, diagnostics git) reste dans le journal de l'appli.
-export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string }
+// message : texte fixe d'un refus, sans détail interne.
+export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string; message?: string }
 // signal : abandonné quand le client se déconnecte, pour qu'une attente ne lui survive pas.
 type CliHandler = (request: CliRequest, signal?: AbortSignal) => Promise<unknown>
 type OpenTerminal = { id: string; cwd: string; pid: number | null }
@@ -54,9 +56,10 @@ type CliSources = {
   queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
 }
 
-const INVALID_REQUEST: CliResponse = { ok: false, error: 'invalid_request' }
+const INVALID_REQUEST = { ok: false, error: 'invalid_request' } as const
 
 export class CliNotFoundError extends Error {}
+export class CliInvalidRequestError extends Error {}
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -75,6 +78,7 @@ async function answer(line: string, handle: CliHandler, warn: (text: string) => 
     return { ok: true, data: await handle(request, signal) }
   } catch (error) {
     if (!signal.aborted) warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
+    if (error instanceof CliInvalidRequestError) return { ...INVALID_REQUEST, message: error.message }
     return { ok: false, error: error instanceof CliNotFoundError ? 'not_found' : 'internal' }
   }
 }
@@ -155,7 +159,9 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliS
       case 'sessions.list':
         return openSessions(db, agents)
       case 'sessions.send': {
-        const { sessionId, message, timeoutSeconds } = request
+        const { sessionId, message, timeoutSeconds, callerSessionId } = request
+        if (callerSessionId && agents.sessionByHook(callerSessionId)?.id === sessionId)
+          throw new CliInvalidRequestError('Un agent ne peut pas s’envoyer un message à lui-même : son tour attendrait la commande.')
         if (!agents.liveState(sessionId)) throw new CliNotFoundError("Session d'agent inconnue ou fermée")
         return sendToSession(queue, agents, { sessionId, message, timeoutSeconds }, signal)
       }

@@ -8,9 +8,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentSession, PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
 import { createTasks } from '../orchestration/tasks'
-import { CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
+import { CliInvalidRequestError, CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
 import { migrate } from './db'
 import { migrations } from './migrations'
+import { createAgentQueue } from '../orchestration/agent-queue'
 
 let dir: string
 let repo: string
@@ -238,4 +239,35 @@ it('abandonne au délai maximum, et à la déconnexion du client', async () => {
   const waiting = send(600, gone.signal)
   setTimeout(() => gone.abort(), 50)
   await expect(waiting).rejects.toThrow()
+})
+
+it('refuse qu’un agent s’envoie un message : son tour attendrait la commande', async () => {
+  liveState.mockReturnValue('working')
+  sessionByHook.mockReturnValue(session('/wt'))
+  const own = handle()({ command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'hook', timeoutSeconds: 5 })
+  await expect(own).rejects.toThrow(CliInvalidRequestError)
+  expect(sessionByHook).toHaveBeenCalledWith('hook')
+  expect(queue.sendMany).not.toHaveBeenCalled()
+
+  const path = join(dir, 'self.sock')
+  const socket = await startCliSocket(path, handle(), vi.fn())
+  try {
+    const request = { command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'hook' }
+    await expect(exchange(path, JSON.stringify(request))).resolves.toEqual({
+      ok: false, error: 'invalid_request', message: expect.stringContaining('lui-même'),
+    })
+  } finally {
+    await socket.close()
+  }
+})
+
+it('livre au terminal de l’agent un message débarrassé de ses caractères de contrôle', async () => {
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s1', 'codex', '/wt', 'done', 1, 1)").run()
+  liveState.mockReturnValue('done')
+  const writePrompt = vi.fn(async () => {})
+  const real = createAgentQueue(db, { liveState, writePrompt, promptable: () => true }, vi.fn())
+  const message = 'a\x1b[201~\rb\x1b[200~\x1b[31m\x03\x7f\u009bc\n\td'
+  await expect(cliHandlers(db, { terminals, agents, queue: real })({ command: 'sessions.send', sessionId: 's1', message }))
+    .resolves.toEqual({ id: 's1', status: 'sent' })
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1', '\x1b[200~a[201~b[200~[31mc\n\td\x1b[201~\r')
 })

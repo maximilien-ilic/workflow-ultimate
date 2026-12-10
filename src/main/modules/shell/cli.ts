@@ -54,6 +54,7 @@ Commandes :
                                       ${MAX_WAIT_SECONDS} s au plus. Imprime (id, status : sent, queued ou refused ; state et
                                       reason : timeout). Un message en file y reste après le délai.
                                       Un message qui commence par - se met après --.
+                                      Un agent ne peut pas s'envoyer un message (invalid_request).
   tasks list [--project <id>]         Tâches du tableau (projectId, id, title, body, status, issueNumber…).
   context                             Session de l'agent courant, son projet et sa tâche.
                                       À lancer depuis un agent de l'appli (lit WU_SESSION_ID).
@@ -127,7 +128,7 @@ function terminalRequest(verb: 'read' | 'wait', args: string[]): CliInvocation {
   }
 }
 
-function sendRequest(args: string[]): CliInvocation {
+function sendRequest(args: string[], callerSessionId?: string): CliInvocation {
   try {
     const { values, positionals } = parseArgs({
       args,
@@ -141,7 +142,10 @@ function sendRequest(args: string[]): CliInvocation {
     if (!values.wait && values.timeout !== undefined) return { error: '--timeout ne vaut qu’avec --wait' }
     const timeoutSeconds = values.wait ? integerWithin(values.timeout ?? '', MAX_WAIT_SECONDS) : undefined
     if (timeoutSeconds === null) return { error: `--wait exige --timeout : un entier de 1 à ${MAX_WAIT_SECONDS} secondes` }
-    const request = { command: 'sessions.send' as const, sessionId, message, ...(timeoutSeconds && { timeoutSeconds }) }
+    const request = {
+      command: 'sessions.send' as const, sessionId, message,
+      ...(timeoutSeconds && { timeoutSeconds }), ...(callerSessionId && { callerSessionId }),
+    }
     if (message.length > maxAgentPromptLength || Buffer.byteLength(JSON.stringify(request)) >= MAX_REQUEST_BYTES)
       return { error: `Message trop long (${maxAgentPromptLength} caractères au plus)` }
     return { request }
@@ -161,7 +165,7 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   if (name !== 'context' && !(name in listCommands)) return null
   const rest = verb === undefined ? options : [verb, ...options]
   // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
-  if (name === 'sessions' && verb === 'send') return sendRequest(options)
+  if (name === 'sessions' && verb === 'send') return sendRequest(options, env['WU_SESSION_ID'])
   if (rest.some((arg) => HELP_WORDS.has(arg))) return { help: true }
   if (name === 'context') return contextRequest(rest, env)
   if (name === 'terminals' && (verb === 'read' || verb === 'wait')) return terminalRequest(verb, options)
@@ -221,7 +225,7 @@ export async function runCli(invocation: CliInvocation, socketPath: string, out:
     (error: unknown): CliResponse => ({ ok: false, error: failure(error) }),
   )
   if (!response.ok) {
-    out.stderr(errorJson(response.error))
+    out.stderr(JSON.stringify({ error: response.error, message: response.message }))
     return EXIT_FAILED
   }
   out.stdout(JSON.stringify(response.data, null, 2))
