@@ -107,6 +107,7 @@ describe('createCheckpoint', () => {
     const points = await listCheckpoints(repo, session)
     expect(points).toHaveLength(MAX_CHECKPOINTS)
     expect(git('show', `${points[0]!.sha}:a.txt`)).toBe(`${MAX_CHECKPOINTS + 2}\n`)
+    expect(points.at(-1)?.id).toBe('000004')
     expect(git('show', `${points.at(-1)!.sha}:a.txt`)).toBe('3\n')
   })
 
