@@ -15,6 +15,7 @@ import { migrations } from './modules/shell/migrations'
 import { registerBriefing } from './modules/agents/briefing'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
+import { registerAgentCliHandlers } from './modules/agents/cli'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { registerMemory } from './modules/memory/ipc'
@@ -145,6 +146,7 @@ async function startWhenReady(): Promise<void> {
     socketPath: socketPath ?? '',
     bins: agentBins,
   })
+  registerAgentCliHandlers(terminals)
   const worktreeActivity = { hasActiveTurn: agents.hasActiveTurn, hasOpenTerminal: terminals.hasOpenTerminal }
   registerWorktreeRemoval(db, worktreeActivity)
   registerWorktreeCleanup(db, worktreeActivity)
