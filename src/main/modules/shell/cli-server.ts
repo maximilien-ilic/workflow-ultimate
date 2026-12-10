@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
-import type { AgentSession, Project, Task } from '../../../shared/ipc'
+import { maxAgentPromptLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { servePrivateSocket, type AgentSocket } from '../agents/socket'
+import type { createAgentQueue } from '../orchestration/agent-queue'
+import { sendToSession } from '../orchestration/send-and-wait'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
 import { listWorktrees } from '../projects/worktrees'
@@ -22,6 +24,14 @@ const cliRequestSchema = z.discriminatedUnion('command', [
     until: z.enum(['exit', 'idle']),
     timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS),
   }),
+  z.strictObject({ command: z.literal('sessions.list') }),
+  z.strictObject({
+    command: z.literal('sessions.send'),
+    sessionId: id,
+    callerSessionId: id.optional(),
+    message: z.string().trim().min(1).max(maxAgentPromptLength),
+    timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS).optional(),
+  }),
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
@@ -30,7 +40,8 @@ const cliRequestSchema = z.discriminatedUnion('command', [
 export type CliRequest = z.output<typeof cliRequestSchema>
 // Le serveur ne renvoie qu'un code (invalid_request, not_found, internal) : le détail d'une erreur
 // (chemins, diagnostics git) reste dans le journal de l'appli.
-export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string }
+// message : texte fixe d'un refus, sans détail interne.
+export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string; message?: string }
 // signal : abandonné quand le client se déconnecte, pour qu'une attente ne lui survive pas.
 type CliHandler = (request: CliRequest, signal?: AbortSignal) => Promise<unknown>
 type OpenTerminal = { id: string; cwd: string; pid: number | null }
@@ -39,11 +50,16 @@ type Terminals = {
   activity(id: string): TerminalActivity | undefined
   output(id: string): Promise<string>
 }
-type CliSources = { terminals: Terminals; agents: Pick<AgentSessions, 'sessionByHook'> }
+type CliSources = {
+  terminals: Terminals
+  agents: Pick<AgentSessions, 'sessionByHook' | 'liveState'>
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
+}
 
-const INVALID_REQUEST: CliResponse = { ok: false, error: 'invalid_request' }
+const INVALID_REQUEST = { ok: false, error: 'invalid_request' } as const
 
 export class CliNotFoundError extends Error {}
+export class CliInvalidRequestError extends Error {}
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -62,6 +78,7 @@ async function answer(line: string, handle: CliHandler, warn: (text: string) => 
     return { ok: true, data: await handle(request, signal) }
   } catch (error) {
     if (!signal.aborted) warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
+    if (error instanceof CliInvalidRequestError) return { ...INVALID_REQUEST, message: error.message }
     return { ok: false, error: error instanceof CliNotFoundError ? 'not_found' : 'internal' }
   }
 }
@@ -90,6 +107,15 @@ async function agentContext(db: DatabaseSync, session: AgentSession) {
   return { session, project, task }
 }
 
+function openSessions(db: DatabaseSync, agents: CliSources['agents']) {
+  const rows = db.prepare('SELECT id, agent, cwd FROM agent_sessions ORDER BY updated_at DESC')
+    .all() as Pick<AgentSession, 'id' | 'agent' | 'cwd'>[]
+  return rows.flatMap((row) => {
+    const state = agents.liveState(row.id)
+    return state ? [{ ...row, state }] : []
+  })
+}
+
 async function worktreesOf(projects: Project[], strict: boolean) {
   const listed = await Promise.allSettled(
     projects.map(async ({ id, path }) => (await listWorktrees(path)).map((worktree) => ({ projectId: id, ...worktree }))),
@@ -100,7 +126,7 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
-export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources): CliHandler {
+export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
     try {
@@ -129,6 +155,16 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
         const activity = knownTerminal(request.terminalId)
         const result = await waitForTerminal(activity, request.until, request.timeoutSeconds * 1000, signal)
         return { id: request.terminalId, ...result }
+      }
+      case 'sessions.list':
+        return openSessions(db, agents)
+      case 'sessions.send': {
+        const { sessionId, message, timeoutSeconds, callerSessionId } = request
+        // shortcut: garde-fou contre l'erreur, pas une frontière de sécurité ; un agent qui retire WU_SESSION_ID peut s'auto-bloquer jusqu'au délai (≤ 600 s), à revoir si le socket authentifie l'appelant
+        if (callerSessionId && agents.sessionByHook(callerSessionId)?.id === sessionId)
+          throw new CliInvalidRequestError('Un agent ne peut pas s’envoyer un message à lui-même : son tour attendrait la commande.')
+        if (!agents.liveState(sessionId)) throw new CliNotFoundError("Session d'agent inconnue ou fermée")
+        return sendToSession(queue, agents, { sessionId, message, timeoutSeconds }, signal)
       }
       case 'worktrees.list':
         return worktreesOf(projectsOf(request.projectId), request.projectId !== undefined)

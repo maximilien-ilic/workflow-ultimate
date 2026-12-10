@@ -191,7 +191,7 @@ async function startWhenReady(): Promise<void> {
     : undefined
 
   const cliSocket = await profileSocketPath('cli')
-    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents }), console.warn))
+    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))
 
   // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
