@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CLI_HELP, parseCli, runCli } from './cli'
-import { startCliSocket } from './cli-server'
+import { CliNotFoundError, startCliSocket } from './cli-server'
 
 const packaged = (...args: string[]) => parseCli(['/opt/wu/workflow-ultimate', ...args], {}, false)
 
@@ -81,7 +81,7 @@ describe('runCli', () => {
   it('imprime le JSON renvoyé par l’instance, ou son erreur', async () => {
     const path = join(dir, 'cli.sock')
     const handle = vi.fn(async (request: { command: string }) => {
-      if (request.command === 'tasks.list') throw new Error('Projet p9 inconnu')
+      if (request.command === 'tasks.list') throw new CliNotFoundError('Projet p9 inconnu')
       return [{ id: 'p1' }]
     })
     const socket = await startCliSocket(path, handle, vi.fn())
@@ -92,7 +92,7 @@ describe('runCli', () => {
 
       const failed = output()
       await expect(runCli({ request: { command: 'tasks.list', projectId: 'p9' } }, path, failed)).resolves.toBe(1)
-      expect(JSON.parse(failed.stderr.mock.calls[0]![0])).toEqual({ error: 'Projet p9 inconnu' })
+      expect(JSON.parse(failed.stderr.mock.calls[0]![0])).toEqual({ error: 'not_found' })
       expect(handle).toHaveBeenCalledWith({ command: 'tasks.list', projectId: 'p9' })
     } finally {
       await socket.close()

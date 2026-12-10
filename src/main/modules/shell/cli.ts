@@ -39,7 +39,8 @@ Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
 
 Sans session graphique (SSH) : workflow-ultimate --ozone-platform=headless --disable-gpu <commande>
 
-Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide.`
+Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide.
+Erreurs de l'instance : not_found (projet ou session inconnus), invalid_request, internal (détail dans le journal de l'appli).`
 
 // Arguments donnés par l'utilisateur : sans l'exécutable, ni le script de l'appli en développement.
 function userArgs(argv: readonly string[], defaultApp: boolean): string[] {

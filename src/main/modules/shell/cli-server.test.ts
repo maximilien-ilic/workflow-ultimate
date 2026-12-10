@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentSession } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
 import { createTasks } from '../orchestration/tasks'
-import { cliHandlers, startCliSocket } from './cli-server'
+import { CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
 import { migrate } from './db'
 import { migrations } from './migrations'
 
@@ -53,8 +53,8 @@ it('liste projets, worktrees, terminaux et tâches avec leur projet', async () =
 })
 
 it('refuse un projet inconnu', async () => {
-  await expect(handle()({ command: 'tasks.list', projectId: 'inconnu' })).rejects.toThrow(/inconnu/)
-  await expect(handle()({ command: 'worktrees.list', projectId: 'inconnu' })).rejects.toThrow(/inconnu/)
+  await expect(handle()({ command: 'tasks.list', projectId: 'inconnu' })).rejects.toThrow(CliNotFoundError)
+  await expect(handle()({ command: 'worktrees.list', projectId: 'inconnu' })).rejects.toThrow(CliNotFoundError)
 })
 
 it('omet sans --project un projet dont le dépôt a disparu, mais le signale avec --project', async () => {
@@ -82,29 +82,55 @@ it('donne le contexte de l’agent courant : session, projet de son dossier et t
 })
 
 it('refuse le contexte d’une session inconnue ou hors projet', async () => {
-  await expect(handle()({ command: 'context', sessionId: 'hook' })).rejects.toThrow(/inconnue/)
+  await expect(handle()({ command: 'context', sessionId: 'hook' })).rejects.toThrow(CliNotFoundError)
   sessionByHook.mockReturnValue(session(dir))
   await expect(handle()({ command: 'context', sessionId: 'hook' })).resolves.toMatchObject({ project: null, task: null })
 })
 
+// Envoie une ligne brute au socket et rend la réponse JSON du serveur.
+function exchange(path: string, line: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const client = createConnection(path, () => client.write(line + '\n'))
+    let body = ''
+    client.on('data', (chunk) => (body += chunk))
+    client.once('end', () => resolve(JSON.parse(body)))
+    client.once('error', reject)
+  })
+}
+
 it.each([
-  ['pas du JSON', 'Requête CLI illisible'],
-  [JSON.stringify({ command: 'projects.remove' }), 'Requête CLI invalide'],
-  [JSON.stringify({ command: 'projects.list', extra: 1 }), 'Requête CLI invalide'],
-])('répond par une erreur à une requête invalide (%s)', async (line, error) => {
+  ['pas du JSON'],
+  [JSON.stringify({ command: 'projects.remove' })],
+  [JSON.stringify({ command: 'projects.list', extra: 1 })],
+])('répond par une erreur à une requête invalide (%s)', async (line) => {
   const path = join(dir, 'cli.sock')
   const handler = vi.fn()
   const socket = await startCliSocket(path, handler, vi.fn())
   try {
-    const response = await new Promise<string>((resolve, reject) => {
-      const client = createConnection(path, () => client.write(line + '\n'))
-      let body = ''
-      client.on('data', (chunk) => (body += chunk))
-      client.once('end', () => resolve(body))
-      client.once('error', reject)
-    })
-    expect(JSON.parse(response)).toEqual({ ok: false, error })
+    await expect(exchange(path, line)).resolves.toEqual({ ok: false, error: 'invalid_request' })
     expect(handler).not.toHaveBeenCalled()
+  } finally {
+    await socket.close()
+  }
+})
+
+it('ne renvoie qu’un code au client et garde le détail de l’erreur pour le journal', async () => {
+  const path = join(dir, 'cli.sock')
+  const warn = vi.fn()
+  const detail = "fatal: not a git repository: '/home/secret/projet/.git'"
+  const handler = vi.fn(async (request: CliRequest) => {
+    if (request.command === 'context') throw new CliNotFoundError("Session d'agent inconnue")
+    throw new Error(detail)
+  })
+  const socket = await startCliSocket(path, handler, warn)
+  try {
+    const failed = await exchange(path, JSON.stringify({ command: 'worktrees.list', projectId: 'p1' }))
+    expect(failed).toEqual({ ok: false, error: 'internal' })
+    expect(JSON.stringify(failed)).not.toContain('/home/secret')
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(detail))
+    await expect(exchange(path, JSON.stringify({ command: 'context', sessionId: 'hook' }))).resolves.toEqual({
+      ok: false, error: 'not_found',
+    })
   } finally {
     await socket.close()
   }

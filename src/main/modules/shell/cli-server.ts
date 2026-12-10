@@ -19,33 +19,42 @@ const cliRequestSchema = z.discriminatedUnion('command', [
 ])
 
 export type CliRequest = z.output<typeof cliRequestSchema>
+// Le serveur ne renvoie qu'un code (invalid_request, not_found, internal) : le détail d'une erreur
+// (chemins, diagnostics git) reste dans le journal de l'appli.
 export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string }
 type CliHandler = (request: CliRequest) => Promise<unknown>
 type OpenTerminal = { id: string; cwd: string; pid: number | null }
 type CliSources = { terminals: { list(): OpenTerminal[] }; agents: Pick<AgentSessions, 'sessionByHook'> }
 
+const INVALID_REQUEST: CliResponse = { ok: false, error: 'invalid_request' }
+
+export class CliNotFoundError extends Error {}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-async function answer(line: string, handle: CliHandler): Promise<CliResponse> {
-  let raw: unknown
+function parseRequest(line: string): CliRequest | null {
   try {
-    raw = JSON.parse(line)
+    return cliRequestSchema.safeParse(JSON.parse(line)).data ?? null
   } catch {
-    return { ok: false, error: 'Requête CLI illisible' }
+    return null
   }
-  const parsed = cliRequestSchema.safeParse(raw)
-  if (!parsed.success) return { ok: false, error: 'Requête CLI invalide' }
+}
+
+async function answer(line: string, handle: CliHandler, warn: (text: string) => void): Promise<CliResponse> {
+  const request = parseRequest(line)
+  if (!request) return INVALID_REQUEST
   try {
-    return { ok: true, data: await handle(parsed.data) }
+    return { ok: true, data: await handle(request) }
   } catch (error) {
-    return { ok: false, error: message(error) }
+    warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
+    return { ok: false, error: error instanceof CliNotFoundError ? 'not_found' : 'internal' }
   }
 }
 
 // Une requête par connexion : la réponse tient sur une ligne JSON, puis le serveur ferme.
 export function startCliSocket(path: string, handle: CliHandler, warn: (text: string) => void): Promise<AgentSocket> {
   const reply = (line: string, client: Socket) =>
-    void answer(line, handle).then((response) => client.end(JSON.stringify(response) + '\n'))
+    void answer(line, handle, warn).then((response) => client.end(JSON.stringify(response) + '\n'))
   return servePrivateSocket(path, reply, warn)
 }
 
@@ -75,7 +84,14 @@ async function worktreesOf(projects: Project[], strict: boolean) {
 
 export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources): CliHandler {
   const tasks = createTasks(db)
-  const projectsOf = (projectId?: string) => (projectId ? [getProject(db, projectId)] : listProjects(db))
+  const knownProject = (projectId: string) => {
+    try {
+      return getProject(db, projectId)
+    } catch {
+      throw new CliNotFoundError(`Projet ${projectId} inconnu`)
+    }
+  }
+  const projectsOf = (projectId?: string) => (projectId ? [knownProject(projectId)] : listProjects(db))
   return async (request) => {
     switch (request.command) {
       case 'projects.list':
@@ -88,7 +104,7 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
         return projectsOf(request.projectId).flatMap(({ id }) => tasks.list(id).map((task) => ({ projectId: id, ...task })))
       case 'context': {
         const session = agents.sessionByHook(request.sessionId)
-        if (!session) throw new Error("Session d'agent inconnue ou terminée")
+        if (!session) throw new CliNotFoundError("Session d'agent inconnue ou terminée")
         return agentContext(db, session)
       }
     }
