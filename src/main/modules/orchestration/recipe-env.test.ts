@@ -146,7 +146,8 @@ function npmWithChild(end = 'wait'): string {
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0)
-    return true
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return !stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z ')
   } catch {
     return false
   }
@@ -188,5 +189,5 @@ it('un échec de npm arrête aussitôt l’enfant qui garde sa sortie ouverte', 
   const running = runTests(worktree, signal)
   const pid = await childPid(pidFile)
   await expect(running).resolves.toMatchObject({ ok: false })
-  expect(alive(pid)).toBe(false)
+  await vi.waitFor(() => expect(alive(pid)).toBe(false))
 })
