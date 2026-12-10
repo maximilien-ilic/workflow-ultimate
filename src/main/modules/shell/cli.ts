@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net'
+import { parseArgs } from 'node:util'
 import type { CliRequest, CliResponse } from './cli-server'
 import { parseAction } from './single-instance'
 
@@ -7,6 +8,9 @@ export type CliOutput = { stdout: (text: string) => void; stderr: (text: string)
 
 // Lister les worktrees lance git dans chaque projet : une machine chargée peut prendre plusieurs secondes.
 const CLI_TIMEOUT_MS = 30_000
+export const MAX_READ_LINES = 1_000
+export const MAX_WAIT_SECONDS = 600
+const DEFAULT_READ_LINES = 100
 const EXIT_OK = 0
 const EXIT_FAILED = 1
 const EXIT_USAGE = 2
@@ -29,6 +33,12 @@ Commandes :
   projects list                       Projets enregistrés (id, path, name, addedAt).
   worktrees list [--project <id>]     Worktrees git de chaque projet (projectId, path, branch, main).
   terminals list                      Terminaux ouverts (id, cwd, pid ; pid null si le processus est terminé).
+  terminals read <id> [--lines <n>]   Dernières lignes d'un terminal, sans couleurs (id, lines).
+                                      100 lignes par défaut, ${MAX_READ_LINES} au plus.
+  terminals wait <id> --for <exit|idle> --timeout <secondes>
+                                      Attend la fin du processus (exit) ou 3 s sans sortie (idle ; la fin
+                                      du processus compte aussi). Délai obligatoire, ${MAX_WAIT_SECONDS} s au plus.
+                                      Imprime (id, reason : exit avec exitCode, idle ou timeout).
   tasks list [--project <id>]         Tâches du tableau (projectId, id, title, body, status, issueNumber…).
   context                             Session de l'agent courant, son projet et sa tâche.
                                       À lancer depuis un agent de l'appli (lit WU_SESSION_ID).
@@ -71,6 +81,37 @@ function contextRequest(options: readonly string[], env: NodeJS.ProcessEnv): Cli
   return { request: { command: 'context', sessionId } }
 }
 
+function integerWithin(value: string, max: number): number | null {
+  const number = /^\d+$/.test(value) ? Number(value) : 0
+  return number >= 1 && number <= max ? number : null
+}
+
+function readRequest(terminalId: string, lines = String(DEFAULT_READ_LINES)): CliInvocation {
+  const count = integerWithin(lines, MAX_READ_LINES)
+  if (count === null) return { error: `--lines attend un entier de 1 à ${MAX_READ_LINES}` }
+  return { request: { command: 'terminals.read', terminalId, lines: count } }
+}
+
+function waitRequest(terminalId: string, until?: string, timeout = ''): CliInvocation {
+  if (until !== 'exit' && until !== 'idle') return { error: '--for attend exit ou idle' }
+  const timeoutSeconds = integerWithin(timeout, MAX_WAIT_SECONDS)
+  if (timeoutSeconds === null) return { error: `--timeout obligatoire : un entier de 1 à ${MAX_WAIT_SECONDS} secondes` }
+  return { request: { command: 'terminals.wait', terminalId, until, timeoutSeconds } }
+}
+
+function terminalRequest(verb: 'read' | 'wait', args: string[]): CliInvocation {
+  const text = { type: 'string' as const }
+  try {
+    const options: Record<string, typeof text> = verb === 'read' ? { lines: text } : { for: text, timeout: text }
+    const { values, positionals } = parseArgs({ args, options, allowPositionals: true })
+    const [terminalId, ...extra] = positionals
+    if (!terminalId || extra.length) return { error: `Un seul identifiant attendu : terminals ${verb} <id>` }
+    return verb === 'read' ? readRequest(terminalId, values['lines'] as string) : waitRequest(terminalId, values['for'] as string, values['timeout'] as string)
+  } catch {
+    return { error: `Option inconnue ou sans valeur pour terminals ${verb} (voir --help)` }
+  }
+}
+
 // null : pas une commande de la CLI, l'appli démarre ou reçoit son action comme avant.
 export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaultApp: boolean): CliInvocation | null {
   if (parseAction(argv) !== null) return null
@@ -83,8 +124,15 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   const rest = verb === undefined ? options : [verb, ...options]
   if (rest.some((arg) => HELP_WORDS.has(arg))) return { help: true }
   if (name === 'context') return contextRequest(rest, env)
+  if (name === 'terminals' && (verb === 'read' || verb === 'wait')) return terminalRequest(verb, options)
   if (verb !== 'list') return { error: `Sous-commande attendue : ${name} list (voir --help)` }
   return listRequest(name as keyof typeof listCommands, options)
+}
+
+// L'instance ne répond à terminals wait qu'à la fin de l'attente demandée.
+function responseTimeout(request: CliRequest): number {
+  const waitMs = request.command === 'terminals.wait' ? request.timeoutSeconds * 1000 : 0
+  return CLI_TIMEOUT_MS + waitMs
 }
 
 function send(path: string, request: CliRequest): Promise<CliResponse> {
@@ -92,7 +140,7 @@ function send(path: string, request: CliRequest): Promise<CliResponse> {
     const socket = createConnection(path)
     let body = ''
     socket.setEncoding('utf8')
-    socket.setTimeout(CLI_TIMEOUT_MS, () => socket.destroy(new Error('Workflow Ultimate ne répond pas')))
+    socket.setTimeout(responseTimeout(request), () => socket.destroy(new Error('Workflow Ultimate ne répond pas')))
     socket.once('connect', () => socket.write(JSON.stringify(request) + '\n'))
     socket.on('data', (chunk: string) => (body += chunk))
     socket.once('end', () => {

@@ -315,3 +315,39 @@ describe('sortie des terminaux', () => {
     expect(seen).not.toHaveBeenCalled()
   })
 })
+
+it('garde l’activité de chaque terminal et rejoue sa sortie pour la CLI', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const event = { sender: { send: vi.fn(), isDestroyed: () => false }, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  expect(terminals.activity(id)).toBeUndefined()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/wt/a', cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 42 })
+  await started
+  const activity = terminals.activity(id)!
+
+  const output = terminals.output(id)
+  expect(host.send).toHaveBeenLastCalledWith({ type: 'replay', id })
+  host.emit('event', { type: 'replay', id, data: 'salut', offset: 5 })
+  await expect(output).resolves.toBe('salut')
+
+  host.emit('event', { type: 'exit', id, exitCode: 3 })
+  expect(activity.exitCode).toBe(3)
+  host.emit('event', { type: 'closed', id })
+  expect(terminals.activity(id)).toBeUndefined()
+})
+
+it('termine les terminaux perdus avec le pty-host', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const event = { sender: { send: vi.fn(), isDestroyed: () => false }, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/wt/a', cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 42 })
+  await started
+  const activity = terminals.activity(id)!
+
+  host.emit('restarted')
+  expect(activity.exitCode).toBe(-1)
+})

@@ -7,12 +7,21 @@ import { servePrivateSocket, type AgentSocket } from '../agents/socket'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
 import { listWorktrees } from '../projects/worktrees'
+import { lastLines, waitForTerminal, type TerminalActivity } from '../terminals/inspect'
+import { MAX_READ_LINES, MAX_WAIT_SECONDS } from './cli'
 
 const MAX_ID_LENGTH = 4096
 const id = z.string().min(1).max(MAX_ID_LENGTH)
 const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('projects.list') }),
   z.strictObject({ command: z.literal('terminals.list') }),
+  z.strictObject({ command: z.literal('terminals.read'), terminalId: id, lines: z.int().min(1).max(MAX_READ_LINES) }),
+  z.strictObject({
+    command: z.literal('terminals.wait'),
+    terminalId: id,
+    until: z.enum(['exit', 'idle']),
+    timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS),
+  }),
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
@@ -24,7 +33,12 @@ export type CliRequest = z.output<typeof cliRequestSchema>
 export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string }
 type CliHandler = (request: CliRequest) => Promise<unknown>
 type OpenTerminal = { id: string; cwd: string; pid: number | null }
-type CliSources = { terminals: { list(): OpenTerminal[] }; agents: Pick<AgentSessions, 'sessionByHook'> }
+type Terminals = {
+  list(): OpenTerminal[]
+  activity(id: string): TerminalActivity | undefined
+  output(id: string): Promise<string>
+}
+type CliSources = { terminals: Terminals; agents: Pick<AgentSessions, 'sessionByHook'> }
 
 const INVALID_REQUEST: CliResponse = { ok: false, error: 'invalid_request' }
 
@@ -92,12 +106,26 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
     }
   }
   const projectsOf = (projectId?: string) => (projectId ? [knownProject(projectId)] : listProjects(db))
+  const knownTerminal = (terminalId: string) => {
+    const activity = terminals.activity(terminalId)
+    if (!activity) throw new CliNotFoundError(`Terminal ${terminalId} inconnu`)
+    return activity
+  }
   return async (request) => {
     switch (request.command) {
       case 'projects.list':
         return listProjects(db)
       case 'terminals.list':
         return terminals.list()
+      case 'terminals.read': {
+        knownTerminal(request.terminalId)
+        return { id: request.terminalId, lines: lastLines(await terminals.output(request.terminalId), request.lines) }
+      }
+      case 'terminals.wait': {
+        const activity = knownTerminal(request.terminalId)
+        const result = await waitForTerminal(activity, request.until, request.timeoutSeconds * 1000)
+        return { id: request.terminalId, ...result }
+      }
       case 'worktrees.list':
         return worktreesOf(projectsOf(request.projectId), request.projectId !== undefined)
       case 'tasks.list':

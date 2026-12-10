@@ -15,6 +15,9 @@ describe('parseCli', () => {
     [['worktrees', 'list', '--project', 'p1'], { command: 'worktrees.list', projectId: 'p1' }],
     [['tasks', 'list', '--project=p1'], { command: 'tasks.list', projectId: 'p1' }],
     [['--enable-logging', 'tasks', 'list'], { command: 'tasks.list' }],
+    [['terminals', 'read', 't1'], { command: 'terminals.read', terminalId: 't1', lines: 100 }],
+    [['terminals', 'read', 't1', '--lines', '5'], { command: 'terminals.read', terminalId: 't1', lines: 5 }],
+    [['terminals', 'wait', 't1', '--for', 'idle', '--timeout=30'], { command: 'terminals.wait', terminalId: 't1', until: 'idle', timeoutSeconds: 30 }],
   ])('lit la commande %j', (args, request) => {
     expect(packaged(...args)).toEqual({ request })
   })
@@ -47,6 +50,16 @@ describe('parseCli', () => {
     [['tasks', 'list', '--other']],
     [['projects', 'list', 'extra']],
     [['context', '--project', 'p1']],
+    [['terminals', 'read']],
+    [['terminals', 'read', 't1', 't2']],
+    [['terminals', 'read', 't1', '--lines', '0']],
+    [['terminals', 'read', 't1', '--lines', '1001']],
+    [['terminals', 'wait', 't1', '--for', 'exit']],
+    [['terminals', 'wait', 't1', '--timeout', '5']],
+    [['terminals', 'wait', 't1', '--for', 'other', '--timeout', '5']],
+    [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '601']],
+    [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '1.5']],
+    [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '5', '--other']],
   ])('refuse un usage invalide (%j)', (args) => {
     expect(packaged(...args)).toEqual({ error: expect.any(String) })
   })

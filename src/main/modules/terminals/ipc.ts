@@ -7,6 +7,7 @@ import { redirectsGitRepository } from '../projects/git-env'
 import { assertNotRestoring, canonicalPath } from '../projects/worktree-busy'
 import { handle } from '../shell/ipc'
 import { FlowControl } from './flow-control'
+import type { TerminalActivity } from './inspect'
 import { Pending, PendingTimeout } from './pending'
 import { PASTE_END, trackPaste, type PasteState } from './paste'
 import { listeningPorts, listeningPortsByPid } from './ports'
@@ -70,6 +71,7 @@ export function registerTerminalHandlers(host: PtyHost) {
   const pastes = new Map<string, PasteState>() // collage encadré livré au PTY, par terminal
   const owners = new Map<string, { owner: WebContents; cwd: string }>()
   const processIds = new Map<string, number>()
+  const activities = new Map<string, TerminalActivity>()
   const releasing = new Set<string>() // lancements expirés, en attente de fermeture confirmée
   const starting = new Set<string>() // lancements en cours (pas encore confirmés)
   const flow = new FlowControl()
@@ -96,10 +98,14 @@ export function registerTerminalHandlers(host: PtyHost) {
       held.delete(event.id)
       pastes.delete(event.id)
       processIds.delete(event.id)
+      activities.delete(event.id)
       flow.forget(event.id)
       return
     }
     if (!owners.has(event.id)) return
+    const activity = activities.get(event.id)
+    if (activity && event.type === 'data') activity.lastOutputAt = Date.now()
+    if (activity && event.type === 'exit') activity.exitCode = event.exitCode
     if (event.type === 'data') for (const listener of outputListeners) listener(event.id, event.data)
     if (event.type === 'data' && flow.onData(event.id, event.data.length) === 'pause')
       host.send({ type: 'pause', id: event.id })
@@ -123,6 +129,8 @@ export function registerTerminalHandlers(host: PtyHost) {
     // Un lancement en cours échoue déjà par son attente : seuls les terminaux qui tournaient sont « terminés ».
     for (const id of owners.keys())
       if (!starting.has(id)) for (const listener of exitListeners) listener(id, -1)
+    for (const activity of activities.values()) activity.exitCode ??= -1
+    activities.clear()
     owners.clear()
     held.clear()
     pastes.clear()
@@ -199,6 +207,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     if (releasing.has(id)) throw new Error(`Terminal ${id} en cours de fermeture, réessayer`)
     if (unavailable) throw new Error('pty-host indisponible (plantages répétés) : redémarrer l’appli')
     owners.set(id, { owner, cwd: process.cwd })
+    activities.set(id, { lastOutputAt: Date.now() })
     const spawned = spawns.wait(id, 5000)
     host.send({ type: 'spawn', id, ...process })
     starting.add(id)
@@ -208,6 +217,7 @@ export function registerTerminalHandlers(host: PtyHost) {
       return pid
     } catch (error) {
       owners.delete(id) // échec du lancement : pas de faux succès
+      activities.delete(id)
       if (error instanceof PendingTimeout) {
         // Le pty-host a pu lancer le PTY sans répondre à temps : on le ferme, et l'id reste réservé
         // jusqu'à la confirmation, pour qu'une relance ne récupère pas la réponse tardive du premier.
@@ -218,6 +228,12 @@ export function registerTerminalHandlers(host: PtyHost) {
     } finally {
       starting.delete(id)
     }
+  }
+
+  function replay(id: string) {
+    const replayed = replays.wait(id, 5000)
+    host.send({ type: 'replay', id })
+    return replayed
   }
 
   handle('terminal:create', async ({ id, cwd, cols, rows }, event) => {
@@ -252,9 +268,7 @@ export function registerTerminalHandlers(host: PtyHost) {
     // Nouveau renderer : les accusés de l'ancien sont perdus, on repart de zéro et on relance la lecture.
     flow.forget(id)
     host.send({ type: 'resume', id })
-    const replay = replays.wait(id, 5000)
-    host.send({ type: 'replay', id })
-    return replay
+    return replay(id)
   })
   handle('terminal:ports', ({ id }, event) => {
     owned(id, event.sender)
@@ -293,6 +307,8 @@ export function registerTerminalHandlers(host: PtyHost) {
       })
     },
     processId: (id: string) => processIds.get(id),
+    activity: (id: string) => activities.get(id),
+    output: async (id: string) => (await replay(id)).data,
     list: () => [...owners].map(([id, { cwd }]) => ({ id, cwd, pid: processIds.get(id) ?? null })),
   }
 }
