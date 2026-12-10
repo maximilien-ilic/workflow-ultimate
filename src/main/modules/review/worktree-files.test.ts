@@ -38,3 +38,23 @@ it('écrit un fichier existant et ne crée pas de fichier', async () => {
 it('refuse un contenu trop gros', async () => {
   await expect(writeWorktreeFile(repo, 'src/a.ts', 'x'.repeat(2 * 1024 * 1024 + 1))).rejects.toThrow('trop gros')
 })
+
+it('refuse un dossier parent qui est un lien symbolique, sans toucher sa cible', async () => {
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'wu-outside-')))
+  try {
+    writeFileSync(join(outside, 'secret'), 'intact')
+    symlinkSync(outside, join(repo, 'dossier'))
+    await expect(readWorktreeFile(repo, 'dossier/secret')).rejects.toThrow('hors du worktree')
+    await expect(writeWorktreeFile(repo, 'dossier/secret', 'x')).rejects.toThrow('hors du worktree')
+    expect(readFileSync(join(outside, 'secret'), 'utf8')).toBe('intact')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+it('refuse d’écraser un fichier devenu trop gros sur le disque', async () => {
+  const grown = 'x'.repeat(2 * 1024 * 1024 + 1)
+  writeFileSync(join(repo, 'src', 'a.ts'), grown)
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'court')).rejects.toThrow('trop gros')
+  expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe(grown)
+})

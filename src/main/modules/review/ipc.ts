@@ -42,7 +42,7 @@ export async function checkedMutationWorktree(db: DatabaseSync, projectId: strin
 }
 
 export function registerReviewHandlers(
-  db: DatabaseSync, agents: Pick<AgentSessions, 'reviewAuthor' | 'writeReview'>,
+  db: DatabaseSync, agents: Pick<AgentSessions, 'hasActiveTurn' | 'reviewAuthor' | 'writeReview'>,
   ownsLocalBranch: (projectId: string, branch: string) => boolean,
   bins: Record<AgentKind, string>,
   onPullRequestMerged: () => void = () => undefined,
@@ -151,6 +151,8 @@ export function registerReviewHandlers(
   handle('review:writeFile', async ({ projectId, worktreePath, path, content }) => {
     const worktree = await checkedMutationWorktree(db, projectId, worktreePath)
     assertNotRestoring(worktree)
+    if (agents.hasActiveTurn(worktree))
+      throw new Error('Un agent travaille dans ce worktree : attendez la fin de son tour avant d’enregistrer.')
     await writeWorktreeFile(worktree, path, content)
     return null
   })

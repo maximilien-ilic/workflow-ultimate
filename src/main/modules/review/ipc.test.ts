@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempDisposableSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -37,6 +37,7 @@ const agents = {
   onSocketEvent: vi.fn(),
   sessionAgent: vi.fn(),
   start: vi.fn(),
+  hasActiveTurn: vi.fn(),
   writeReview: vi.fn(),
   reviewAuthor: vi.fn(),
   writePrompt: vi.fn(),
@@ -474,4 +475,22 @@ it('lit et écrit un fichier du worktree sans sortir du projet', async () => {
   await expect(invoke('review:readFile', { ...target, path: '../a.txt' })).rejects.toThrow(/hors du worktree/)
   await expect(invoke('review:writeFile', { ...target, path: '.git/config', content: '' })).rejects.toThrow(/hors du worktree/)
   await expect(invoke('review:readFile', { ...target, worktreePath: join(repo, 'src') , path: 'a.txt' })).rejects.toThrow()
+})
+
+it('refuse d’écrire un fichier pendant un tour d’agent dans le worktree', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'wu-review-ipc-'))
+  const repo = join(realpathSync(directory.path), 'projet')
+  execFileSync('git', ['init', '-q', repo])
+  writeFileSync(join(repo, 'a.txt'), 'travail de l’agent\n')
+  using db = new DatabaseSync(':memory:')
+  migrate(db, migrations)
+  const project = await addProject(db, repo)
+  registerReviewHandlers(db, agents, () => false, bins)
+  agents.hasActiveTurn.mockReturnValueOnce(true)
+
+  const write = invoke('review:writeFile', { projectId: project.id, worktreePath: repo, path: 'a.txt', content: 'écrasé\n' })
+
+  await expect(write).rejects.toThrow(/Un agent travaille dans ce worktree/)
+  expect(agents.hasActiveTurn).toHaveBeenCalledWith(repo)
+  expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('travail de l’agent\n')
 })
