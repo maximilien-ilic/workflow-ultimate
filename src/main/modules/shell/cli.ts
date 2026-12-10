@@ -14,6 +14,8 @@ const DEFAULT_READ_LINES = 100
 const EXIT_OK = 0
 const EXIT_FAILED = 1
 const EXIT_USAGE = 2
+// Même convention que timeout(1).
+const EXIT_TIMEOUT = 124
 const HELP_WORDS = new Set(['help', '--help', '-h'])
 const PROJECT_OPTION = '--project'
 const listCommands = {
@@ -49,7 +51,7 @@ Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
 
 Sans session graphique (SSH) : workflow-ultimate --ozone-platform=headless --disable-gpu <commande>
 
-Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide.
+Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide ; 124 délai de terminals wait expiré (JSON avec reason timeout).
 Erreurs de l'instance : not_found (projet ou session inconnus), invalid_request, internal (détail dans le journal de l'appli).`
 
 // Arguments donnés par l'utilisateur : sans l'exécutable, ni le script de l'appli en développement.
@@ -160,6 +162,9 @@ function failure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+const waitTimedOut = (request: CliRequest, data: unknown) =>
+  request.command === 'terminals.wait' && (data as { reason?: string }).reason === 'timeout'
+
 const errorJson = (error: string) => JSON.stringify({ error })
 
 export async function runCli(invocation: CliInvocation, socketPath: string, out: CliOutput): Promise<number> {
@@ -179,5 +184,5 @@ export async function runCli(invocation: CliInvocation, socketPath: string, out:
     return EXIT_FAILED
   }
   out.stdout(JSON.stringify(response.data, null, 2))
-  return EXIT_OK
+  return waitTimedOut(invocation.request, response.data) ? EXIT_TIMEOUT : EXIT_OK
 }

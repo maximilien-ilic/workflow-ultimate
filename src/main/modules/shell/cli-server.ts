@@ -31,7 +31,8 @@ export type CliRequest = z.output<typeof cliRequestSchema>
 // Le serveur ne renvoie qu'un code (invalid_request, not_found, internal) : le détail d'une erreur
 // (chemins, diagnostics git) reste dans le journal de l'appli.
 export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string }
-type CliHandler = (request: CliRequest) => Promise<unknown>
+// signal : abandonné quand le client se déconnecte, pour qu'une attente ne lui survive pas.
+type CliHandler = (request: CliRequest, signal?: AbortSignal) => Promise<unknown>
 type OpenTerminal = { id: string; cwd: string; pid: number | null }
 type Terminals = {
   list(): OpenTerminal[]
@@ -54,21 +55,24 @@ function parseRequest(line: string): CliRequest | null {
   }
 }
 
-async function answer(line: string, handle: CliHandler, warn: (text: string) => void): Promise<CliResponse> {
+async function answer(line: string, handle: CliHandler, warn: (text: string) => void, signal: AbortSignal): Promise<CliResponse> {
   const request = parseRequest(line)
   if (!request) return INVALID_REQUEST
   try {
-    return { ok: true, data: await handle(request) }
+    return { ok: true, data: await handle(request, signal) }
   } catch (error) {
-    warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
+    if (!signal.aborted) warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
     return { ok: false, error: error instanceof CliNotFoundError ? 'not_found' : 'internal' }
   }
 }
 
 // Une requête par connexion : la réponse tient sur une ligne JSON, puis le serveur ferme.
 export function startCliSocket(path: string, handle: CliHandler, warn: (text: string) => void): Promise<AgentSocket> {
-  const reply = (line: string, client: Socket) =>
-    void answer(line, handle, warn).then((response) => client.end(JSON.stringify(response) + '\n'))
+  const reply = (line: string, client: Socket) => {
+    const gone = new AbortController()
+    client.once('close', () => gone.abort())
+    void answer(line, handle, warn, gone.signal).then((response) => client.end(JSON.stringify(response) + '\n'))
+  }
   return servePrivateSocket(path, reply, warn)
 }
 
@@ -111,7 +115,7 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
     if (!activity) throw new CliNotFoundError(`Terminal ${terminalId} inconnu`)
     return activity
   }
-  return async (request) => {
+  return async (request, signal) => {
     switch (request.command) {
       case 'projects.list':
         return listProjects(db)
@@ -123,7 +127,7 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents }: CliSources)
       }
       case 'terminals.wait': {
         const activity = knownTerminal(request.terminalId)
-        const result = await waitForTerminal(activity, request.until, request.timeoutSeconds * 1000)
+        const result = await waitForTerminal(activity, request.until, request.timeoutSeconds * 1000, signal)
         return { id: request.terminalId, ...result }
       }
       case 'worktrees.list':

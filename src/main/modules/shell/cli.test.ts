@@ -91,6 +91,20 @@ describe('runCli', () => {
     expect(JSON.parse(out.stderr.mock.calls[0]![0])).toEqual({ error: expect.stringContaining('pas lancé') })
   })
 
+  it('sort avec le code 124 quand le délai de terminals wait expire', async () => {
+    const path = join(dir, 'cli.sock')
+    const data = { id: 't1', reason: 'timeout' }
+    const socket = await startCliSocket(path, async () => data, vi.fn())
+    try {
+      const out = output()
+      const request = { command: 'terminals.wait', terminalId: 't1', until: 'exit', timeoutSeconds: 1 } as const
+      await expect(runCli({ request }, path, out)).resolves.toBe(124)
+      expect(JSON.parse(out.stdout.mock.calls[0]![0])).toEqual(data)
+    } finally {
+      await socket.close()
+    }
+  })
+
   it('imprime le JSON renvoyé par l’instance, ou son erreur', async () => {
     const path = join(dir, 'cli.sock')
     const handle = vi.fn(async (request: { command: string }) => {
@@ -106,7 +120,7 @@ describe('runCli', () => {
       const failed = output()
       await expect(runCli({ request: { command: 'tasks.list', projectId: 'p9' } }, path, failed)).resolves.toBe(1)
       expect(JSON.parse(failed.stderr.mock.calls[0]![0])).toEqual({ error: 'not_found' })
-      expect(handle).toHaveBeenCalledWith({ command: 'tasks.list', projectId: 'p9' })
+      expect(handle).toHaveBeenCalledWith({ command: 'tasks.list', projectId: 'p9' }, expect.any(AbortSignal))
     } finally {
       await socket.close()
     }

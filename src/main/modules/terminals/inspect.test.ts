@@ -36,3 +36,14 @@ it('abandonne au délai maximal', async () => {
   await vi.advanceTimersByTimeAsync(1_000)
   await expect(waited).resolves.toEqual({ reason: 'timeout' })
 })
+
+it('ne laisse aucun timer quand l’attente est abandonnée', async () => {
+  const abort = new AbortController()
+  const done = vi.fn()
+  waitForTerminal({ lastOutputAt: Date.now() }, 'exit', 60_000, abort.signal).catch(done)
+  await vi.advanceTimersByTimeAsync(500)
+  abort.abort()
+  expect(vi.getTimerCount()).toBe(0)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(done).toHaveBeenCalled()
+})

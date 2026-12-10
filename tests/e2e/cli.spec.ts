@@ -61,7 +61,7 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
     const wait = async (until: string, timeout: string) =>
       JSON.parse((await cli('terminals', 'wait', id, '--for', until, '--timeout', timeout)).stdout)
     expect(await wait('idle', '20')).toEqual({ id, reason: 'idle' })
-    expect(await wait('exit', '1')).toEqual({ id, reason: 'timeout' })
+    await expect(wait('exit', '1')).rejects.toMatchObject({ code: 124, stdout: /"reason": "timeout"/ })
     expect(JSON.parse((await cli('terminals', 'read', id)).stdout).lines).toContain('AGENT PRET')
     const exited = wait('exit', '25')
     writeFileSync(stopFile, '')

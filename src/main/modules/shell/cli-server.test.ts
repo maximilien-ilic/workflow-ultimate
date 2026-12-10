@@ -148,3 +148,23 @@ it('lit et attend un terminal connu, et signale un terminal inconnu', async () =
   await expect(handle()({ command: 'terminals.wait', terminalId: 'x', until: 'exit', timeoutSeconds: 1 }))
     .rejects.toBeInstanceOf(CliNotFoundError)
 })
+
+it('abandonne l’attente quand le client se déconnecte', async () => {
+  const path = join(dir, 'wait.sock')
+  const settled = vi.fn()
+  const warn = vi.fn()
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents: { sessionByHook } })
+  const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
+  const socket = await startCliSocket(path, waiting, warn)
+  try {
+    const client = createConnection(path)
+    client.write(JSON.stringify({ command: 'terminals.wait', terminalId: 't1', until: 'exit', timeoutSeconds: 600 }) + '\n')
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled())
+    expect(settled).not.toHaveBeenCalled()
+    client.destroy()
+    await vi.waitFor(() => expect(settled).toHaveBeenCalled())
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    await socket.close()
+  }
+})
