@@ -149,7 +149,8 @@ le projet actif) si Plasma a attribué le raccourci. Avec le paquet pacman,
 `tasks list`, `sessions list`, `context`)
 interroge l'appli lancée et imprime du JSON. `sessions send <id> <message> --wait --timeout 600` envoie un message
 à un autre agent et attend la fin de son tour. Depuis un agent lancé par l'appli, `context` donne sa
-session, son projet et sa tâche. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
+session, son projet et sa tâche ; `browser …` (`tabs`, `open`, `snapshot`, `text`, `click`, `type`, `screenshot`,
+`eval`) pilote le navigateur intégré dans les onglets de son projet. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
 
 Pour ajouter son lanceur et ses actions au menu sans gestionnaire d'AppImage, exécute une fois, depuis le dossier de l'AppImage (adapte le numéro de version au nom du fichier) :
 

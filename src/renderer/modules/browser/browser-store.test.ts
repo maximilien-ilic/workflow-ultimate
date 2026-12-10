@@ -66,4 +66,11 @@ describe('onglets par worktree', () => {
     browserStore.navigate(id, 'http://localhost:3000/y')
     expect(browserStore.activeOf('/a')?.blocked).toBeNull()
   })
+
+  it('affiche l’onglet ouvert par un agent dans son worktree, sans le rouvrir', () => {
+    const tabId = '323e4567-e89b-42d3-a456-426614174000'
+    browserStore.apply({ type: 'opened', tabId, projectId, cwd: '/a', url: 'http://localhost:3000/' })
+    expect(browserStore.activeOf('/a')).toMatchObject({ id: tabId, projectId, url: 'http://localhost:3000/' })
+    expect(invoke).not.toHaveBeenCalled()
+  })
 })

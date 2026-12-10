@@ -3,6 +3,8 @@ import type { Socket } from 'node:net'
 import { z } from 'zod'
 import { maxAgentPromptLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
+import { runBrowserCommand } from '../browser/agent'
+import type { BrowserTabs } from '../browser/views'
 import { servePrivateSocket, type AgentSocket } from '../agents/socket'
 import type { createAgentQueue } from '../orchestration/agent-queue'
 import { sendToSession } from '../orchestration/send-and-wait'
@@ -10,10 +12,14 @@ import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
 import { listWorktrees } from '../projects/worktrees'
 import { lastLines, waitForTerminal, type TerminalActivity } from '../terminals/inspect'
-import { MAX_READ_LINES, MAX_WAIT_SECONDS } from './cli'
+import { MAX_BROWSER_INPUT, MAX_READ_LINES, MAX_WAIT_SECONDS } from './cli'
+import { CliForbiddenError, CliNotFoundError } from './cli-errors'
 
 const MAX_ID_LENGTH = 4096
 const id = z.string().min(1).max(MAX_ID_LENGTH)
+const browserTab = { sessionId: id, tabId: id }
+const nodeRef = z.int().min(1)
+const browserInput = z.string().min(1).max(MAX_BROWSER_INPUT)
 const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('projects.list') }),
   z.strictObject({ command: z.literal('terminals.list') }),
@@ -35,10 +41,19 @@ const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
+  z.strictObject({ command: z.literal('browser.tabs'), sessionId: id }),
+  z.strictObject({ command: z.literal('browser.open'), sessionId: id, url: id, tabId: id.optional() }),
+  z.strictObject({ command: z.literal('browser.snapshot'), ...browserTab }),
+  z.strictObject({ command: z.literal('browser.text'), ...browserTab }),
+  z.strictObject({ command: z.literal('browser.screenshot'), ...browserTab }),
+  z.strictObject({ command: z.literal('browser.click'), ...browserTab, ref: nodeRef }),
+  z.strictObject({ command: z.literal('browser.type'), ...browserTab, ref: nodeRef, text: browserInput }),
+  z.strictObject({ command: z.literal('browser.eval'), ...browserTab, script: browserInput }),
 ])
 
 export type CliRequest = z.output<typeof cliRequestSchema>
-// Le serveur ne renvoie qu'un code (invalid_request, not_found, internal) : le détail d'une erreur
+export type BrowserRequest = Extract<CliRequest, { command: `browser.${string}` }>
+// Le serveur ne renvoie qu'un code (invalid_request, not_found, forbidden, internal) : le détail d'une erreur
 // (chemins, diagnostics git) reste dans le journal de l'appli.
 // message : texte fixe d'un refus, sans détail interne.
 export type CliResponse = { ok: true; data: unknown } | { ok: false; error: string; message?: string }
@@ -54,12 +69,18 @@ type CliSources = {
   terminals: Terminals
   agents: Pick<AgentSessions, 'sessionByHook' | 'liveState'>
   queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
+  browser: { tabs: BrowserTabs; captureDir: string }
 }
 
 const INVALID_REQUEST = { ok: false, error: 'invalid_request' } as const
 
-export class CliNotFoundError extends Error {}
+export { CliNotFoundError }
 export class CliInvalidRequestError extends Error {}
+
+function errorCode(error: unknown): string {
+  if (error instanceof CliNotFoundError) return 'not_found'
+  return error instanceof CliForbiddenError ? 'forbidden' : 'internal'
+}
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -79,7 +100,7 @@ async function answer(line: string, handle: CliHandler, warn: (text: string) => 
   } catch (error) {
     if (!signal.aborted) warn(`Commande CLI ${request.command} en échec : ${message(error)}`)
     if (error instanceof CliInvalidRequestError) return { ...INVALID_REQUEST, message: error.message }
-    return { ok: false, error: error instanceof CliNotFoundError ? 'not_found' : 'internal' }
+    return { ok: false, error: errorCode(error) }
   }
 }
 
@@ -126,7 +147,7 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
-export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliSources): CliHandler {
+export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
     try {
@@ -140,6 +161,18 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliS
     const activity = terminals.activity(terminalId)
     if (!activity) throw new CliNotFoundError(`Terminal ${terminalId} inconnu`)
     return activity
+  }
+  const knownSession = (sessionId: string) => {
+    const session = agents.sessionByHook(sessionId)
+    if (!session) throw new CliNotFoundError("Session d'agent inconnue ou terminée")
+    return session
+  }
+  // Le navigateur n'est piloté que dans le projet de la session : jamais celui d'un autre projet.
+  const agentScope = async (sessionId: string) => {
+    const session = knownSession(sessionId)
+    const { project } = await agentContext(db, session)
+    if (!project) throw new CliNotFoundError("Session d'agent hors projet")
+    return { projectId: project.id, cwd: session.cwd }
   }
   return async (request, signal) => {
     switch (request.command) {
@@ -170,11 +203,10 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue }: CliS
         return worktreesOf(projectsOf(request.projectId), request.projectId !== undefined)
       case 'tasks.list':
         return projectsOf(request.projectId).flatMap(({ id }) => tasks.list(id).map((task) => ({ projectId: id, ...task })))
-      case 'context': {
-        const session = agents.sessionByHook(request.sessionId)
-        if (!session) throw new CliNotFoundError("Session d'agent inconnue ou terminée")
-        return agentContext(db, session)
-      }
+      case 'context':
+        return agentContext(db, knownSession(request.sessionId))
+      default:
+        return runBrowserCommand(browser, await agentScope(request.sessionId), request)
     }
   }
 }

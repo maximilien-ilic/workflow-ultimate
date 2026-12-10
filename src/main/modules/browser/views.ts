@@ -1,10 +1,21 @@
+import { randomUUID } from 'node:crypto'
 import { session as sessions, WebContentsView, type BrowserWindow } from 'electron'
 import type { BrowserEvent } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { isNavigationAllowed, relaysToApp } from './policy'
 
-type Tab = { view: WebContentsView; projectId: string; openedOrigins: Set<string> }
+export type Tab = { tabId: string; view: WebContentsView; projectId: string; openedOrigins: Set<string> }
 type TabRef = { tabId: string; projectId: string }
+// Accès des agents (CLI) : toujours par le projet de l'agent.
+export type BrowserTabs = {
+  list(projectId: string): { tabId: string; url: string; title: string }[]
+  tab(ref: TabRef): Tab | undefined
+  create(projectId: string, cwd: string, url: string): Tab
+}
+
+// Un onglet ouvert par un agent reste caché tant que l'utilisateur ne l'affiche pas : il lui faut une taille
+// pour la mise en page, les clics et les captures.
+const HIDDEN_VIEWPORT = { x: 0, y: 0, width: 1280, height: 800 }
 
 const lockedPartitions = new Set<string>()
 
@@ -21,7 +32,7 @@ function lockSession(partition: string): void {
   session.on('will-download', (event) => event.preventDefault())
 }
 
-export function registerBrowser(window: BrowserWindow): void {
+export function registerBrowser(window: BrowserWindow): BrowserTabs {
   const tabs = new Map<string, Tab>()
   const send = (event: BrowserEvent) => {
     if (!window.isDestroyed()) window.webContents.send('browser:event', event)
@@ -33,7 +44,7 @@ export function registerBrowser(window: BrowserWindow): void {
     const view = new WebContentsView({
       webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
     })
-    const tab = { view, projectId, openedOrigins: new Set<string>() }
+    const tab = { tabId, view, projectId, openedOrigins: new Set<string>() }
     const contents = view.webContents
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     const guard = (event: Electron.Event<{ url: string }>) => {
@@ -63,6 +74,7 @@ export function registerBrowser(window: BrowserWindow): void {
     contents.on('did-navigate-in-page', report)
     contents.on('page-title-updated', report)
     view.setVisible(false)
+    view.setBounds(HIDDEN_VIEWPORT)
     window.contentView.addChildView(view)
     tabs.set(tabId, tab)
     return tab
@@ -79,6 +91,7 @@ export function registerBrowser(window: BrowserWindow): void {
     if (!tab) return
     tabs.delete(tabId)
     window.contentView.removeChildView(tab.view)
+    if (tab.view.webContents.debugger.isAttached()) tab.view.webContents.debugger.detach()
     tab.view.webContents.close()
   }
 
@@ -116,4 +129,16 @@ export function registerBrowser(window: BrowserWindow): void {
 
   // Un renderer rechargé a perdu ses onglets : leurs vues ne doivent pas rester par-dessus.
   window.webContents.on('did-navigate', () => [...tabs.keys()].forEach(close))
+
+  return {
+    list: (projectId) => [...tabs.values()]
+      .filter((tab) => tab.projectId === projectId)
+      .map(({ tabId, view }) => ({ tabId, url: view.webContents.getURL(), title: view.webContents.getTitle() })),
+    tab: owned,
+    create(projectId, cwd, url) {
+      const tab = createTab(randomUUID(), projectId)
+      send({ type: 'opened', tabId: tab.tabId, projectId, cwd, url })
+      return tab
+    },
+  }
 }

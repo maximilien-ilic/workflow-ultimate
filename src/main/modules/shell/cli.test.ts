@@ -39,6 +39,41 @@ describe('parseCli', () => {
       .toEqual({ request: { command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'h1' } })
   })
 
+  it.each([
+    [['browser', 'tabs'], { command: 'browser.tabs', sessionId: 's1' }],
+    [['browser', 'open', 'http://localhost:3000/'], { command: 'browser.open', sessionId: 's1', url: 'http://localhost:3000/' }],
+    [['browser', 'open', 'http://localhost:3000/', '--tab', 'b1'], { command: 'browser.open', sessionId: 's1', url: 'http://localhost:3000/', tabId: 'b1' }],
+    [['browser', 'snapshot', 'b1'], { command: 'browser.snapshot', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'text', 'b1'], { command: 'browser.text', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'screenshot', 'b1'], { command: 'browser.screenshot', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'click', 'b1', '42'], { command: 'browser.click', sessionId: 's1', tabId: 'b1', ref: 42 }],
+    [['browser', 'type', 'b1', '42', '-h --texte'], { command: 'browser.type', sessionId: 's1', tabId: 'b1', ref: 42, text: '-h --texte' }],
+    [['browser', 'eval', 'b1', 'document.title'], { command: 'browser.eval', sessionId: 's1', tabId: 'b1', script: 'document.title' }],
+  ])('lit la commande du navigateur %j avec la session de l’agent', (args, request) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ request })
+  })
+
+  it.each([
+    [['browser']],
+    [['browser', 'tabs', 'extra']],
+    [['browser', 'open']],
+    [['browser', 'open', 'http://localhost/', '--other']],
+    [['browser', 'snapshot']],
+    [['browser', 'click', 'b1']],
+    [['browser', 'click', 'b1', 'x']],
+    [['browser', 'type', 'b1', '42']],
+    [['browser', 'eval', 'b1', '']],
+    [['browser', 'eval', 'b1', 'x'.repeat(10_001)]],
+    [['browser', 'close', 'b1']],
+  ])('refuse un usage invalide du navigateur (%j)', (args) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
+  })
+
+  it('exige WU_SESSION_ID pour le navigateur, et garde l’aide', () => {
+    expect(packaged('browser', 'tabs')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
+    expect(packaged('browser', '--help')).toEqual({ help: true })
+  })
+
   it('saute le script de l’appli en développement', () => {
     const argv = ['/usr/bin/electron', '--inspect=0', 'out/main/index.js', '--user-data-dir=/p', 'projects', 'list']
     expect(parseCli(argv, {}, true)).toEqual({ request: { command: 'projects.list' } })
