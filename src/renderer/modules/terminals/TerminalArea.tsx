@@ -102,13 +102,14 @@ function tabTitle(tab: Tab) {
 export const newTerminalShortcut = 'Ctrl+Shift+T'
 const tabShortcutsCount = 9
 
-export function TerminalArea({ selection, groups, visible, opacity, ligatures, emptyState }: {
+export function TerminalArea({ selection, groups, visible, opacity, ligatures, emptyState, onOpenLocalUrl }: {
   selection: WorktreeSelection | undefined
   groups: ProjectGroup[]
   visible: boolean
   opacity: number
   ligatures: boolean
   emptyState: ReactNode
+  onOpenLocalUrl: (cwd: string, url: string) => void
 }) {
   const { tabs, activeTab, focusRequest } = useSyncExternalStore(terminalStore.subscribe, terminalStore.get)
   useSyncExternalStore(agentStore.subscribe, agentStore.version) // re-rendu quand un agent change d'état
@@ -219,18 +220,18 @@ export function TerminalArea({ selection, groups, visible, opacity, ligatures, e
             </Tabs.Tab>
           ))}
         </Tabs.List>
-        {localUrl && (
+        {localUrl && activeCwd && (
           <div className="terminal-local-link">
             <button type="button" title={localUrl}
-              onClick={() => void window.wu.invoke('shell:openUrl', { url: localUrl })}>
+              onClick={() => onOpenLocalUrl(activeCwd, localUrl)}>
               Ouvrir {new URL(localUrl).host} dans le navigateur
             </button>
           </div>
         )}
-        {visiblePorts.length > 0 && (
+        {visiblePorts.length > 0 && activeCwd && (
           <div className="terminal-local-link" aria-label="Ports ouverts">
             {visiblePorts.map((port) => (
-              <button key={port} type="button" onClick={() => void window.wu.invoke('shell:openUrl', { url: `http://localhost:${port}` })}>
+              <button key={port} type="button" onClick={() => onOpenLocalUrl(activeCwd, `http://localhost:${port}`)}>
                 Ouvrir localhost:{port}
               </button>
             ))}

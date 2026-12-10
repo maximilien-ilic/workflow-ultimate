@@ -1,0 +1,98 @@
+import type { BrowserEvent } from '../../../shared/ipc'
+
+export type BrowserTab = {
+  id: string
+  cwd: string
+  projectId: string
+  url: string
+  title: string
+  canGoBack: boolean
+  canGoForward: boolean
+  blocked: string | null
+}
+
+const LOOPBACK_ADDRESS = /^(localhost|127\.0\.0\.1|\[::1\])([:/?#]|$)/i
+const WEB_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:'])
+
+// Adresse tapée par l'utilisateur → URL http(s). Sans schéma : http pour un serveur local, https sinon.
+export function addressToUrl(text: string): string | null {
+  const address = text.trim()
+  if (!address) return null
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(address) && !LOOPBACK_ADDRESS.test(address)
+    ? address
+    : `${LOOPBACK_ADDRESS.test(address) ? 'http' : 'https'}://${address}`
+  if (!URL.canParse(withScheme)) return null
+  const url = new URL(withScheme)
+  return WEB_PROTOCOLS.has(url.protocol) ? url.href : null
+}
+
+let tabs: BrowserTab[] = []
+let active = new Map<string, string>() // worktree → onglet affiché
+const listeners = new Set<() => void>()
+let revision = 0
+
+function commit(next: BrowserTab[], nextActive = active): void {
+  tabs = next
+  active = nextActive
+  revision += 1
+  listeners.forEach((listener) => listener())
+}
+
+function update(tabId: string, patch: Partial<BrowserTab>): void {
+  commit(tabs.map((tab) => (tab.id === tabId ? { ...tab, ...patch } : tab)))
+}
+
+function addTab(cwd: string, projectId: string, url: string): string {
+  const id = crypto.randomUUID()
+  const tab = { id, cwd, projectId, url, title: '', canGoBack: false, canGoForward: false, blocked: null }
+  commit([...tabs, tab], new Map(active).set(cwd, id))
+  return id
+}
+
+export const browserStore = {
+  subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  },
+  version: () => revision,
+  tabsOf: (cwd: string) => tabs.filter((tab) => tab.cwd === cwd),
+  activeOf: (cwd: string) => tabs.find((tab) => tab.id === active.get(cwd)),
+  newTab: (cwd: string, projectId: string) => addTab(cwd, projectId, ''),
+  open(cwd: string, projectId: string, url: string) {
+    const id = addTab(cwd, projectId, '')
+    browserStore.navigate(id, url)
+    return id
+  },
+  navigate(tabId: string, url: string) {
+    const tab = tabs.find(({ id }) => id === tabId)
+    if (!tab) return
+    update(tabId, { url, blocked: null })
+    void window.wu.invoke('browser:open', { tabId, projectId: tab.projectId, url })
+  },
+  select(cwd: string, tabId: string) {
+    commit(tabs, new Map(active).set(cwd, tabId))
+  },
+  close(tabId: string) {
+    const tab = tabs.find(({ id }) => id === tabId)
+    if (!tab) return
+    const siblings = browserStore.tabsOf(tab.cwd)
+    const position = siblings.indexOf(tab)
+    const remaining = siblings.filter(({ id }) => id !== tabId)
+    const neighbour = remaining[Math.min(position, remaining.length - 1)]
+    const nextActive = new Map(active)
+    if (active.get(tab.cwd) === tabId) {
+      if (neighbour) nextActive.set(tab.cwd, neighbour.id)
+      else nextActive.delete(tab.cwd)
+    }
+    commit(tabs.filter(({ id }) => id !== tabId), nextActive)
+    void window.wu.invoke('browser:close', { tabId })
+  },
+  apply(event: BrowserEvent) {
+    if (event.type === 'blocked') return update(event.tabId, { blocked: event.url })
+    const { url, title, canGoBack, canGoForward } = event
+    update(event.tabId, { url, title, canGoBack, canGoForward })
+  },
+  clear() {
+    commit([], new Map())
+  },
+}

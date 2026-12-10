@@ -27,6 +27,10 @@ const cleanupRules = {
 }
 const dimension = z.number().int().min(1).max(1000)
 export const otherAgentCliIds = ['gemini', 'opencode', 'aider'] as const
+const webUrl = z.url({ protocol: /^https?$/ }).max(4096)
+const pixels = z.number().int().min(0).max(100_000)
+const browserBounds = z.strictObject({ x: pixels, y: pixels, width: pixels, height: pixels })
+export const browserCommands = ['back', 'forward', 'reload'] as const
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pane'), id: z.uuid() }).strict(),
@@ -232,6 +236,11 @@ export const ipcRequestSchemas = {
   'shell:openUrl': z.object({ url: z.url({ protocol: /^https?$/ }).max(4096) }).strict(),
   // Mode Focus : terminal de la quête en cours, ou null à la sortie du mode.
   'shell:focusQuest': z.object({ terminalId: z.uuid().nullable() }).strict(),
+  // Navigateur intégré : un onglet = une vue web sandboxée, dans la session de son projet.
+  'browser:open': z.strictObject({ tabId: z.uuid(), projectId: z.uuid(), url: webUrl }),
+  'browser:command': z.strictObject({ tabId: z.uuid(), command: z.enum(browserCommands) }),
+  'browser:layout': z.strictObject({ tabId: z.uuid().nullable(), bounds: browserBounds }),
+  'browser:close': z.strictObject({ tabId: z.uuid() }),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -594,6 +603,10 @@ interface IpcResponses {
   'shell:kdePalette': KdePalette
   'shell:openUrl': null
   'shell:focusQuest': null
+  'browser:open': null
+  'browser:command': null
+  'browser:layout': null
+  'browser:close': null
   'agents:start': AgentSession
   'agents:availableCli': { id: (typeof otherAgentCliIds)[number]; command: string }[]
   'agents:launchCli': { pid: number; command: string }
@@ -690,6 +703,11 @@ export type TerminalEvent =
   | { type: 'error'; id: string; message: string }
   // Le pty-host a planté et redémarré : tous les terminaux ouverts sont perdus.
   | { type: 'host-restarted' }
+
+// Événements du navigateur intégré, sur le canal `browser:event`.
+export type BrowserEvent =
+  | { type: 'page'; tabId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean }
+  | { type: 'blocked'; tabId: string; url: string }
 
 export type ReviewGuardAlert = { path: string; reason: string }
 export type CommitProgress = { projectId: string; worktreePath: string; output: string }

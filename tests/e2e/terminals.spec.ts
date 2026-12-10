@@ -75,14 +75,9 @@ test('détecte un port TCP du terminal et ouvre son adresse locale', async () =>
     const port = Number((await text()).match(/PORT-(\d+)/)?.[1])
     await expect.poll(() => page.evaluate((id) => window.wu.invoke('terminal:ports', { id }), id)).toContain(port)
     await expect(page.getByRole('button', { name: `Ouvrir localhost:${port}` })).toBeVisible()
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('shell:openUrl')
-      ipcMain.handle('shell:openUrl', (_event, { url }: { url: string }) => {
-        ;(globalThis as typeof globalThis & { openedUrl?: string }).openedUrl = url
-      })
-    })
     await page.getByRole('button', { name: `Ouvrir localhost:${port}` }).click()
-    expect(await app.evaluate(() => (globalThis as typeof globalThis & { openedUrl?: string }).openedUrl)).toBe(`http://localhost:${port}`)
+    await expect(page.getByRole('region', { name: 'Navigateur' }).getByRole('textbox', { name: 'Adresse' }))
+      .toHaveValue(`http://localhost:${port}`)
   } finally {
     await app.close()
   }

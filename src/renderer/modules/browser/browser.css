@@ -1,0 +1,29 @@
+.browser-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+  padding: 10px;
+}
+.browser-view[hidden] { display: none; }
+.browser-tabs, .browser-toolbar, .browser-blocked {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+.browser-tabs { overflow-x: auto; }
+.browser-tabs > button {
+  flex: none;
+  max-inline-size: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-tabs > [aria-pressed='true'] { border-color: var(--accent); }
+.browser-toolbar input { flex: 1; min-width: 0; }
+.browser-blocked { justify-content: space-between; color: var(--warn); }
+.browser-blocked strong { overflow-wrap: anywhere; }
+.browser-viewport { position: relative; flex: 1; min-height: 0; }
+.browser-message { color: var(--muted); }

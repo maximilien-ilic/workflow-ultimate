@@ -13,6 +13,8 @@ import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
+import { BrowserView } from './modules/browser/BrowserView'
+import { browserStore } from './modules/browser/browser-store'
 import { AgentSidebar } from './modules/agents/AgentSidebar'
 import { ThemeWorkspace } from './modules/shell/ThemeEditor'
 import { agentStore, startAgent } from './modules/agents/agent-store'
@@ -104,6 +106,15 @@ export function App() {
     }
     showPage('diff')
   }, [groups, select, showPage])
+  const showBrowser = useCallback(() => showPage('browser'), [showPage])
+  // Serveur local vu dans un terminal : ouvert dans le navigateur intégré du worktree, sinon dans celui du système.
+  const openLocalUrl = useCallback((cwd: string, url: string) => {
+    const project = groups.find(({ worktrees }) => worktrees.some(({ path }) => path === cwd))?.project
+    if (!project) return void window.wu.invoke('shell:openUrl', { url })
+    select(cwd)
+    browserStore.open(cwd, project.id, url)
+    showBrowser()
+  }, [groups, select, showBrowser])
   const discoverCommands = useCallback(async () => {
     const targets = workspaceChoices(groups).map(({ key, path, projectId, title }) => ({
       id: encodeURIComponent(key),
@@ -197,11 +208,13 @@ export function App() {
       <div className="atelier-workspace" hidden={page !== 'atelier' || homeOpen}>
         {terminalLayoutReady && <TerminalArea selection={selection} groups={groups}
           opacity={shellSettings.appearance.terminalOpacity}
-          ligatures={shellSettings.appearance.ligatures} visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home} />}
+          ligatures={shellSettings.appearance.ligatures} visible={page === 'atelier' && !homeOpen} emptyState={homeOpen ? null : home}
+          onOpenLocalUrl={openLocalUrl} />}
         <AgentLaunchCommands selection={selection} refresh={refresh} />
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
+      <BrowserView active={page === 'browser'} onOpen={showBrowser} selection={selection} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} />
       {page === 'mission' && <Mission key={`mission:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}
