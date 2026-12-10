@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { addressToUrl, browserStore } from './browser-store'
+
+const projectId = '123e4567-e89b-42d3-a456-426614174000'
+const invoke = vi.fn(async () => null)
+vi.stubGlobal('window', { wu: { invoke } })
+
+beforeEach(() => {
+  browserStore.clear()
+  invoke.mockClear()
+})
+
+describe('adresse saisie', () => {
+  it.each([
+    ['localhost:5173', 'http://localhost:5173/'],
+    ['127.0.0.1:3000/app', 'http://127.0.0.1:3000/app'],
+    ['[::1]:8080', 'http://[::1]:8080/'],
+    ['example.com/docs', 'https://example.com/docs'],
+    ['  http://example.com  ', 'http://example.com/'],
+  ])('%s → %s', (text, url) => {
+    expect(addressToUrl(text)).toBe(url)
+  })
+
+  it.each(['', 'javascript:alert(1)', 'file:///etc/passwd', 'ftp://example.com/'])('refuse « %s »', (text) => {
+    expect(addressToUrl(text)).toBeNull()
+  })
+})
+
+describe('onglets par worktree', () => {
+  it('ouvre une URL dans un nouvel onglet actif du worktree', () => {
+    const id = browserStore.open('/a', projectId, 'http://localhost:5173/')
+    expect(browserStore.tabsOf('/a')).toMatchObject([{ id, url: 'http://localhost:5173/', projectId }])
+    expect(browserStore.activeOf('/a')?.id).toBe(id)
+    expect(browserStore.tabsOf('/b')).toEqual([])
+    expect(invoke).toHaveBeenCalledWith('browser:open', { tabId: id, projectId, url: 'http://localhost:5173/' })
+  })
+
+  it('garde plusieurs onglets et active le voisin à la fermeture', () => {
+    const first = browserStore.open('/a', projectId, 'http://localhost:1/')
+    browserStore.open('/b', projectId, 'http://localhost:9/')
+    const second = browserStore.open('/a', projectId, 'http://localhost:2/')
+    const third = browserStore.open('/a', projectId, 'http://localhost:3/')
+    browserStore.select('/a', second)
+    browserStore.close(second)
+    expect(browserStore.tabsOf('/a').map(({ id }) => id)).toEqual([first, third])
+    expect(browserStore.activeOf('/a')?.id).toBe(third)
+    browserStore.close(third)
+    expect(browserStore.activeOf('/a')?.id).toBe(first)
+    expect(invoke).toHaveBeenCalledWith('browser:close', { tabId: second, projectId })
+  })
+
+  it('un nouvel onglet vide n’ouvre rien avant la saisie d’une adresse', () => {
+    const id = browserStore.newTab('/a', projectId)
+    expect(invoke).not.toHaveBeenCalled()
+    browserStore.navigate(id, 'http://localhost:3000/')
+    expect(browserStore.activeOf('/a')).toMatchObject({ id, url: 'http://localhost:3000/' })
+    expect(invoke).toHaveBeenCalledWith('browser:open', { tabId: id, projectId, url: 'http://localhost:3000/' })
+  })
+
+  it('applique les événements de page et de blocage', () => {
+    const id = browserStore.open('/a', projectId, 'http://localhost:3000/')
+    browserStore.apply({ type: 'blocked', tabId: id, url: 'https://tracker.test/' })
+    expect(browserStore.activeOf('/a')?.blocked).toBe('https://tracker.test/')
+    browserStore.apply({ type: 'page', tabId: id, url: 'http://localhost:3000/x', title: 'X', canGoBack: true, canGoForward: false })
+    expect(browserStore.activeOf('/a')).toMatchObject({ url: 'http://localhost:3000/x', title: 'X', canGoBack: true })
+    browserStore.navigate(id, 'http://localhost:3000/y')
+    expect(browserStore.activeOf('/a')?.blocked).toBeNull()
+  })
+})

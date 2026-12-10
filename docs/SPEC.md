@@ -32,12 +32,12 @@ Les ids des modules sont stables : les tickets, les branches et les specs de mod
 | `prompts` | Évaluation locale de la taille d'une tâche, table taille → modèle et effort par agent, crédits connus | `shell`, `agents` |
 | `knowledge` | Carte graphify d'un projet : construction à la demande, reconstruction en arrière-plan après une PR fusionnée, ouverture | `shell`, `projects`, `orchestration` |
 | `memory` | Coffre Markdown facultatif par projet, recherche locale et validation des propositions | `projects`, `agents` |
+| `browser` | Navigateur intégré : onglets par worktree, vues web sandboxées, une session par projet | `shell`, `projects` |
 | `palette` | Palette de commandes (Ctrl+Shift+P) : chaque action de l'appli y est exposée | `shell` (chaque module y enregistre ses commandes) |
 
 Ordre de construction : `shell` → `projects`, `terminals`, `palette` → `agents` → `review` → `orchestration` → `knowledge`.
 
-Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur intégré),
-`automations` (tâches planifiées), `learning`, `plugins` (API d'extension).
+Le module `browser` fait partie du périmètre actuel : navigateur intégré sandboxé, accès aux origines localhost et aux URL ouvertes explicitement par l'utilisateur. Modules prévus **après la v1** (ne pas coder avant) : `automations` (tâches planifiées), `learning`, `plugins` (API d'extension).
 
 ## 3. Fonctionnalités v1 et critères d'acceptation
 
@@ -79,8 +79,8 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Plusieurs terminaux par worktree, en onglets et en splits horizontaux/verticaux.
 - « Nouveau terminal » dans la palette et Ctrl+Maj+T ouvrent un onglet dans le dossier de l’onglet actif ou, sans onglet, dans le worktree sélectionné.
 - Rendu GPU (addon WebGL de xterm.js), liens cliquables, recherche dans le scrollback, avec un repli si le GPU est indisponible. La prise en charge des images Sixel et iTerm est reportée après la v1.
-- Quand un terminal affiche une URL locale (`http(s)://localhost`, `127.0.0.1` ou `[::1]`, avec un port), l'appli garde la dernière par worktree et propose un bouton « Ouvrir <hôte:port> dans le navigateur » sous les onglets. Après vérification du frame demandeur, `shell:openUrl` ouvre directement les URL sans identifiants vers une origine autorisée ou vers l'un de ces trois hôtes locaux écrits littéralement dans l'autorité. Une confirmation est requise dans les autres cas.
-- Les ports TCP en écoute des processus des terminaux ouverts (et de leurs descendants) sont lus dans `/proc` et proposés sous les onglets avec un bouton d'ouverture vers `localhost:<port>`.
+- Quand un terminal affiche une URL locale (`http(s)://localhost`, `127.0.0.1` ou `[::1]`, avec un port), l'appli garde la dernière par worktree et propose un bouton « Ouvrir <hôte:port> dans le navigateur » sous les onglets, qui l'ouvre dans le navigateur intégré du worktree (le navigateur du système pour un dossier hors projet). Après vérification du frame demandeur, `shell:openUrl` ouvre directement les URL sans identifiants vers une origine autorisée ou vers l'un de ces trois hôtes locaux écrits littéralement dans l'autorité. Une confirmation est requise dans les autres cas.
+- Les ports TCP en écoute des processus des terminaux ouverts (et de leurs descendants) sont lus dans `/proc` et proposés sous les onglets avec un bouton qui ouvre `localhost:<port>` dans le navigateur intégré du worktree.
 - L'appli sauvegarde jusqu'à 10 000 lignes par terminal toutes les cinq secondes quand le contenu change et à la fermeture de la fenêtre. Elle restaure les onglets et splits, affiche « session restaurée » et ouvre un nouveau shell dans le dernier dossier sauvegardé. Les fichiers d'historique (permissions 0600) sont supprimés quand on ferme leur volet.
 
 ### agents
@@ -172,6 +172,11 @@ Modules prévus **après la v1** (ne pas coder avant) : `browser` (navigateur in
 - Une seule construction à la fois dans toute l’appli. Deux demandes manuelles pour le même projet partagent la construction en file ou en cours. Les reconstructions automatiques partagent une demande encore en file et récupèrent la source au démarrage.
 - Quand une PR liée à une tâche passe à MERGED (détecté par le suivi des tâches), la carte du projet est reconstruite en arrière-plan avec `nice -n 19`, depuis une copie temporaire de la branche par défaut récupérée depuis `origin`, seulement si elle existe déjà. Un échec est journalisé sans alerte.
 - Ouvrir la carte lance `graph.html` dans le navigateur système (`GRAPH_REPORT.md` à défaut). Sans carte, l'appli demande de la construire.
+
+### browser
+- Page « Navigateur » : plusieurs onglets par worktree, barre d'adresse, précédent, suivant, recharger. Chaque onglet est une `WebContentsView` sans preload, avec `sandbox`, `contextIsolation` et sans `nodeIntegration`, dans la session persistante `persist:browser-<projectId>` de son projet.
+- Origines autorisées : `localhost`, `127.0.0.1`, `[::1]` et les origines des adresses ouvertes explicitement par l'utilisateur dans l'onglet. Toute autre navigation ou redirection, de n'importe quel frame, est bloquée et signalée avec « Ouvrir ici ». Popups, permissions et téléchargements sont refusés.
+- Le main garde la table onglet → projet et ignore toute requête `browser:*` pour un onglet inconnu ou ouvert par un autre projet. La vue web est masquée tant qu'un dialogue ou un menu de l'appli est ouvert. Échap et les raccourcis Ctrl+Maj tapés dans la page sont rejoués dans l'appli.
 
 ### palette
 - Ctrl+Shift+P ouvre la palette ; recherche floue sur les commandes, projets, worktrees, sessions et tâches.

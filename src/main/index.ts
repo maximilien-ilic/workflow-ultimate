@@ -13,6 +13,7 @@ import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
 import { registerBriefing } from './modules/agents/briefing'
+import { registerBrowser } from './modules/browser/views'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { registerAgentCliHandlers } from './modules/agents/cli'
@@ -216,6 +217,7 @@ async function startWhenReady(): Promise<void> {
     })
   })
   const window = createMainWindow()
+  registerBrowser(window)
   const onAgentStateChange = registerAgentDesktop(window, publishNtfy, projectName, projectIdentity)
   const reminders = createReminders({
     db,
