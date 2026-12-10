@@ -57,7 +57,7 @@ export function WorkerPanel({ workers, tasks, setWorkers, setError }: {
                 </li>
               ))}
             </ol>
-            {worker.open || worker.status === 'running' ? (
+            {worker.status === 'running' ? (
               <button type="button" onClick={() => act(window.wu.invoke('workers:stop', { id: worker.id }))}>Arrêter le worker</button>
             ) : (
               <button type="button" onClick={() => act(window.wu.invoke('workers:retry', { id: worker.id }))}>Relancer le worker</button>

@@ -60,7 +60,7 @@ it('démarre un worker sur une tâche dans le worktree de sa branche', async () 
   expect(deps.dispatch).toHaveBeenCalledWith(expect.objectContaining({ projectId: PROJECT, id: 1, agent: 'claude-code' }), owner)
   expect(worker).toEqual({
     id: expect.any(Number), taskId: 1, agent: 'claude-code', branch: 'feat/1-tache', worktreePath: WORKTREE,
-    status: 'running', open: false, attempts: [{ id: expect.any(Number), sessionId: 's1', status: 'running', startedAt: expect.any(Number) }],
+    status: 'running', attempts: [{ id: expect.any(Number), sessionId: 's1', status: 'running', startedAt: expect.any(Number) }],
   })
 })
 
@@ -107,7 +107,6 @@ it('arrête un worker qui a fini son tour mais dont l’agent reste ouvert', asy
   const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
   workers.onSessionState(state('s1', 'done'))
   deps.isOpen.mockReturnValue(true)
-  expect(workers.list(PROJECT)[0]).toEqual(expect.objectContaining({ status: 'done', open: true }))
 
   workers.stop(worker!.id)
   expect(deps.kill).toHaveBeenCalledWith(terminals[0])
@@ -145,14 +144,31 @@ it('relance Codex sans thread connu dans une nouvelle session du même worktree'
   expect(db.prepare('SELECT agent_session_id AS id FROM tasks WHERE id = 1').get()).toEqual({ id: 's2' })
 })
 
-it('refuse de relancer un worker en cours ou dont la session est encore ouverte', async () => {
+it('refuse de relancer un worker en cours', async () => {
   const workers = create()
   const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
   await expect(workers.retry(worker!.id, owner)).rejects.toThrow(/Arrêtez/)
+  expect(deps.resume).not.toHaveBeenCalled()
+})
+
+it('relance un essai terminé dont le terminal reste ouvert après l’avoir fermé', async () => {
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
   workers.onSessionState(state('s1', 'done'))
   deps.isOpen.mockReturnValue(true)
-  await expect(workers.retry(worker!.id, owner)).rejects.toThrow(/Arrêtez/)
+
+  const retried = workers.retry(worker!.id, owner)
+  expect(deps.kill).toHaveBeenCalledWith(terminals[0])
+  await Promise.resolve()
   expect(deps.resume).not.toHaveBeenCalled()
+  // Le processus tué sort en erreur : l'essai terminé le reste.
+  deps.isOpen.mockReturnValue(false)
+  workers.onSessionState(state('s1', 'error'))
+  workers.onExit(terminals[0]!)
+
+  const [after] = await retried
+  expect(deps.resume).toHaveBeenCalledWith('s1', expect.anything(), owner)
+  expect(after!.attempts.map(({ status }) => status)).toEqual(['done', 'running'])
 })
 
 it('marque en échec les essais interrompus par le redémarrage de l’appli', async () => {

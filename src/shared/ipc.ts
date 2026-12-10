@@ -480,7 +480,7 @@ export type RecipeRun = {
 }
 export type WorkerStatus = 'running' | 'stopped' | 'done' | 'failed'
 export type WorkerAttempt = { id: number; sessionId: string; status: WorkerStatus; startedAt: number }
-// `status` : celui du dernier essai ; `open` : son agent tourne encore (même après la fin de son tour).
+// `status` : celui du dernier essai.
 export type Worker = {
   id: number
   taskId: number
@@ -488,7 +488,6 @@ export type Worker = {
   branch: string
   worktreePath: string
   status: WorkerStatus
-  open: boolean
   attempts: WorkerAttempt[]
 }
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
