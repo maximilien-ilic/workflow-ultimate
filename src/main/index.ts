@@ -38,6 +38,8 @@ import { startPtyHost } from './modules/terminals/pty-host'
 import { readNtfySettings, readReminders, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
+import { parseCli, runCli, type CliInvocation } from './modules/shell/cli'
+import { cliHandlers, startCliSocket } from './modules/shell/cli-server'
 import { startupSandboxError } from './modules/shell/startup-sandbox'
 import { createMainWindow } from './modules/shell/window'
 
@@ -51,6 +53,7 @@ const projectIdentity = async (cwd: string): Promise<ProjectIdentity> => {
   return { id: gitDir, name: basename(root), path: root }
 }
 const publishNtfy = createNtfyPublisher(readNtfySettings, projectName)
+const cliInvocation = parseCli(process.argv, process.env, Boolean(process.defaultApp))
 const sandboxError = startupSandboxError(app.isPackaged, app.commandLine.hasSwitch('no-sandbox'))
 if (sandboxError) {
   console.error(sandboxError)
@@ -67,10 +70,23 @@ if (sandboxError) {
     console.error(`Impossible d’installer le lanceur : ${String(error)}`)
     app.exit(1)
   }
+} else if (cliInvocation) {
+  void runCliCommand(cliInvocation)
 } else if (registerSingleInstance()) {
   start()
 } else {
   app.exit(0)
+}
+
+// La CLI ne prend pas le verrou d'instance unique : elle interroge l'instance lancée sur son socket et sort.
+async function runCliCommand(invocation: CliInvocation): Promise<void> {
+  const socketPath = await profileSocketPath('cli').catch(() => '')
+  const code = await runCli(invocation, socketPath, {
+    stdout: (text) => process.stdout.write(text + '\n'),
+    stderr: (text) => process.stderr.write(text + '\n'),
+  })
+  // Une écriture vide rappelle quand tout ce qui la précède est écrit : rien n'est coupé à la sortie.
+  process.stdout.write('', () => process.stderr.write('', () => app.exit(code)))
 }
 
 function start(): void {
@@ -173,6 +189,10 @@ async function startWhenReady(): Promise<void> {
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
+  const cliSocket = await profileSocketPath('cli')
+    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents }), console.warn))
+    .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))
+
   // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
   let closing = false
   let readyToQuit = false
@@ -184,6 +204,7 @@ async function startWhenReady(): Promise<void> {
     tasks.close()
     recipes.close()
     void socket?.close()
+    void cliSocket?.close()
     const quotaStopped = scheduling.stop()
     const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
     void Promise.race([quotaStopped, quitAnyway]).finally(() => {

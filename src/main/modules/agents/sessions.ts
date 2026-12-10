@@ -67,6 +67,8 @@ export type AgentSessions = {
   start(request: IpcRequest<'agents:start'>, owner: WebContents): Promise<AgentSession>
   // Pour le socket : seule une session lancée dans cette exécution accepte des événements.
   sessionAgent(sessionId: string): AgentKind | undefined
+  // Pour la CLI : la session vivante dont le hook porte cet identifiant (WU_SESSION_ID).
+  sessionByHook(hookId: string): AgentSession | undefined
   onSocketEvent(event: AgentSocketEvent): void
   reviewAuthor(sessionId: string, cwd: string, owner: WebContents): AgentKind
   writeReview(sessionId: string, cwd: string, owner: WebContents, message: string): Promise<void>
@@ -517,6 +519,11 @@ export function registerAgentHandlers(
     writePrompt,
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
+    sessionByHook: (hookId) => {
+      const id = byHook.get(hookId)?.id
+      const saved = id ? row(id) : undefined
+      return saved && toSession(saved)
+    },
     sessionAgent: (id) => {
       if (pendingCodexIds.has(id) || lateCodexProposals.has(id)) return 'codex'
       return byHook.get(id)?.agent

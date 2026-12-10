@@ -8,6 +8,7 @@ const BASE = {
   GH_TOKEN: 'gh-token',
   GITHUB_TOKEN: 'github-token',
   DISPLAY: ':0',
+  XAUTHORITY: '/run/user/1000/xauth_abc',
   WAYLAND_DISPLAY: 'wayland-0',
   DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/bus',
   XDG_RUNTIME_DIR: '/run/user/1000',

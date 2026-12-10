@@ -1,0 +1,63 @@
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { _electron, expect } from '@playwright/test'
+import { electronOptions, test } from './electron-profile'
+
+const exec = promisify(execFile)
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+// shortcut: le runner Ubuntu de la CI ne peut pas initialiser le sandbox Chromium ; en local, le sandbox
+// reste actif (AGENTS.md). Retirer le flag quand le runner le pourra.
+const noSandbox = process.env['CI'] ? ['--no-sandbox'] : []
+
+test('la CLI interroge l’instance unique en JSON, et donne son contexte à un agent', async ({ profileDir }) => {
+  // Chaque appel de la CLI démarre un processus Electron.
+  test.setTimeout(120_000)
+  const repo = join(profileDir, 'proj')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
+
+  // Le faux agent lance la CLI depuis son terminal, avec l'environnement que l'appli lui donne.
+  const agent = join(profileDir, 'agent')
+  const contextFile = join(profileDir, 'context.json')
+  const options = electronOptions(profileDir, { WU_CLAUDE_BIN: agent })
+  const app = await _electron.launch(options)
+  const executable = await app.evaluate(() => process.execPath)
+  // Chemin absolu du script : le faux agent tourne dans le dépôt du projet.
+  const cliArgs = [...noSandbox, ...options.args.map((arg) => (arg.endsWith('.js') ? resolve(arg) : arg))]
+  const cli = (...args: string[]) => exec(executable, [...cliArgs, ...args], { env: options.env, timeout: 30_000 })
+  const command = [executable, ...cliArgs, 'context'].map(quote).join(' ')
+  // Le journal de Chromium va sur la sortie d'erreur : seule la sortie standard est du JSON.
+  writeFileSync(agent, `#!/bin/sh\n${command} > ${quote(contextFile)} 2> ${quote(contextFile + '.err')}\nexec sleep 60\n`, { mode: 0o700 })
+
+  try {
+    const page = await app.firstWindow()
+    const project = await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+
+    const projects = await cli('projects', 'list')
+    expect(JSON.parse(projects.stdout)).toEqual([project])
+    const worktrees = await cli('worktrees', 'list', '--project', project.id)
+    expect(JSON.parse(worktrees.stdout)).toEqual([{ projectId: project.id, path: repo, branch: 'main', main: true }])
+    expect(JSON.parse((await cli('tasks', 'list')).stdout)).toEqual([])
+    expect((await cli('--help')).stdout).toContain('Usage : workflow-ultimate <commande>')
+    await expect(cli('tasks', 'list', '--project', 'inconnu')).rejects.toMatchObject({ code: 1, stderr: /not_found/ })
+    await expect(cli('context')).rejects.toMatchObject({ code: 2, stderr: /WU_SESSION_ID/ })
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    // Le fichier est créé par la redirection avant la fin de la commande : on attend un JSON complet.
+    const readContext = () => existsSync(contextFile) ? readFileSync(contextFile, 'utf8') : ''
+    await expect.poll(readContext, { timeout: 30_000 }).toMatch(/\}\s*$/)
+    const context = JSON.parse(readContext())
+    expect(context).toMatchObject({ session: { agent: 'claude-code', cwd: repo }, project, task: null })
+    const terminals = JSON.parse((await cli('terminals', 'list')).stdout)
+    expect(terminals).toEqual([expect.objectContaining({ id: context.session.terminalId, cwd: repo })])
+  } finally {
+    await app.close()
+  }
+
+  await expect(cli('projects', 'list')).rejects.toMatchObject({ code: 1, stderr: /pas lancé/ })
+})

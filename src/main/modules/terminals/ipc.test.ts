@@ -77,6 +77,22 @@ it('signale un terminal vivant ouvert dans un worktree ou un de ses sous-dossier
   expect(terminals.hasOpenTerminal('/wt/vivant')).toBe(false)
 })
 
+it('liste les terminaux ouverts avec leur dossier et leur processus', async () => {
+  const host = Object.assign(new EventEmitter(), { send: vi.fn() })
+  const terminals = registerTerminalHandlers({ events: host, send: host.send } as never)
+  const event = { sender: { send: vi.fn(), isDestroyed: () => false }, senderFrame: { url: rendererUrl(), parent: null } }
+  const id = crypto.randomUUID()
+  const started = handlers.get('terminal:create')!(event, { id, cwd: '/wt/a', cols: 80, rows: 24 })
+  host.emit('event', { type: 'spawned', id, pid: 42 })
+  await started
+
+  expect(terminals.list()).toEqual([{ id, cwd: '/wt/a', pid: 42 }])
+  host.emit('event', { type: 'exit', id, exitCode: 0 })
+  expect(terminals.list()).toEqual([{ id, cwd: '/wt/a', pid: null }])
+  host.emit('event', { type: 'closed', id })
+  expect(terminals.list()).toEqual([])
+})
+
 it('reconnaît un terminal ouvert par un lien symbolique ou un chemin non normalisé', async ({ onTestFinished }) => {
   const root = mkdtempSync(join(tmpdir(), 'wu-terminal-'))
   onTestFinished(() => rmSync(root, { recursive: true, force: true }))

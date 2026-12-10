@@ -6,6 +6,7 @@ const AGENT_ENV_NAMES = new Set([
   'PATH',
   'HOME',
   'DISPLAY',
+  'XAUTHORITY', // sans lui, DISPLAY ne suffit pas sous X11 (Plasma X11, xvfb) : la CLI de l'appli ne démarre pas
   'WAYLAND_DISPLAY',
   'DBUS_SESSION_BUS_ADDRESS',
   'LANG',

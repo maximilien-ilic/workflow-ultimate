@@ -57,3 +57,12 @@ it('réserve un socket distinct pour chaque profil dans le dossier runtime priv�
   expect(dirname(second)).toBe(directory)
   expect(first).not.toBe(second)
 })
+
+it('réserve au même profil un socket CLI distinct du socket des agents', async () => {
+  vi.stubEnv('XDG_RUNTIME_DIR', directory)
+  const agents = await profileSocketPath()
+  const cli = await profileSocketPath('cli')
+
+  expect(dirname(cli)).toBe(directory)
+  expect(cli).toBe(agents.replace(/\.sock$/, '-cli.sock'))
+})

@@ -147,7 +147,7 @@ function acceptLines(client: Socket, onLine: (line: string) => void, warn: (mess
       if (!discarding) {
         bytes += end - start
         if (bytes > maxLineBytes) {
-          warn('Ligne du socket agents trop longue (maximum 64 Kio)')
+          warn('Ligne du socket trop longue (maximum 64 Kio)')
           fragments = []
           discarding = true
         } else if (end > start) {
@@ -162,54 +162,33 @@ function acceptLines(client: Socket, onLine: (line: string) => void, warn: (mess
       start = newline + 1
     }
   })
-  client.on('error', () => warn('Erreur de connexion au socket agents'))
+  client.on('error', () => warn('Erreur de connexion au socket'))
 }
 
-export async function startAgentSocket(options: SocketOptions): Promise<AgentSocket> {
-  const path = options.path ?? (await agentSocketPath())
-  const warn = options.warn ?? console.warn
+// Socket Unix privé (dossier 0700, socket 0600) qui lit des lignes JSON ; partagé avec la CLI (shell).
+export async function servePrivateSocket(
+  path: string,
+  onLine: (line: string, client: Socket) => void,
+  warn: (message: string) => void,
+): Promise<AgentSocket> {
   if (!isAbsolute(path) || Buffer.byteLength(path) > maxSocketPathBytes) {
-    throw new Error('Chemin du socket agents invalide (absolu, 107 octets au plus)')
+    throw new Error('Chemin du socket invalide (absolu, 107 octets au plus)')
   }
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const directory = await realpath(dirname(path))
   if (!isPrivateDirectory(await stat(directory))) {
     throw new Error(
-      `Le dossier du socket agents doit être privé et appartenir à l’utilisateur (${directory})`,
+      `Le dossier du socket doit être privé et appartenir à l’utilisateur (${directory})`,
     )
   }
   const endpoint = join(directory, basename(path))
-  if (Buffer.byteLength(endpoint) > maxSocketPathBytes) throw new Error('Chemin réel du socket agents trop long')
+  if (Buffer.byteLength(endpoint) > maxSocketPathBytes) throw new Error('Chemin réel du socket trop long')
 
   const clients = new Set<Socket>()
   const server = createServer((client) => {
     clients.add(client)
     client.on('close', () => clients.delete(client))
-    acceptLines(
-      client,
-      (line) => {
-        let raw: unknown
-        try {
-          raw = JSON.parse(line)
-        } catch {
-          warn('JSON invalide sur le socket agents')
-          return
-        }
-        const parsed = envelope.safeParse(raw)
-        if (!parsed.success) {
-          warn('Événement invalide sur le socket agents')
-          return
-        }
-
-        const event = parsed.data
-        if (options.sessionAgent(event.sessionId) !== event.agent) {
-          warn('Événement du socket agents ignoré (session inconnue ou agent différent)')
-          return
-        }
-        options.onEvent(event)
-      },
-      warn,
-    )
+    acceptLines(client, (line) => onLine(line, client), warn)
   })
 
   let closing: Promise<void> | undefined
@@ -233,7 +212,7 @@ export async function startAgentSocket(options: SocketOptions): Promise<AgentSoc
       await listen(server, endpoint)
     }
 
-    server.on('error', () => warn('Erreur du serveur de socket agents'))
+    server.on('error', () => warn('Erreur du serveur de socket'))
     try {
       chmodSync(endpoint, 0o600)
     } catch (error) {
@@ -245,4 +224,30 @@ export async function startAgentSocket(options: SocketOptions): Promise<AgentSoc
   }
 
   return { path, close: stop }
+}
+
+export async function startAgentSocket(options: SocketOptions): Promise<AgentSocket> {
+  const path = options.path ?? (await agentSocketPath())
+  const warn = options.warn ?? console.warn
+  return servePrivateSocket(path, (line) => {
+    let raw: unknown
+    try {
+      raw = JSON.parse(line)
+    } catch {
+      warn('JSON invalide sur le socket agents')
+      return
+    }
+    const parsed = envelope.safeParse(raw)
+    if (!parsed.success) {
+      warn('Événement invalide sur le socket agents')
+      return
+    }
+
+    const event = parsed.data
+    if (options.sessionAgent(event.sessionId) !== event.agent) {
+      warn('Événement du socket agents ignoré (session inconnue ou agent différent)')
+      return
+    }
+    options.onEvent(event)
+  }, warn)
 }

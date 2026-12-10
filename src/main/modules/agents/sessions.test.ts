@@ -181,6 +181,17 @@ it('publie la transition avec le terminal associé et ignore les états répét�
   )
 })
 
+it('retrouve la session vivante d’un identifiant de hook, et rien après la fin du processus', async () => {
+  spawn.mockResolvedValue(1)
+  const terminalId = crypto.randomUUID()
+  const { id } = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size }) as { id: string }
+
+  expect(agents.sessionByHook(id)).toMatchObject({ id, cwd: dir, agent: 'claude-code', terminalId })
+  expect(agents.sessionByHook(crypto.randomUUID())).toBeUndefined()
+  terminalExited(terminalId, 0)
+  expect(agents.sessionByHook(id)).toBeUndefined()
+})
+
 it('nettoie une session terminée et permet sa reprise si le callback desktop échoue', async () => {
   spawn.mockResolvedValue(1)
   const terminalId = crypto.randomUUID()
