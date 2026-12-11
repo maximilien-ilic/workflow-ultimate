@@ -42,7 +42,8 @@ async function reasonsFor(repo: string, base: string, worktree: Worktree, rules:
 }
 
 async function candidateFor(repo: string, base: string, worktree: Worktree, rules: CleanupRules, now: number) {
-  if (worktree.main || !worktree.branch || `refs/heads/${worktree.branch}` === base) return null
+  const baseBranch = base.replace(/^refs\/(?:remotes\/origin|heads)\//, '')
+  if (worktree.main || !worktree.branch || worktree.branch === baseBranch) return null
   const reasons = await reasonsFor(repo, base, worktree, rules, now)
   if (reasons.length === 0) return null
   const dirtyFiles = await dirtyFileCount(worktree.path)
