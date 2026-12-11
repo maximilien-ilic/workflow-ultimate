@@ -223,6 +223,11 @@ done
     expect(await inView(app, origin, 'window.clicked === true')).toBe(false)
     await expect(form.locator('code')).toHaveText('#save')
     await form.getByRole('textbox', { name: 'Note' }).fill('Bouton trop criard')
+    await browser.getByRole('button', { name: 'Nouvel onglet' }).click()
+    await expect(form).toBeHidden()
+    await browser.getByRole('button', { name: 'Note', exact: true }).click()
+    await expect(form).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Note' })).toHaveValue('Bouton trop criard')
     await form.getByRole('button', { name: /^Envoyer à Claude Code/ }).click()
     await expect(browser.getByRole('status')).toContainText('Note envoyée')
 

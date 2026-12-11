@@ -31,6 +31,7 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
 
   function toggle() {
     if (picking) return cancel()
+    if (picked) return
     if (!tab) return
     const ref = { tabId: tab.id, projectId: tab.projectId }
     setPicking(ref)
@@ -42,7 +43,7 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
 
   return {
     picking: Boolean(picking),
-    picked: picked && picked.tabId === tab?.id ? picked : null,
+    picked,
     status,
     toggle,
     close(message = '') {
@@ -63,10 +64,11 @@ function useWorktreeAgents(cwd: string) {
   return agentStore.openPanes().map(([, info]) => info).filter((info) => !info.exited && ids.has(info.sessionId))
 }
 
-export function ElementNoteForm({ picked, cwd, onClose }: {
+export function ElementNoteForm({ picked, cwd, onClose, hidden = false }: {
   picked: { tabId: string; element: PickedElement }
   cwd: string
   onClose: (status?: string) => void
+  hidden?: boolean
 }) {
   const agents = useWorktreeAgents(cwd)
   const [note, setNote] = useState('')
@@ -92,7 +94,7 @@ export function ElementNoteForm({ picked, cwd, onClose }: {
   }
 
   return (
-    <form className="browser-note" aria-label="Note sur un élément" onSubmit={(event) => void send(event)}>
+    <form hidden={hidden} className="browser-note" aria-label="Note sur un élément" onSubmit={(event) => void send(event)}>
       <code title={picked.element.selector}>{picked.element.selector}</code>
       <textarea aria-label="Note" rows={3} maxLength={MAX_NOTE_LENGTH} autoFocus value={note}
         onChange={(event) => setNote(event.target.value)} />

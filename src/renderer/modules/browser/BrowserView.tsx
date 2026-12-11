@@ -120,7 +120,7 @@ export function BrowserView({ active, onOpen, selection }: {
         {(pick.picking || pick.status) && (
           <p className="browser-message" role="status">{pick.picking ? MESSAGE_PICKING : pick.status}</p>
         )}
-        {pick.picked && <ElementNoteForm key={pick.picked.element.capture} picked={pick.picked} cwd={cwd} onClose={pick.close} />}
+        {pick.picked && <ElementNoteForm picked={pick.picked} cwd={cwd} onClose={pick.close} hidden={pick.picked.tabId !== tab?.id} />}
         <div ref={viewport} className="browser-viewport">
           {!tab?.url && <p className="browser-message">{MESSAGE_EMPTY}</p>}
         </div>
