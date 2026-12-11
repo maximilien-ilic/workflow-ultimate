@@ -1,0 +1,33 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import type { AgentSession } from '../../../shared/ipc'
+import { noAgentAccounts, type AgentAccounts } from '../../../shared/settings'
+
+type Agent = AgentSession['agent']
+
+let accounts = noAgentAccounts
+const listeners = new Set<() => void>()
+
+export function setAccounts(next: AgentAccounts): void {
+  accounts = next
+  listeners.forEach((listener) => listener())
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+export function useAccounts(): AgentAccounts {
+  useEffect(() => {
+    window.wu.invoke('agents:accounts', {}).then(setAccounts, () => {})
+  }, [])
+  return useSyncExternalStore(subscribe, () => accounts)
+}
+
+// Valeur d'un <select> qui mélange les comptes des deux agents ; '' : compte par défaut du CLI.
+export const accountChoice = (agent: Agent, id: string) => `${agent}:${id}`
+
+// Un compte supprimé depuis le choix n'est plus proposé : l'agent garde son compte par défaut.
+export function launchAccount(choice: string, agent: Agent, declared: AgentAccounts): string | undefined {
+  return declared[agent].find(({ id }) => accountChoice(agent, id) === choice)?.id
+}

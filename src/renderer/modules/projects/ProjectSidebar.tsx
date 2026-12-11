@@ -4,6 +4,8 @@ import { iconSize } from '../shell/icon-size'
 import { agentLabel } from '../../../shared/agent-label'
 import type { AgentSession, PickResult, Project } from '../../../shared/ipc'
 import { startAgentTab } from '../agents/agent-store'
+import { launchAccount, useAccounts } from '../agents/account-store'
+import { AccountSelect } from '../agents/AccountSettings'
 import { LaunchSizeSelect, resolveLaunchChoice, type LaunchSize } from '../prompts/launch-size'
 import { terminalStore } from '../terminals/terminal-store'
 import { ProjectActionsMenu } from './ProjectActionsMenu'
@@ -45,6 +47,8 @@ export function ProjectSidebar({ workspace, picker }: {
   const [messages, setMessages] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [launchSize, setLaunchSize] = useState<LaunchSize>('')
+  const [account, setAccount] = useState('')
+  const accounts = useAccounts()
   const [busy, setBusy] = useState(false)
   const [removal, setRemoval] = useState<{ target: WorktreeSelection; files: number }>()
   const confirmation = useRef<HTMLDialogElement>(null)
@@ -225,7 +229,7 @@ export function ProjectSidebar({ workspace, picker }: {
     if (!selected || !label) return
     const cwd = selected.worktree.path
     void run(async () => {
-      await startAgentTab(cwd, label, agent, await resolveLaunchChoice(agent, launchSize))
+      await startAgentTab(cwd, label, agent, await resolveLaunchChoice(agent, launchSize), launchAccount(account, agent, accounts))
       await refresh()
     })
   }
@@ -330,6 +334,7 @@ export function ProjectSidebar({ workspace, picker }: {
             <Boxes size={iconSize.medium} aria-hidden="true" />
           </button>
           <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
+          <AccountSelect value={account} onChange={setAccount} disabled={busy} />
           {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>

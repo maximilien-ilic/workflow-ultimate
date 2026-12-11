@@ -1112,3 +1112,58 @@ describe('hooks désactivés par projet', () => {
     expect(writeConfirmed).not.toHaveBeenCalled()
   })
 })
+
+describe('compte choisi au lancement', () => {
+  const account = '3b241101-e2bb-4255-8caf-4136c566a962'
+  const accountEnv = vi.fn((agent: string, id: string) => ({ [agent === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR']: join(dir, id) }))
+  const credits = { reportClaude: vi.fn(), claudeStatusLineIsUsers: vi.fn() }
+  let exited: (terminalId: string, code: number) => void
+  beforeEach(() => {
+    spawn.mockResolvedValue(1)
+    accountEnv.mockClear()
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onOutput: () => {}, onExit: (listener) => { exited = listener }, onUserInput: () => {}, holdInput, appendNotice },
+      {
+        notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', managedSettings: managedSettings(),
+        bins: { 'claude-code': 'claude', codex: 'codex' }, accountEnv, credits,
+      },
+    )
+  })
+  const env = () => spawn.mock.lastCall![0].env as Record<string, string>
+
+  it('lance le CLI avec le dossier du compte, le garde en base et le reprend avec le même compte', async () => {
+    const terminalId = crypto.randomUUID()
+    const session = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', account, ...size })
+    expect(session).toMatchObject({ account })
+    expect(accountEnv).toHaveBeenLastCalledWith('claude-code', account)
+    expect(env()['CLAUDE_CONFIG_DIR']).toBe(join(dir, account))
+    expect(agents.usesAccount(account)).toBe(true)
+    exited(terminalId, 0)
+    expect(agents.usesAccount(account)).toBe(false)
+    await call('agents:resume', { sessionId: (session as { id: string }).id, terminalId: crypto.randomUUID(), ...size })
+    expect(env()['CLAUDE_CONFIG_DIR']).toBe(join(dir, account))
+  })
+
+  it('lit la barre d’état de l’utilisateur dans le dossier du compte', async () => {
+    writeFileSync(join(claudeConfig, 'settings.json'), '{"statusLine":{}}')
+    await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', account, ...size })
+    expect(credits.claudeStatusLineIsUsers).not.toHaveBeenCalled()
+    expect(JSON.stringify(spawn.mock.lastCall![0].args)).toContain('rate-limits')
+  })
+
+  it('garde le compte par défaut du CLI sans choix', async () => {
+    const session = await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', ...size })
+    expect(session).not.toHaveProperty('account')
+    expect(accountEnv).not.toHaveBeenCalled()
+    expect(env()).not.toHaveProperty('CODEX_HOME')
+  })
+
+  it('n’enregistre aucune session quand le compte est refusé', async () => {
+    accountEnv.mockImplementationOnce(() => { throw new Error('Compte inconnu') })
+    await expect(call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', account, ...size }))
+      .rejects.toThrow('Compte inconnu')
+    expect(spawn).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT count(*) AS n FROM agent_sessions').get()).toEqual({ n: 0 })
+  })
+})

@@ -21,6 +21,7 @@ import { registerAgentCliHandlers } from './modules/agents/cli'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { projectHooks } from './modules/agents/project-hooks'
+import { accountEnv, registerAccountHandlers } from './modules/agents/accounts'
 import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { projectWorkspaces, registerProjectHandlers, registerWorktreeCleanup, registerWorktreeRemoval } from './modules/projects/ipc'
@@ -148,6 +149,7 @@ async function startWhenReady(): Promise<void> {
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
     disabledHooks: projectHooks(db),
+    accountEnv,
     captureCheckpoint: async (sessionId) => {
       const worktreePath = await checkpointAfterTurn(db, sessionId)
       if (worktreePath && !window.isDestroyed()) window.webContents.send('checkpoints:changed', worktreePath)
@@ -170,6 +172,7 @@ async function startWhenReady(): Promise<void> {
     bins: agentBins,
   })
   registerAgentCliHandlers(terminals)
+  registerAccountHandlers(agents.usesAccount)
   const worktreeActivity = { hasActiveTurn: agents.hasActiveTurn, hasOpenTerminal: terminals.hasOpenTerminal }
   registerWorktreeRemoval(db, worktreeActivity)
   registerWorktreeCleanup(db, worktreeActivity)

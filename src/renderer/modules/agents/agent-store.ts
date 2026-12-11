@@ -201,30 +201,31 @@ export function requestAgentStart(
   agent: AgentSession['agent'],
   prompt?: string,
   choice?: LaunchChoice,
+  account?: string, // compte déclaré pour cet agent ; absent, le compte par défaut du CLI
 ): Promise<AgentSession> {
-  return window.wu.invoke('agents:start', { terminalId, cwd, agent, prompt, ...choice, ...agentTerminalSize })
+  return window.wu.invoke('agents:start', { terminalId, cwd, agent, prompt, ...choice, account, ...agentTerminalSize })
 }
 
 // Lance un agent dans un nouveau terminal ; renvoie l'id du terminal à ouvrir dans un onglet.
 export async function startAgent(
   cwd: string,
   title: string,
-  opts: { agent?: AgentSession['agent']; resumeOf?: string; prompt?: string; choice?: LaunchChoice } = {},
+  opts: { agent?: AgentSession['agent']; resumeOf?: string; prompt?: string; choice?: LaunchChoice; account?: string } = {},
 ): Promise<string> {
   const { agent = 'claude-code', resumeOf } = opts
   const terminalId = crypto.randomUUID()
   const session = resumeOf
     ? await window.wu.invoke('agents:resume', { sessionId: resumeOf, terminalId, ...agentTerminalSize })
-    : await requestAgentStart(terminalId, cwd, agent, opts.prompt, opts.choice)
+    : await requestAgentStart(terminalId, cwd, agent, opts.prompt, opts.choice, opts.account)
   agentStore.started(terminalId, { sessionId: session.id, agent: session.agent, title: resumeOf ? resumedTitle(title) : title }, session.state)
   return terminalId
 }
 
 export async function startAgentTab(
-  cwd: string, label: string, agent: AgentSession['agent'], choice?: LaunchChoice,
+  cwd: string, label: string, agent: AgentSession['agent'], choice?: LaunchChoice, account?: string,
 ): Promise<void> {
   const title = `${agentLabel[agent]} · ${label}`
-  const terminalId = await startAgent(cwd, title, { agent, choice })
+  const terminalId = await startAgent(cwd, title, { agent, choice, account })
   terminalStore.openAttachedTab(cwd, title, terminalId, true)
 }
 
