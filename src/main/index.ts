@@ -13,6 +13,7 @@ import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
 import { registerBriefing } from './modules/agents/briefing'
+import { registerElementPick } from './modules/browser/pick'
 import { registerBrowser } from './modules/browser/views'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
@@ -197,6 +198,7 @@ async function startWhenReady(): Promise<void> {
   // ready-to-show doit trouver son écouteur.
   const window = createMainWindow()
   const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
+  registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
   const cliSocket = profileSocketPath('cli')
     .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))

@@ -25,5 +25,9 @@
 .browser-toolbar input { flex: 1; min-width: 0; }
 .browser-blocked { justify-content: space-between; color: var(--warn); }
 .browser-blocked strong { overflow-wrap: anywhere; }
+.browser-toolbar > [aria-pressed='true'] { border-color: var(--accent); }
+.browser-note { display: flex; flex: none; flex-direction: column; gap: 4px; }
+.browser-note code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.browser-note > div { display: flex; gap: 4px; justify-content: flex-end; }
 .browser-viewport { position: relative; flex: 1; min-height: 0; }
 .browser-message { color: var(--muted); }

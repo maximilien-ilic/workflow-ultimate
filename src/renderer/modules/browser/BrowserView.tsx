@@ -1,16 +1,18 @@
-import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, MessageSquarePlus, Plus, RotateCw, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { registerCommand } from '../palette/commands'
 import type { WorktreeSelection } from '../projects/workspace'
 import { Button, Input } from '../shell/design-primitives'
 import { iconSize } from '../shell/icon-size'
 import type { browserCommands } from '../../../shared/ipc'
+import { ElementNoteForm, useElementPick } from './ElementNote'
 import { addressToUrl, browserStore, type BrowserTab } from './browser-store'
 import { replayKey, useAppOverlayOpen } from './overlay'
 import './browser.css'
 
 const MESSAGE_NO_WORKTREE = 'Sélectionnez un worktree dans la barre latérale.'
 const MESSAGE_EMPTY = 'Saisissez une adresse : les serveurs locaux et les adresses que vous ouvrez sont autorisés.'
+const MESSAGE_PICKING = 'Cliquez un élément de la page (Échap pour annuler).'
 const MESSAGE_INVALID = 'Adresse invalide : seules les adresses http et https s’ouvrent ici.'
 
 const tabLabel = (tab: BrowserTab) => tab.title || tab.url || 'Nouvel onglet'
@@ -58,6 +60,7 @@ export function BrowserView({ active, onOpen, selection }: {
   const tab = cwd ? browserStore.activeOf(cwd) : undefined
   const shown = active && !overlayOpen && tab?.url ? tab : undefined
   usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
+  const pick = useElementPick(tab, shown?.id)
   const command = (name: (typeof browserCommands)[number]) =>
     tab && void window.wu.invoke('browser:command', { tabId: tab.id, projectId: tab.projectId, command: name })
 
@@ -99,6 +102,10 @@ export function BrowserView({ active, onOpen, selection }: {
           <Input name="address" aria-label="Adresse" defaultValue={tab?.url} placeholder="localhost:5173"
             spellCheck={false} autoComplete="off" />
           <Button type="submit">Ouvrir</Button>
+          <Button aria-label="Annoter un élément" title="Annoter un élément de la page" aria-pressed={pick.picking}
+            disabled={!tab?.url} onClick={pick.toggle}>
+            <MessageSquarePlus aria-hidden="true" size={iconSize.small} />
+          </Button>
           <Button aria-label="Fermer l’onglet" disabled={!tab} onClick={() => tab && browserStore.close(tab.id)}>
             <X aria-hidden="true" size={iconSize.small} />
           </Button>
@@ -110,6 +117,10 @@ export function BrowserView({ active, onOpen, selection }: {
             <Button onClick={() => browserStore.navigate(tab.id, tab.blocked!)}>Ouvrir ici</Button>
           </p>
         )}
+        {(pick.picking || pick.status) && (
+          <p className="browser-message" role="status">{pick.picking ? MESSAGE_PICKING : pick.status}</p>
+        )}
+        {pick.picked && <ElementNoteForm key={pick.picked.element.capture} picked={pick.picked} cwd={cwd} onClose={pick.close} />}
         <div ref={viewport} className="browser-viewport">
           {!tab?.url && <p className="browser-message">{MESSAGE_EMPTY}</p>}
         </div>
