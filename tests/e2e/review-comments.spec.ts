@@ -172,7 +172,7 @@ test('transmet les constats et les commentaires utilisateur ensemble sur demande
   writeFileSync(reviewer, `#!/bin/sh
 [ "$1" = exec ] || exit 1
 [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
-[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = 'config-factice' ] || exit 3
+[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = '${join(dir, 'codex')}' ] || exit 3
 cat >/dev/null
 printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression simulée","blocking":true},{"path":"a.txt","line":4,"side":"after","body":"Hors du diff","blocking":false}]'
 `, { mode: 0o700 })
