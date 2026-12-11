@@ -40,6 +40,13 @@ it('préfère la branche lue dans l’état Git, y compris un HEAD détaché', (
   expect(replaceWorktreeSnapshot(next, 'project', [detached, linked])).toBe(next)
 })
 
+it('propose chaque worktree lié à la même URL', () => {
+  const link = { projectId: 'project', worktreePath: '/linked', url: 'https://github.com/o/r/issues/3' }
+  const found = linkChoices(groups, [link, { ...link, worktreePath: '/repo' }])
+  expect(found.map(({ path }) => path)).toEqual(['/linked', '/repo'])
+  expect(new Set(found.map(({ id }) => id)).size).toBe(2)
+})
+
 it('retrouve le workspace d’un lien par son URL ou dépôt#numéro, et ignore un worktree disparu', () => {
   const url = 'https://github.com/o/r/pull/12'
   const link = { projectId: 'project', worktreePath: '/linked', url }

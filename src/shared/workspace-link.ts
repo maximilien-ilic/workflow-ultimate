@@ -5,6 +5,7 @@ const LINK_PATH = /^\/([\w-]+)\/([\w.-]+)\/(pull|issues)\/([1-9]\d*)(?:\/.*)?$/
 
 // Forme canonique (sans onglet, requête ni ancre), ou null si ce n'est pas une PR ou une issue GitHub.
 export function parseGithubLink(input: string): string | null {
+  if (input.length > MAX_LINK_URL_LENGTH) return null
   const url = URL.parse(input.trim())
   if (!url || url.protocol !== 'https:' || url.host !== 'github.com' || url.username || url.password) return null
   const match = LINK_PATH.exec(url.pathname)
