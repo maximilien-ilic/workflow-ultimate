@@ -1,3 +1,4 @@
+import { MAX_LINK_URL_LENGTH } from './workspace-link'
 import type { MemoryConfig, MemoryView } from './memory'
 import { z } from 'zod'
 import type { EveningReview, MorningBriefing } from './briefing'
@@ -144,6 +145,7 @@ const reviewGuardTarget = z.object({
   worktreePath: absolutePath,
   paths: z.array(z.string().min(1).max(4096)).min(1).max(1000).optional(),
 }).strict()
+const linkTarget = { projectId: z.uuid(), path: absolutePath, url: z.string().min(1).max(MAX_LINK_URL_LENGTH) }
 const reviewFileShape = { projectId: z.uuid(), worktreePath: absolutePath, path: z.string().min(1).max(4096) }
 const checkpointTarget = z.strictObject({ projectId: z.uuid(), worktreePath: absolutePath, sessionId: z.uuid() })
 
@@ -222,6 +224,10 @@ export const ipcRequestSchemas = {
   'worktrees:cleanupPreview': z.strictObject(cleanupRules),
   // `paths` : la sélection confirmée ; le main recalcule les candidats et ignore tout autre chemin.
   'worktrees:cleanupRun': z.strictObject({ ...cleanupRules, paths: z.array(absolutePath).min(1).max(MAX_CLEANUP_PATHS) }),
+  // PR et issues liées à un workspace ; le main valide l'URL et le worktree.
+  'worktrees:links': z.strictObject({}),
+  'worktrees:link': z.strictObject(linkTarget),
+  'worktrees:unlink': z.strictObject(linkTarget),
   'terminal:create': z.object({ id: z.uuid(), cwd: absolutePath, cols: dimension, rows: dimension }).strict(),
   'terminal:write': z.object({ id: z.uuid(), data: z.string().max(65_536) }).strict(),
   'terminal:resize': z.object({ id: z.uuid(), cols: dimension, rows: dimension }).strict(),
@@ -494,6 +500,7 @@ export type KdePalette = {
   scheme?: 'light' | 'dark'
 }
 
+export type WorkspaceLink = { projectId: string; worktreePath: string; url: string }
 export type Worktree = { path: string; branch: string | null; main: boolean }
 export type GitStatus = {
   branch: string | null
@@ -646,6 +653,9 @@ interface IpcResponses {
   'worktrees:cleanupPreview': CleanupCandidate[]
   'worktrees:cleanupRun': CleanupReport
   'worktrees:remove': { removed: boolean; dirtyFiles: number }
+  'worktrees:links': WorkspaceLink[]
+  'worktrees:link': string
+  'worktrees:unlink': null
   'terminal:create': { pid: number }
   'terminal:write': null
   'terminal:resize': null

@@ -12,6 +12,7 @@ describe('parseCli', () => {
     [['projects', 'list'], { command: 'projects.list' }],
     [['terminals', 'list'], { command: 'terminals.list' }],
     [['worktrees', 'list'], { command: 'worktrees.list' }],
+    [['worktrees', 'find', 'https://github.com/o/r/pull/1'], { command: 'worktrees.find', url: 'https://github.com/o/r/pull/1' }],
     [['worktrees', 'list', '--project', 'p1'], { command: 'worktrees.list', projectId: 'p1' }],
     [['tasks', 'list', '--project=p1'], { command: 'tasks.list', projectId: 'p1' }],
     [['--enable-logging', 'tasks', 'list'], { command: 'tasks.list' }],
@@ -54,6 +55,8 @@ describe('parseCli', () => {
   })
 
   it.each([
+    [['worktrees', 'find']],
+    [['worktrees', 'find', 'a', 'b']],
     [['browser']],
     [['browser', 'tabs', 'extra']],
     [['browser', 'open']],

@@ -21,6 +21,7 @@ import {
   listWorktrees,
   removeWorktree,
 } from './worktrees'
+import { addLink, forgetLinks, listLinks, removeLink } from './workspace-links'
 
 export const projectWorkspaces = () => readAppSettings().orcaImport?.workspaces ?? defaultWorkspaces()
 
@@ -67,6 +68,7 @@ export function registerWorktreeRemoval(db: DatabaseSync, activity: WorktreeActi
     assertWorktreeIdle(path, activity)
     try {
       await removeWorktree(getProject(db, projectId).path, path, { force })
+      forgetLinks(db, [path])
       return { removed: true, dirtyFiles: 0 }
     } catch (error) {
       if (error instanceof DirtyWorktreeError) return { removed: false, dirtyFiles: error.files }
@@ -79,9 +81,11 @@ export function registerWorktreeCleanup(db: DatabaseSync, activity: WorktreeActi
   handle('worktrees:cleanupPreview', ({ projectId, merged, inactiveDays }) =>
     previewCleanup(getProject(db, projectId).path, { merged, inactiveDays }),
   )
-  handle('worktrees:cleanupRun', ({ projectId, merged, inactiveDays, paths }) =>
-    runCleanup(getProject(db, projectId).path, { merged, inactiveDays }, paths, activity),
-  )
+  handle('worktrees:cleanupRun', async ({ projectId, merged, inactiveDays, paths }) => {
+    const report = await runCleanup(getProject(db, projectId).path, { merged, inactiveDays }, paths, activity)
+    forgetLinks(db, report.removed)
+    return report
+  })
 }
 
 export function registerProjectHandlers(db: DatabaseSync): void {
@@ -126,6 +130,13 @@ export function registerProjectHandlers(db: DatabaseSync): void {
     const repo = repoOf(projectId)
     const branch = await issueBranch(repo, issue)
     return createWorktree(repo, projectWorkspaces(), { branch })
+  })
+
+  handle('worktrees:links', () => listLinks(db))
+  handle('worktrees:link', (target) => addLink(db, target))
+  handle('worktrees:unlink', (target) => {
+    removeLink(db, target)
+    return null
   })
 
   // Lecture seule : l'aperçu ne crée rien. L'application écrit sur une branche neuve, jamais dans le dépôt.
