@@ -35,6 +35,17 @@ describe('pty-host', () => {
     expect(events.at(-1)).toMatchObject({ type: 'exit', id: 't1', exitCode: 3 })
   })
 
+  it('écrit le code de sortie une seule fois après la sortie texte, en direct et au rejeu', async () => {
+    const { host, events, output, waitFor } = setup()
+    host.handle({ type: 'spawn', id: 't1', file: 'sh', args: ['-c', 'echo trace; exit 7'], ...base })
+    await waitFor(() => events.some((e) => e.type === 'exit'))
+    host.handle({ type: 'replay', id: 't1' })
+    const replayed = (events.at(-1) as { data: string }).data
+    expect(replayed).toBe(output('t1'))
+    expect(replayed).toMatch(/trace[\s\S]*\[processus terminé, code 7\]/)
+    expect(replayed.split('processus terminé')).toHaveLength(2)
+  })
+
   it('transmet ce qu’on écrit au shell', async () => {
     const { host, output, waitFor } = setup()
     host.handle({ type: 'spawn', id: 't1', file: 'sh', args: [], ...base })

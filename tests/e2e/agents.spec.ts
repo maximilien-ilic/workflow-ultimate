@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect, test, type Page } from '@playwright/test'
 import { electronOptions } from './electron-profile'
 
 let dir: string
@@ -11,39 +11,92 @@ test.beforeEach(() => {
 })
 test.afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-test('détecte un CLI tiers, le lance dans un terminal et affiche sa fin', async () => {
+// Un CLI tiers « gemini » de test, dans un projet prêt à le lancer depuis la palette.
+async function openWithOtherCli(script: string) {
   const repo = join(dir, 'proj')
   const bin = join(dir, 'bin')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q', repo])
   mkdirSync(bin)
   const cli = join(bin, 'gemini')
-  writeFileSync(cli, '#!/bin/sh\necho OTHER_CLI_RUNNING\nsleep 2\necho OTHER_CLI_FINISHED\n')
+  writeFileSync(cli, `#!/bin/sh\n${script}\n`)
   chmodSync(cli, 0o755)
   const app = await _electron.launch(electronOptions(dir, {
     PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`,
   }))
+  const page = await app.firstWindow()
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+  await page.reload()
+  await page.getByRole('treeitem', { name: 'master', exact: true }).click()
+  return { app, page, cli }
+}
+
+async function launchFromPalette(page: Page, cli: string) {
+  await page.keyboard.press('Control+Shift+P')
+  const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+  const search = palette.getByRole('combobox')
+  await search.fill('Lancer gemini')
+  await expect(palette.getByRole('option', { selected: true })).toContainText(cli)
+  await search.press('Enter')
+}
+
+// Texte du volet, une fois son onglet ouvert.
+async function otherCliText(page: Page, cli: string) {
+  await expect(page.getByRole('tab').filter({ hasText: cli })).toBeVisible()
+  const terminalId = await page.locator('.terminal-host').getAttribute('data-terminal-id')
+  return () => page.evaluate((id) =>
+    (window as unknown as { __wuTerminalText: (terminalId: string) => string }).__wuTerminalText(id!), terminalId)
+}
+
+// La sortie du CLI, puis son code, écrit une seule fois.
+async function expectEndAfter(text: () => Promise<string>, lastOutput: string, code: number) {
+  const end = `processus terminé, code ${code}`
+  await expect.poll(text).toContain(end)
+  const screen = await text()
+  expect(screen.split('processus terminé')).toHaveLength(2)
+  expect(screen).toContain(lastOutput)
+  expect(screen.indexOf(lastOutput)).toBeLessThan(screen.indexOf(end))
+}
+
+test('détecte un CLI tiers, le lance dans un terminal et affiche sa fin', async () => {
+  const { app, page, cli } = await openWithOtherCli('echo OTHER_CLI_RUNNING\nsleep 2\necho OTHER_CLI_FINISHED')
   try {
-    const page = await app.firstWindow()
     const available = await page.evaluate(() => window.wu.invoke('agents:availableCli', {}))
     expect(available).toContainEqual({ id: 'gemini', command: cli })
-    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
-    await page.reload()
-    await page.getByRole('treeitem', { name: 'master', exact: true }).click()
-    await page.keyboard.press('Control+Shift+P')
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
-    const search = palette.getByRole('combobox')
-    await search.fill('Lancer gemini')
-    await expect(palette.getByRole('option', { selected: true })).toContainText(cli)
-    await search.press('Enter')
-    const tab = page.getByRole('tab').filter({ hasText: cli })
-    await expect(tab).toBeVisible()
-    const terminalId = await page.locator('.terminal-host').getAttribute('data-terminal-id')
-    const terminalText = () => page.evaluate((id) =>
-      (window as unknown as { __wuTerminalText: (terminalId: string) => string }).__wuTerminalText(id!), terminalId)
+    await launchFromPalette(page, cli)
+    const terminalText = await otherCliText(page, cli)
     await expect.poll(terminalText).toContain('OTHER_CLI_RUNNING')
-    await expect.poll(terminalText).toContain('OTHER_CLI_FINISHED')
-    await expect.poll(terminalText).toContain('processus terminé, code 0')
+    await expectEndAfter(terminalText, 'OTHER_CLI_FINISHED', 0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('affiche la sortie et le code d’un CLI terminé avant le rattachement du volet', async () => {
+  const { app, page, cli } = await openWithOtherCli('echo OTHER_CLI_FAILED\nexit 7')
+  try {
+    // La réponse du lancement est retenue : l'onglet ne s'ouvre qu'après la sortie reçue par le renderer.
+    await app.evaluate(({ ipcMain }) => {
+      type Handler = (...args: unknown[]) => unknown
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+      const launch = handlers.get('agents:launchCli')!
+      const released = new Promise<void>((release) => Object.assign(globalThis, { releaseLaunch: release }))
+      handlers.set('agents:launchCli', async (...args) => {
+        const reply = await launch(...args)
+        await released
+        return reply
+      })
+    })
+    await page.evaluate(() => {
+      const exits: number[] = []
+      Object.assign(window, { exits })
+      window.wu.onTerminalEvent((event) => { if (event.type === 'exit') exits.push(event.exitCode) })
+    })
+    await launchFromPalette(page, cli)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { exits: number[] }).exits)).toEqual([7])
+    await expect(page.locator('.terminal-host')).toHaveCount(0)
+    await app.evaluate(() => (globalThis as unknown as { releaseLaunch: () => void }).releaseLaunch())
+    await expectEndAfter(await otherCliText(page, cli), 'OTHER_CLI_FAILED', 7)
   } finally {
     await app.close()
   }
