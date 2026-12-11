@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GitStatus, Project, Worktree } from '../../../shared/ipc'
+import { linkLabel } from '../../../shared/workspace-link'
+import type { GitStatus, Project, Worktree, WorkspaceLink } from '../../../shared/ipc'
 
 export type WorktreeSummary = Worktree & { status: GitStatus | null }
 export type ProjectGroup = { project: Project; worktrees: WorktreeSummary[]; error?: string }
@@ -22,7 +23,7 @@ const worktreePrefix = 'worktree:'
 const projectPrefix = 'project:'
 const statusIntervalMs = 2_000
 
-export type WorkspaceChoice = { key: string; title: string; projectId: string; path: string }
+export type WorkspaceChoice = { id?: string; key: string; title: string; projectId: string; path: string }
 
 export function workspaceChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
   return groups.flatMap(({ project, worktrees }) => {
@@ -37,6 +38,16 @@ export function workspaceChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
         path: worktree.path,
       })),
     ]
+  })
+}
+
+// Une entrée de palette par lien : l'URL ou `dépôt#numéro` retrouve le workspace. La clé reste celle du worktree.
+export function linkChoices(groups: ProjectGroup[], links: WorkspaceLink[]): WorkspaceChoice[] {
+  const choices = new Map(workspaceChoices(groups).map((choice) => [choice.key, choice]))
+  return links.flatMap(({ worktreePath, url }) => {
+    const choice = choices.get(`${worktreePrefix}${worktreePath}`)
+    if (!choice) return []
+    return [{ ...choice, id: `link:${worktreePath}:${url}`, title: `${choice.title} · ${linkLabel(url)} · ${url}` }]
   })
 }
 

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { GitStatus } from '../../../shared/ipc'
-import { replaceWorktreeSnapshot, type ProjectGroup, type WorktreeSummary } from './workspace'
+import { linkChoices, replaceWorktreeSnapshot, type ProjectGroup, type WorktreeSummary } from './workspace'
 
 const clean: GitStatus = {
   branch: 'main', shortSha: '1234567', modified: 0, staged: 0, untracked: 0, ahead: 0, behind: 0,
@@ -38,4 +38,12 @@ it('préfère la branche lue dans l’état Git, y compris un HEAD détaché', (
   const next = replaceWorktreeSnapshot(groups, 'project', [detached, linked])
   expect(next[0]?.worktrees[0]?.branch).toBeNull()
   expect(replaceWorktreeSnapshot(next, 'project', [detached, linked])).toBe(next)
+})
+
+it('retrouve le workspace d’un lien par son URL ou dépôt#numéro, et ignore un worktree disparu', () => {
+  const url = 'https://github.com/o/r/pull/12'
+  const link = { projectId: 'project', worktreePath: '/linked', url }
+  expect(linkChoices(groups, [link, { ...link, worktreePath: '/gone' }])).toEqual([
+    expect.objectContaining({ path: '/linked', key: 'worktree:/linked', title: `repo · topic · o/r#12 · ${url}` }),
+  ])
 })

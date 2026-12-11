@@ -97,3 +97,8 @@
   color: var(--error);
   border-block-end-color: var(--line);
 }
+
+.workspace-links { flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
+.workspace-links li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.workspace-links span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-actions input[name='url'] { min-width: 0; }
