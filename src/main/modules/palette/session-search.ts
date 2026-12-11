@@ -15,7 +15,7 @@ const CODEX_META_BYTES = 64 * 1024
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
-export type SearchRoots = { claude: string; codex: string; scrollback: string }
+export type SearchRoots = { claude: string; codex: string; scrollback: string; accounts?: string }
 type Candidate = { path: string; text: string }
 
 // Le journal stocke le texte échappé en JSON : on cherche aussi la forme échappée de la requête.
@@ -100,6 +100,25 @@ async function realDirectory(path: string): Promise<string> {
   return info?.isDirectory() ? realpath(path).catch(() => '') : ''
 }
 
+async function accountRoots(root: string, agent: string, directory: string): Promise<string[]> {
+  if (!root) return []
+  const accounts = await realDirectory(join(root, agent))
+  if (!accounts) return []
+  const entries = await readdir(accounts, { withFileTypes: true }).catch(() => [])
+  const paths = await Promise.all(entries.filter((entry) => entry.isDirectory())
+    .map((entry) => realDirectory(join(accounts, entry.name, directory))))
+  return paths.filter(Boolean)
+}
+
+function isWithinAny(roots: string[], path: string): boolean {
+  return roots.some((root) => isWithin(root, path))
+}
+
+function uniqueRoots(roots: string[]): string[] {
+  const unique = [...new Set(roots)]
+  return unique.filter((root) => !unique.some((parent) => parent !== root && isWithin(parent, root)))
+}
+
 function isWithin(root: string, path: string): boolean {
   if (!root || !isAbsolute(path)) return false
   const child = relative(root, path)
@@ -113,11 +132,12 @@ async function fileInfo(path: string) {
   if (info?.isFile()) return info
 }
 
-async function describe({ path, text }: Candidate, query: string, claude: string, codex: string): Promise<SessionHit | undefined> {
+async function describe({ path, text }: Candidate, query: string, claude: string[], codex: string[]): Promise<SessionHit | undefined> {
   const id = UUID.exec(basename(path))?.[0]
   if (!id || !path.endsWith('.jsonl')) return
-  const claudeJournal = isWithin(claude, path) && dirname(dirname(path)) === claude
-  if (!claudeJournal && !isWithin(codex, path)) return
+  const claudeRoot = claude.find((root) => isWithin(root, path) && dirname(dirname(path)) === root)
+  const claudeJournal = Boolean(claudeRoot)
+  if (!claudeJournal && !isWithinAny(codex, path)) return
   const info = await fileInfo(path)
   if (!info) return
   const date = info.mtime.toISOString()
@@ -181,11 +201,15 @@ export async function searchSessions(
   rg = 'rg',
   signal?: AbortSignal,
 ): Promise<SessionSearchResult> {
-  const [claude, codex, scrollback] = await Promise.all([
+  const [claudeDefault, codexDefault, scrollback, claudeAccounts, codexAccounts] = await Promise.all([
     realDirectory(roots.claude), realDirectory(roots.codex), realDirectory(roots.scrollback),
+    accountRoots(roots.accounts ?? '', 'claude-code', 'projects'),
+    accountRoots(roots.accounts ?? '', 'codex', 'sessions'),
   ])
+  const claude = [claudeDefault, ...claudeAccounts].filter(Boolean)
+  const codex = [codexDefault, ...codexAccounts].filter(Boolean)
   signal?.throwIfAborted()
-  const stdout = await runRipgrep(query, [claude, codex].filter(Boolean), rg, signal)
+  const stdout = await runRipgrep(query, uniqueRoots([...claude, ...codex]), rg, signal)
   signal?.throwIfAborted()
   if (stdout === 'missing') return { hits: [], unavailable: true }
   const hits: SessionHit[] = []
@@ -200,8 +224,18 @@ export async function searchSessions(
   return { hits: hits.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_RESULTS), unavailable: false }
 }
 
-export const sessionRoots = (home: string, scrollback: string): SearchRoots => ({
-  claude: join(home, '.claude', 'projects'),
-  codex: join(home, '.codex', 'sessions'),
-  scrollback,
-})
+export const sessionRoots = (
+  home: string,
+  scrollback: string,
+  env: NodeJS.ProcessEnv = process.env,
+  accounts?: string,
+): SearchRoots => {
+  const claudeConfig = env.CLAUDE_CONFIG_DIR ?? ''
+  const codexHome = env.CODEX_HOME ?? ''
+  return {
+    claude: join(isAbsolute(claudeConfig) ? claudeConfig : join(home, '.claude'), 'projects'),
+    codex: join(isAbsolute(codexHome) ? codexHome : join(home, '.codex'), 'sessions'),
+    scrollback,
+    accounts,
+  }
+}

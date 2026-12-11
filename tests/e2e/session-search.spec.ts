@@ -18,7 +18,7 @@ async function openSessionSearch(profileDir: string, bin: string, text: string) 
 }
 
 test('searches the CLI journals from the palette with a fake journal', async ({ profileDir }) => {
-  const journal = join(profileDir, 'home/.claude/projects/-home-x-demo', `${sessionId}.jsonl`)
+  const journal = join(profileDir, 'claude/projects/-home-x-demo', `${sessionId}.jsonl`)
   mkdirSync(join(journal, '..'), { recursive: true })
   const line = JSON.stringify({ cwd: '/home/x/demo', message: 'la migration a échoué' })
   writeFileSync(journal, `${line}\n`)
@@ -62,7 +62,7 @@ async function seedOldSession(profileDir: string) {
   const insert = db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'claude-code', ?, 'done', ?, ?)")
   insert.run(sessionId, profileDir, 1, 1)
   for (let at = 0; at < RECENT_SESSIONS; at++) insert.run(crypto.randomUUID(), profileDir, at + 2, at + 2)
-  const journal = join(profileDir, 'home/.claude/projects/-x-demo', `${sessionId}.jsonl`)
+  const journal = join(profileDir, 'claude/projects/-x-demo', `${sessionId}.jsonl`)
   mkdirSync(join(journal, '..'), { recursive: true })
   const line = JSON.stringify({ cwd: '/x/demo', message: 'la migration a échoué' })
   writeFileSync(journal, `${line}\n`)

@@ -1,6 +1,8 @@
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { SessionHit, SessionSearchResult } from '../../../shared/ipc'
+import { appDirectory } from '../shell/paths'
 import { handle } from '../shell/ipc'
 import { searchSessions, sessionRoots } from './session-search'
 
@@ -15,7 +17,7 @@ export function linkSessions(db: DatabaseSync, hits: SessionHit[]): SessionHit[]
 }
 
 export function registerSessionSearch(db: DatabaseSync, scrollbackDirectory: string) {
-  const roots = sessionRoots(homedir(), scrollbackDirectory)
+  const roots = sessionRoots(homedir(), scrollbackDirectory, process.env, join(appDirectory('data'), 'accounts'))
   let active: { controller: AbortController; result: Promise<SessionSearchResult> } | undefined
   handle('palette:searchSessions', async ({ query }) => {
     active?.controller.abort()
