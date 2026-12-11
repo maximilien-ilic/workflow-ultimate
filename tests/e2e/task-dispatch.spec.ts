@@ -145,8 +145,8 @@ test('n’envoie pas le prompt sur l’écran de confiance du dossier, puis l’
 test('rejoue le prompt non envoyé si le terminal est ouvert après l’échec du faux CLI', async () => {
   const { app, page, projectId } = await launchTaskProject(undefined, { WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent') })
   try {
-    mkdirSync(join(dir, 'home/.claude'), { recursive: true })
-    writeFileSync(join(dir, 'home/.claude/settings.json'), JSON.stringify({ disableAllHooks: true }))
+    mkdirSync(join(dir, 'claude'), { recursive: true })
+    writeFileSync(join(dir, 'claude/settings.json'), JSON.stringify({ disableAllHooks: true }))
     const [task] = await page.evaluate(
       (id) => window.wu.invoke('tasks:create', { projectId: id, title: 'Prompt à récupérer', body: 'Texte multiligne\nà copier' }),
       projectId,
