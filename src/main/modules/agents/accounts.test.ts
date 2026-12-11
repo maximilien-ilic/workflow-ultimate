@@ -66,6 +66,23 @@ it('garde le compte et son dossier intact quand l’écriture des réglages éch
   expect(call('agents:accounts', {}).codex).toEqual([account])
 })
 
+it('retire le compte et nomme son dossier quand son effacement échoue', () => {
+  const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
+  const directory = accountEnv('codex', account!.id).CODEX_HOME!
+  const locked = join(directory, 'verrouille')
+  mkdirSync(locked)
+  writeFileSync(join(locked, 'auth.json'), 'connexion')
+  chmodSync(locked, READ_ONLY)
+  try {
+    expect(() => call('agents:removeAccount', { agent: 'codex', id: account!.id }))
+      .toThrow(`Compte retiré, mais son dossier ${directory} n’a pas pu être effacé : supprimez-le à la main.`)
+  } finally {
+    chmodSync(locked, PRIVATE_MODE)
+  }
+  expect(call('agents:accounts', {}).codex).toEqual([])
+  expect(existsSync(join(locked, 'auth.json'))).toBe(true)
+})
+
 it('refuse de supprimer un compte qu’une session ouverte utilise', () => {
   const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
   const directory = accountEnv('codex', account!.id).CODEX_HOME!

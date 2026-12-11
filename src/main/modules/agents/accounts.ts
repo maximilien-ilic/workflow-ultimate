@@ -59,7 +59,12 @@ export function registerAccountHandlers(inUse: (id: string) => boolean): void {
     // Réglages d'abord : s'ils échouent, le compte reste déclaré avec sa connexion.
     const accounts = updateAgentAccounts((saved) => ({ ...saved, [agent]: saved[agent].filter((account) => account.id !== id) }))
     // shortcut: un lien posé entre la vérification et rmSync n'est pas vu, à durcir si un autre processus écrit dans le profil.
-    rmSync(directory, { recursive: true, force: true })
+    // shortcut: un échec ici laisse un dossier orphelin, à nettoyer au démarrage si besoin.
+    try {
+      rmSync(directory, { recursive: true, force: true })
+    } catch (cause) {
+      throw new Error(`Compte retiré, mais son dossier ${directory} n’a pas pu être effacé : supprimez-le à la main.`, { cause })
+    }
     return accounts
   })
 }
