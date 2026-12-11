@@ -218,3 +218,18 @@ it('ne laisse pas une question supprimée toucher les suivantes', async () => {
   runs.reply('s5', { messageId: 2, answer: 'R' })
   expect(await asked).toEqual({ id: 2, status: 'answered', answer: 'R' })
 })
+
+it('ne réattribue pas l’id d’une question supprimée, même après un redémarrage', async () => {
+  const runs = withRun()
+  for (const question of ['Un', 'Deux']) void runs.ask('s1', { to: 'human', question, timeoutSeconds: 30 }).catch(() => {})
+  await vi.advanceTimersByTimeAsync(0)
+  removeProject(db, PROJECT)
+  const restarted = create()
+  addProject()
+  for (const n of [4, 5]) addWorker(n)
+  restarted.create({ projectId: PROJECT, title: 'Neuf', workerIds: [4, 5] })
+  void restarted.ask('s4', { to: 'human', question: 'Après', timeoutSeconds: 30 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(restarted.list(PROJECT)[0]!.messages.map(({ id }) => id)).toEqual([3])
+  expect(() => restarted.answer({ messageId: 2, answer: 'vieux' })).toThrow(/inconnue/)
+})
