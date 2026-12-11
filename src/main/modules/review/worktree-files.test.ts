@@ -53,6 +53,36 @@ it('signale un fichier binaire sans son contenu', async () => {
   expect(await readWorktreeFile(repo, 'img.bin')).toMatchObject({ binary: true, content: '' })
 })
 
+it('refuse les octets UTF-8 invalides sans les modifier', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.from([0x61, 0x80, 0x62])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: true, content: '' })
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'edited', read.fingerprint)).rejects.toThrow()
+  expect(readFileSync(path)).toEqual(bytes)
+})
+
+it('refuse un NUL après le bloc échantillonné sans modifier les octets', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.concat([Buffer.alloc(8000, 0x61), Buffer.from([0, 0x62])])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: true, content: '' })
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'edited', read.fingerprint)).rejects.toThrow()
+  expect(readFileSync(path)).toEqual(bytes)
+})
+
+it('lit et enregistre UTF-8 accentué', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const initial = 'café\n'
+  writeFileSync(path, initial)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: false, content: initial })
+  await writeWorktreeFile(repo, 'src/a.ts', 'été\n', read.fingerprint)
+  expect(readFileSync(path)).toEqual(Buffer.from('été\n'))
+})
+
 it('refuse un chemin hors du worktree, dans .git ou un lien symbolique', async () => {
   symlinkSync('/etc/hostname', join(repo, 'lien'))
   await expect(readWorktreeFile(repo, '../x')).rejects.toThrow('hors du worktree')
