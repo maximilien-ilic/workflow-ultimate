@@ -143,7 +143,10 @@ describe('parseCli', () => {
     expect(packaged(...args)).toEqual({ help: true })
   })
 
-  it.each([[[]], [['--action', 'window.show']], [['--action=projects']], [['/home/u/fichier']], [['--no-sandbox']]])(
+  it.each([
+    [[]], [['--action', 'window.show']], [['--action=projects']], [['/home/u/fichier']], [['--no-sandbox']],
+    [['file:///home/u/f']], [['https://example.com']], [['/home/u/projet', '--no-sandbox']], [['/a', '/b']], [['.']],
+  ])(
     'laisse démarrer l’appli sans commande (%j)',
     (args) => expect(packaged(...args)).toBeNull(),
   )
