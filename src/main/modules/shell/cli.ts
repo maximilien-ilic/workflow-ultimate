@@ -103,8 +103,9 @@ Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
   window.show, window.toggle, agents.quick-launch, agents.next-waiting, agents.overview
 
 Sans session graphique (SSH) : utilisez le même profil et XDG_RUNTIME_DIR que l'instance ouverte.
-Le socket est sous $XDG_RUNTIME_DIR/workflow-ultimate/ si le dossier est privé et valide ;
-sinon sous $XDG_STATE_HOME/workflow-ultimate/agent.sock (ou ~/.local/state/workflow-ultimate/agent.sock).
+Le socket est sous $XDG_RUNTIME_DIR/workflow-ultimate-<profil>-cli.sock si le dossier est privé,
+valide et que le chemin ne dépasse pas 107 octets ; sinon sous
+$XDG_STATE_HOME/workflow-ultimate/agent-<profil>-cli.sock (ou ~/.local/state/workflow-ultimate/agent-<profil>-cli.sock).
 Si SSH ne transmet pas XDG_RUNTIME_DIR, passez celui de l'instance graphique :
   XDG_RUNTIME_DIR=/run/user/1000 workflow-ultimate --ozone-platform=headless --disable-gpu --user-data-dir=/chemin/profil projects list
 
