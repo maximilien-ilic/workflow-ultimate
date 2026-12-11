@@ -7,7 +7,9 @@ import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { defaultReminders, type RemindersSettings } from '../../../shared/reminders'
 import { emptyModelRouting, mergeModelRouting, type ModelRouting, type ModelRoutingPatch } from '../../../shared/routing-settings'
-import { DEFAULT_AGENT_CONCURRENCY, decodeSettings, type NtfySettings, type Settings, type StoredSettings } from '../../../shared/settings'
+import {
+  DEFAULT_AGENT_CONCURRENCY, decodeSettings, noAgentAccounts, type AgentAccounts, type NtfySettings, type Settings, type StoredSettings,
+} from '../../../shared/settings'
 import { handle } from './ipc'
 import { appDirectory } from './paths'
 
@@ -64,6 +66,19 @@ function setHook({ projectId, hook, enabled }: { projectId: string; hook: AgentH
   const disabled = enabled ? others : [...others, hook]
   writeSettings(file, { ...saved, disabledHooks: { ...saved.disabledHooks, [projectId]: disabled } })
   return disabled
+}
+
+export function readAgentAccounts(): AgentAccounts {
+  return readSettings(settingsFile()).agentAccounts ?? noAgentAccounts
+}
+
+// Lecture et écriture synchrones : deux ajouts successifs ne s'écrasent pas.
+export function updateAgentAccounts(change: (accounts: AgentAccounts) => AgentAccounts): AgentAccounts {
+  const file = settingsFile()
+  const saved = readSettings(file)
+  const agentAccounts = change(saved.agentAccounts ?? noAgentAccounts)
+  writeSettings(file, { ...saved, agentAccounts })
+  return agentAccounts
 }
 
 export function notificationSound(): boolean {

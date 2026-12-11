@@ -7,6 +7,18 @@ import { defaultSettings, maxPanelWidth, minPanelWidth } from './layout-defaults
 import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelRoutingSchema, type ModelRouting } from './routing-settings'
 
+// Comptes déclarés par agent (#692) : chacun a son dossier de config dans le profil de l'appli.
+export const ACCOUNT_NAME_MAX_LENGTH = 64
+export const accountName = z.string().trim().min(1).max(ACCOUNT_NAME_MAX_LENGTH)
+const agentAccount = z.strictObject({ id: z.uuid(), name: accountName })
+export type AgentAccount = z.output<typeof agentAccount>
+export type AgentAccounts = { 'claude-code': AgentAccount[]; codex: AgentAccount[] }
+export const noAgentAccounts: AgentAccounts = { 'claude-code': [], codex: [] }
+const agentAccounts = z.object({
+  'claude-code': z.array(agentAccount).catch([]),
+  codex: z.array(agentAccount).catch([]),
+})
+
 const width = z.number().int().min(minPanelWidth).max(maxPanelWidth)
 const panel = z.strictObject({ width, visible: z.boolean() })
 const layout = z.strictObject({ left: panel, right: panel })
@@ -86,6 +98,7 @@ export type StoredSettings = Settings & {
   ntfy?: NtfySettings
   reminders?: RemindersSettings
   disabledHooks?: Record<string, AgentHookId[]>
+  agentAccounts?: AgentAccounts
 }
 
 function storedPanel(defaults: Settings['layout']['left']) {
@@ -113,6 +126,7 @@ const storedSettings = z
     reminders: remindersSchema.optional().catch(undefined),
     // Par id de projet. Une liste illisible réactive les hooks de ce projet seulement.
     disabledHooks: z.record(z.string(), z.array(agentHookId).catch([])).optional().catch(undefined),
+    agentAccounts: agentAccounts.optional().catch(undefined),
   })
   .catch(defaultSettings)
 
