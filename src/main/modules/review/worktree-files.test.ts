@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -69,7 +69,8 @@ it('écrit un fichier existant et ne crée pas de fichier', async () => {
 
 it('préserve le fichier et son mode si une écriture temporaire échoue', async () => {
   const path = join(repo, 'src', 'a.ts')
-  writeFileSync(path, 'original', { mode: 0o640 })
+  writeFileSync(path, 'original')
+  chmodSync(path, 0o755)
   const mode = (await import('node:fs')).statSync(path).mode & 0o777
   growth.failWrite = true
   await expect(writeWorktreeFile(repo, 'src/a.ts', 'nouveau contenu', sha256('original'))).rejects.toThrow('ENOSPC')
@@ -81,6 +82,7 @@ it('préserve le fichier et son mode si une écriture temporaire échoue', async
 it('préserve le mode et renvoie l’empreinte des octets enregistrés', async () => {
   const path = join(repo, 'src', 'a.ts')
   const content = 'nouveau contenu\n'
+  chmodSync(path, 0o755)
   const mode = (await import('node:fs')).statSync(path).mode & 0o777
   const result = await writeWorktreeFile(repo, 'src/a.ts', content, sha256('const a = 1\n'))
   expect(result.fingerprint).toBe(sha256(content))

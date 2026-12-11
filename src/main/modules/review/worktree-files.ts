@@ -44,16 +44,15 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
 
 // Écrit un fichier qui existe déjà : l'éditeur ne crée ni ne supprime rien.
 // `fingerprint` est celle du contenu lu à l'ouverture : on refuse d'écraser ce qu'un autre a écrit depuis.
-// shortcut: une écriture tierce entre la comparaison et la troncature passe encore, à revoir si un verrou devient disponible.
+// shortcut: une écriture tierce après comparaison passe encore ; rename change l'inode (liens durs), ne recopie ni propriétaire, ACL ni attributs étendus, et un crash peut laisser *.tmp ; revoir avec verrou et nettoyage au démarrage.
 export async function writeWorktreeFile(
   repo: string, path: string, content: string, fingerprint: string,
 ): Promise<{ fingerprint: string }> {
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`Contenu trop gros (plus de ${MAX_FILE_MIB} Mio).`)
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
-    const file = await openRegular(fullPath, constants.O_RDWR)
+    const file = await openRegular(fullPath, constants.O_RDONLY)
     let tempPath: string | undefined
     try {
-      // La lecture ne déplace pas le descripteur : l'écriture commence au début.
       if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
       const mode = (await file.stat()).mode & 0o7777
       tempPath = `${fullPath}.${randomUUID()}.tmp`
@@ -61,6 +60,7 @@ export async function writeWorktreeFile(
       try {
         await temp.writeFile(content)
         await temp.chmod(mode)
+        await temp.sync()
       } finally {
         await temp.close()
       }
