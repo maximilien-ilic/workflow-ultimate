@@ -143,10 +143,17 @@ describe('parseCli', () => {
     expect(packaged(...args)).toEqual({ help: true })
   })
 
-  it.each([[[]], [['--action', 'window.show']], [['--action=projects']], [['/home/u/fichier']], [['--no-sandbox']]])(
+  it.each([
+    [[]], [['--action', 'window.show']], [['--action=projects']], [['/home/u/fichier']], [['--no-sandbox']],
+    [['file:///home/u/f']], [['https://example.com']], [['/home/u/projet', '--no-sandbox']], [['/a', '/b']], [['.']],
+  ])(
     'laisse démarrer l’appli sans commande (%j)',
     (args) => expect(packaged(...args)).toBeNull(),
   )
+
+  it('refuse une commande inconnue comme un usage invalide', () => {
+    expect(packaged('projets', 'list')).toEqual({ error: expect.stringContaining('Commande inconnue') })
+  })
 
   it.each([
     [['projects']],
