@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { migrate } from '../shell/db'
+import { removeProject } from '../projects/registry'
+import { migrate, openDatabase } from '../shell/db'
 import { migrations } from '../shell/migrations'
 import { createAgentQueue } from './agent-queue'
 import { createRuns, type RunDeps } from './runs'
@@ -9,6 +13,9 @@ const PROJECT = '00000000-0000-4000-8000-000000000001'
 let db: DatabaseSync
 let send: ReturnType<typeof vi.fn<(sessionId: string, text: string) => Promise<'sent' | 'queued' | 'refused'>>>
 let deps: Omit<RunDeps, 'changed' | 'humanNeeded'> & { changed: ReturnType<typeof vi.fn>; humanNeeded: ReturnType<typeof vi.fn> }
+
+const addProject = () =>
+  db.prepare("INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, '/repo', '/repo/.git', 'p', 1)").run(PROJECT)
 
 // Worker n sur la tâche n, son dernier essai dans la session s<n>.
 function addWorker(n: number): void {
@@ -25,7 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   db = new DatabaseSync(':memory:')
   migrate(db, migrations)
-  db.prepare("INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, '/repo', '/repo/.git', 'p', 1)").run(PROJECT)
+  addProject()
   for (const n of [1, 2, 3]) addWorker(n)
   send = vi.fn(async () => 'sent')
   // File simulée : un envoi par appel, dont l'état vient de `send`.
@@ -180,4 +187,66 @@ it('escalade au démarrage une question restée en attente', async () => {
   void withRun().ask('s1', { to: 2, question: 'Q', timeoutSeconds: 30 })
   await vi.advanceTimersByTimeAsync(0)
   expect(create().list(PROJECT)[0]!.messages[0]!.status).toBe('escalated')
+})
+
+it.each([2, 'human'] as const)('rend la main et libère le minuteur quand le projet est retiré (question à %s)', async (to) => {
+  const runs = withRun()
+  const asked = expect(runs.ask('s1', { to, question: 'Q ?', timeoutSeconds: 30 })).rejects.toThrow(/projet.*retiré/)
+  await vi.advanceTimersByTimeAsync(0)
+  removeProject(db, PROJECT)
+  await asked
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('ne laisse pas une question supprimée toucher les suivantes', async () => {
+  let refuse!: (status: 'refused') => void
+  send.mockReturnValueOnce(new Promise((resolve) => { refuse = resolve }))
+  const runs = withRun()
+  const gone = new AbortController()
+  const removed = expect(runs.ask('s1', { to: 2, question: 'Avant', timeoutSeconds: 30 }, gone.signal)).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(0)
+  removeProject(db, PROJECT)
+  await removed
+  addProject()
+  for (const n of [4, 5]) addWorker(n)
+  runs.create({ projectId: PROJECT, title: 'Neuf', workerIds: [4, 5] })
+  const asked = runs.ask('s4', { to: 5, question: 'Après', timeoutSeconds: 30 })
+
+  // L'envoi refusé et la déconnexion de l'ancienne question arrivent après coup.
+  refuse('refused')
+  gone.abort()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(runs.list(PROJECT)[0]!.messages).toEqual([expect.objectContaining({ id: 2, status: 'pending' })])
+  expect(() => runs.answer({ messageId: 1, answer: 'vieux' })).toThrow(/inconnue/)
+  runs.reply('s5', { messageId: 2, answer: 'R' })
+  expect(await asked).toEqual({ id: 2, status: 'answered', answer: 'R' })
+})
+
+it('ne réattribue pas l’id d’une question supprimée, même après fermeture et réouverture de la base', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wu-runs-'))
+  const reopen = () => {
+    db.close()
+    db = openDatabase(join(dir, 'wu.sqlite'), migrations)
+  }
+  try {
+    reopen()
+    addProject()
+    for (const n of [1, 2]) addWorker(n)
+    const runs = withRun()
+    for (const question of ['Un', 'Deux']) void runs.ask('s1', { to: 'human', question, timeoutSeconds: 30 }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    removeProject(db, PROJECT)
+
+    reopen()
+    const restarted = create()
+    addProject()
+    for (const n of [4, 5]) addWorker(n)
+    restarted.create({ projectId: PROJECT, title: 'Neuf', workerIds: [4, 5] })
+    void restarted.ask('s4', { to: 'human', question: 'Après', timeoutSeconds: 30 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(restarted.list(PROJECT)[0]!.messages.map(({ id }) => id)).toEqual([3])
+    expect(() => restarted.answer({ messageId: 2, answer: 'vieux' })).toThrow(/inconnue/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

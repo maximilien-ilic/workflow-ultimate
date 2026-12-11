@@ -20,9 +20,11 @@ type RunRow = { id: number; title: string; projectId: string }
 const messageFields = `id, from_worker_id AS fromWorkerId, to_worker_id AS toWorkerId, question, status, answer,
   answered_by AS answeredBy, created_at AS createdAt`
 const REPLY_HINT = 'Réponds avec : workflow-ultimate runs reply'
+const REMOVED_ERROR = 'Question abandonnée : le projet de ce run a été retiré.'
+type Waiter = { resolve(result: AskResult): void; reject(error: Error): void }
 
 export function createRuns(db: DatabaseSync, deps: RunDeps) {
-  const waiters = new Map<number, (result: AskResult) => void>() // question → agent qui attend sa réponse
+  const waiters = new Map<number, Waiter>() // question → agent qui attend sa réponse
   const timers = new Map<number, NodeJS.Timeout>()
   const send = async (sessionId: string, text: string) => (await deps.queue.sendMany([sessionId], text))[0]!.status
   // Les délais ne survivent pas à l'appli : une question encore en attente passe à l'humain.
@@ -79,12 +81,22 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     return list(projectId)
   }
 
-  function settleWaiter(id: number, result: AskResult): void {
+  // Libère le minuteur de la question et rend son attente, s'il y en a une.
+  function release(id: number): Waiter | undefined {
+    const waiter = waiters.get(id)
     clearTimeout(timers.get(id))
     timers.delete(id)
-    waiters.get(id)?.(result)
     waiters.delete(id)
+    return waiter
   }
+
+  // Un projet retiré emporte ses questions en cascade : leur attente se termine ici. Trigger TEMP, hors du schéma.
+  db.function('run_message_removed', (id) => {
+    release(Number(id))?.reject(new CliInvalidRequestError(REMOVED_ERROR))
+    return null
+  })
+  db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS run_message_removed AFTER DELETE ON run_messages
+    BEGIN SELECT run_message_removed(OLD.id); END`)
 
   function escalate(id: number, reason: 'timeout' | 'unreachable'): void {
     if (!db.prepare("UPDATE run_messages SET status = 'escalated' WHERE id = ? AND status = 'pending'").run(id).changes) return
@@ -92,7 +104,7 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     const run = runRow(message.runId)
     const target = message.toWorkerId === null ? 'vous' : workerLabel(message.toWorkerId)
     deps.humanNeeded(run.title, `Sans réponse de ${target} : ${message.question}`)
-    settleWaiter(id, { id, status: 'escalated', reason })
+    release(id)?.resolve({ id, status: 'escalated', reason })
     deps.changed(run.projectId)
   }
 
@@ -101,11 +113,11 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     const done = db.prepare(`UPDATE run_messages SET status = 'answered', answer = ?, answered_by = ?, answered_at = ?
       WHERE id = ? AND status != 'answered'`).run(answer, by, Date.now(), message.id)
     if (!done.changes) throw new CliInvalidRequestError('Question déjà répondue.')
-    const waiting = waiters.has(message.id)
-    settleWaiter(message.id, { id: message.id, status: 'answered', answer })
+    const waiter = release(message.id)
+    waiter?.resolve({ id: message.id, status: 'answered', answer })
     const author = by === 'human' ? 'l’humain' : workerLabel(message.toWorkerId!)
     // La réponse reste dans l'historique (runs show) si la livraison échoue.
-    if (!waiting) void send(latestSession(message.fromWorkerId), `Réponse de ${author} à ta question n°${message.id} : ${answer}`)
+    if (!waiter) void send(latestSession(message.fromWorkerId), `Réponse de ${author} à ta question n°${message.id} : ${answer}`)
       .catch((error: unknown) => console.warn(`Réponse de run non livrée : ${String(error)}`))
     deps.changed(runRow(message.runId).projectId)
   }
@@ -120,7 +132,7 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     const id = Number(db.prepare(`INSERT INTO run_messages (run_id, from_worker_id, to_worker_id, question, status, deadline_at, created_at)
       VALUES (?, ?, ?, ?, 'pending', ?, ?)`).run(run.id, workerId, toWorkerId, question, now + timeoutSeconds * 1000, now).lastInsertRowid)
     const answered = new Promise<AskResult>((resolve, reject) => {
-      waiters.set(id, resolve)
+      waiters.set(id, { resolve, reject })
       signal?.addEventListener('abort', () => {
         waiters.delete(id)
         reject(new Error('Client déconnecté.'))

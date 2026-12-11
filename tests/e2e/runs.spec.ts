@@ -105,6 +105,14 @@ done
       /n°3 · worker \d+ \(Front\) → worker \d+ \(API\) · répondue.*Quelle base \?.*SQLite/,
     ])
     await expect(cli(target, 'reply', '3', 'tard')).rejects.toMatchObject({ code: 1, stderr: /déjà répondue/ })
+
+    // Projet retiré pendant une attente : la commande rend la main sans attendre son délai.
+    const abandoned = expect(cli(asker, 'ask', 'human', 'Encore là ?', '--timeout', '300'))
+      .rejects.toMatchObject({ code: 1, stderr: /projet de ce run a été retiré/ })
+    await expect(history.getByRole('listitem')).toHaveCount(4, { timeout: 30_000 })
+    expect(await page.evaluate((id) => window.wu.invoke('projects:removeChecked', { id, confirmedTaskCount: 2 }), projectId))
+      .toMatchObject({ removed: true })
+    await abandoned
   } finally {
     await app.close()
   }
