@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { MAX_RESULTS, searchSessions } from './session-search'
+import { MAX_RESULTS, searchSessions, sessionRoots } from './session-search'
 
 const claudeId = '3b241101-e2bb-4255-8caf-4136c566a962'
 const codexId = '45e16be1-e7ee-4554-8509-e25498772003'
@@ -42,6 +42,44 @@ it('passes the literal query as an argument array to ripgrep', async () => {
   expect(args).toEqual(expect.arrayContaining(['-F', '--no-config', '--no-follow']))
   expect(args[args.indexOf('-e') + 1]).toBe(query)
   expect(args.slice(args.indexOf('--') + 1)).toEqual([roots.claude, roots.codex])
+})
+
+it('searches configured Claude and Codex homes and existing account folders', async () => {
+  const claudeHome = join(home, 'claude-config')
+  const codexHome = join(home, 'codex-home')
+  const accounts = join(home, 'accounts')
+  const claudeAccount = join(accounts, 'claude-code', claudeId)
+  const codexAccount = join(accounts, 'codex', codexId)
+  const configuredRoots = sessionRoots(home, roots.scrollback, {
+    CLAUDE_CONFIG_DIR: claudeHome,
+    CODEX_HOME: codexHome,
+  }, accounts)
+  const claudeFile = join(claudeAccount, 'projects', 'demo', `${paneId}.jsonl`)
+  const codexFile = join(codexAccount, 'sessions', '2026', `${claudeId}.jsonl`)
+  mkdirSync(join(claudeAccount, 'projects', 'demo'), { recursive: true })
+  mkdirSync(join(codexAccount, 'sessions', '2026'), { recursive: true })
+  mkdirSync(join(claudeHome, 'projects', 'default'), { recursive: true })
+  mkdirSync(join(codexHome, 'sessions', '2026'), { recursive: true })
+  const claudeLine = JSON.stringify({ cwd: '/work/demo', message: 'needle' })
+  const codexLine = JSON.stringify({ cwd: '/work/codex', text: 'needle' })
+  writeFileSync(claudeFile, claudeLine)
+  writeFileSync(codexFile, `${JSON.stringify({ cwd: '/work/codex' })}\n${codexLine}`)
+  installFakeRg([matchEvent(claudeFile, claudeLine), matchEvent(codexFile, codexLine)])
+
+  const { hits } = await searchSessions('needle', configuredRoots, fakeRg)
+  expect(hits.map(({ source }) => source)).toEqual(['claude-code', 'codex'])
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args.slice(args.indexOf('--') + 1)).toEqual(expect.arrayContaining([
+    join(claudeHome, 'projects'), join(codexHome, 'sessions'),
+    join(claudeAccount, 'projects'), join(codexAccount, 'sessions'),
+  ]))
+})
+
+it('falls back to the home directories when config variables are unset', () => {
+  expect(sessionRoots(home, roots.scrollback, {}, join(home, 'accounts'))).toMatchObject({
+    claude: join(home, '.claude', 'projects'),
+    codex: join(home, '.codex', 'sessions'),
+  })
 })
 
 it('does not perform an implicit ripgrep search when the journal roots are missing', async () => {
