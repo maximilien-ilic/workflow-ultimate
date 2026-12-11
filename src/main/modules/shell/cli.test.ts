@@ -18,6 +18,11 @@ describe('parseCli', () => {
     [['terminals', 'read', 't1'], { command: 'terminals.read', terminalId: 't1', lines: 100 }],
     [['terminals', 'read', 't1', '--lines', '5'], { command: 'terminals.read', terminalId: 't1', lines: 5 }],
     [['terminals', 'wait', 't1', '--for', 'idle', '--timeout=30'], { command: 'terminals.wait', terminalId: 't1', until: 'idle', timeoutSeconds: 30 }],
+    [['sessions', 'list'], { command: 'sessions.list' }],
+    [['sessions', 'send', 's1', 'relis la PR'], { command: 'sessions.send', sessionId: 's1', message: 'relis la PR' }],
+    [['sessions', 'send', 's1', 'help'], { command: 'sessions.send', sessionId: 's1', message: 'help' }],
+    [['sessions', 'send', 's1', '--', '--help'], { command: 'sessions.send', sessionId: 's1', message: '--help' }],
+    [['sessions', 'send', 's1', 'suite', '--wait', '--timeout', '30'], { command: 'sessions.send', sessionId: 's1', message: 'suite', timeoutSeconds: 30 }],
   ])('lit la commande %j', (args, request) => {
     expect(packaged(...args)).toEqual({ request })
   })
@@ -28,13 +33,54 @@ describe('parseCli', () => {
     expect(parseCli(argv, {}, false)).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
   })
 
+  it('joint la session appelante à sessions send, pour refuser l’envoi à soi-même', () => {
+    const argv = ['/opt/wu/workflow-ultimate', 'sessions', 'send', 's1', 'x']
+    expect(parseCli(argv, { WU_SESSION_ID: 'h1' }, false))
+      .toEqual({ request: { command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'h1' } })
+  })
+
+  it.each([
+    [['browser', 'tabs'], { command: 'browser.tabs', sessionId: 's1' }],
+    [['browser', 'open', 'http://localhost:3000/'], { command: 'browser.open', sessionId: 's1', url: 'http://localhost:3000/' }],
+    [['browser', 'open', 'http://localhost:3000/', '--tab', 'b1'], { command: 'browser.open', sessionId: 's1', url: 'http://localhost:3000/', tabId: 'b1' }],
+    [['browser', 'snapshot', 'b1'], { command: 'browser.snapshot', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'text', 'b1'], { command: 'browser.text', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'screenshot', 'b1'], { command: 'browser.screenshot', sessionId: 's1', tabId: 'b1' }],
+    [['browser', 'click', 'b1', '42'], { command: 'browser.click', sessionId: 's1', tabId: 'b1', ref: 42 }],
+    [['browser', 'type', 'b1', '42', '-h --texte'], { command: 'browser.type', sessionId: 's1', tabId: 'b1', ref: 42, text: '-h --texte' }],
+    [['browser', 'eval', 'b1', 'document.title'], { command: 'browser.eval', sessionId: 's1', tabId: 'b1', script: 'document.title' }],
+  ])('lit la commande du navigateur %j avec la session de l’agent', (args, request) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ request })
+  })
+
+  it.each([
+    [['browser']],
+    [['browser', 'tabs', 'extra']],
+    [['browser', 'open']],
+    [['browser', 'open', 'http://localhost/', '--other']],
+    [['browser', 'snapshot']],
+    [['browser', 'click', 'b1']],
+    [['browser', 'click', 'b1', 'x']],
+    [['browser', 'type', 'b1', '42']],
+    [['browser', 'eval', 'b1', '']],
+    [['browser', 'eval', 'b1', 'x'.repeat(10_001)]],
+    [['browser', 'close', 'b1']],
+  ])('refuse un usage invalide du navigateur (%j)', (args) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
+  })
+
+  it('exige WU_SESSION_ID pour le navigateur, et garde l’aide', () => {
+    expect(packaged('browser', 'tabs')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
+    expect(packaged('browser', '--help')).toEqual({ help: true })
+  })
+
   it('saute le script de l’appli en développement', () => {
     const argv = ['/usr/bin/electron', '--inspect=0', 'out/main/index.js', '--user-data-dir=/p', 'projects', 'list']
     expect(parseCli(argv, {}, true)).toEqual({ request: { command: 'projects.list' } })
     expect(parseCli(['/usr/bin/electron', 'out/main/index.js'], {}, true)).toBeNull()
   })
 
-  it.each([[['--help']], [['-h']], [['help']], [['tasks', '--help']]])('affiche l’aide (%j)', (args) => {
+  it.each([[['--help']], [['-h']], [['help']], [['tasks', '--help']], [['sessions', '--help']], [['sessions', 'send', '-h']]])('affiche l’aide (%j)', (args) => {
     expect(packaged(...args)).toEqual({ help: true })
   })
 
@@ -60,6 +106,14 @@ describe('parseCli', () => {
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '601']],
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '1.5']],
     [['terminals', 'wait', 't1', '--for', 'exit', '--timeout', '5', '--other']],
+    [['sessions', 'send', 's1']],
+    [['sessions', 'send', 's1', 'deux', 'mots']],
+    [['sessions', 'send', 's1', '  ']],
+    [['sessions', 'send', 's1', 'x'.repeat(20_001)]],
+    [['sessions', 'send', 's1', '\u0001'.repeat(20_000)]],
+    [['sessions', 'send', 's1', 'x', '--wait']],
+    [['sessions', 'send', 's1', 'x', '--timeout', '5']],
+    [['sessions', 'send', 's1', 'x', '--wait', '--timeout', '601']],
   ])('refuse un usage invalide (%j)', (args) => {
     expect(packaged(...args)).toEqual({ error: expect.any(String) })
   })
@@ -89,6 +143,21 @@ describe('runCli', () => {
     const out = output()
     await expect(runCli({ request: { command: 'projects.list' } }, join(dir, 'absent.sock'), out)).resolves.toBe(1)
     expect(JSON.parse(out.stderr.mock.calls[0]![0])).toEqual({ error: expect.stringContaining('pas lancé') })
+  })
+
+  it.each([
+    [{ id: 's1', status: 'sent', state: 'working', reason: 'timeout' }, 124],
+    [{ id: 's1', status: 'refused', state: 'error' }, 1],
+    [{ id: 's1', status: 'sent', state: 'done' }, 0],
+  ])('traduit la réponse de sessions send (%j) en code %i', async (data, code) => {
+    const path = join(dir, 'cli.sock')
+    const socket = await startCliSocket(path, async () => data, vi.fn())
+    try {
+      const request = { command: 'sessions.send', sessionId: 's1', message: 'x', timeoutSeconds: 1 } as const
+      await expect(runCli({ request }, path, output())).resolves.toBe(code)
+    } finally {
+      await socket.close()
+    }
   })
 
   it('sort avec le code 124 quand le délai de terminals wait expire', async () => {

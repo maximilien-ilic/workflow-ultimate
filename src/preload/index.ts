@@ -4,6 +4,7 @@ import type { AutomationChanged } from '../shared/schedule'
 import type {
   AgentDesktopEvent,
   AgentEvent,
+  BrowserEvent,
   CommitProgress,
   OrchestrationChanged,
   QuickAgentStarted,
@@ -86,6 +87,11 @@ const api = {
     const wrapped = (_: unknown, event: AgentEvent) => listener(event)
     ipcRenderer.on('agent:event', wrapped)
     return () => ipcRenderer.removeListener('agent:event', wrapped)
+  },
+  onBrowserEvent: (listener: (event: BrowserEvent) => void): (() => void) => {
+    const wrapped = (_: unknown, event: BrowserEvent) => listener(event)
+    ipcRenderer.on('browser:event', wrapped)
+    return () => ipcRenderer.removeListener('browser:event', wrapped)
   },
   onCommitProgress: (listener: (event: CommitProgress) => void): (() => void) => {
     const wrapped = (_: unknown, event: CommitProgress) => listener(event)

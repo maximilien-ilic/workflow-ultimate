@@ -17,6 +17,8 @@ import { parseTaskRow, taskColumns } from './tasks'
 
 export type DispatchRequest = IpcRequest<'tasks:dispatch'> & {
   recovery?: { sessionId: string; branch: string; path: string }
+  // Terminal imposé par l'appelant qui suit la sortie de l'agent (worker).
+  terminalId?: string
 }
 
 export function isUnresumableCodex(db: DatabaseSync, id: string): boolean {
@@ -111,7 +113,7 @@ function reserveBranch(db: DatabaseSync, { projectId, id }: DispatchRequest, bra
   if (!result.changes) throw new Error('La tâche a changé ou cette branche est réservée à une autre tâche.')
 }
 
-function showTaskAgent(owner: WebContents, event: TaskAgentStarted): void {
+export function showTaskAgent(owner: WebContents, event: TaskAgentStarted): void {
   if (owner.isDestroyed()) return
   const send = () => owner.send('tasks:agentStarted', event)
   if (owner.isLoadingMainFrame()) owner.once('did-finish-load', send)
@@ -156,7 +158,7 @@ export function createTaskDispatch(db: DatabaseSync, agents: Pick<AgentSessions,
     )
     if (previous && !setSession.run(null, request.id, request.projectId, previous).changes)
       throw new Error('La session de la tâche a changé pendant la préparation.')
-    const terminalId = randomUUID()
+    const terminalId = request.terminalId ?? randomUUID()
     const { agent, model, effort, size } = request
     const session = await agents.start(
       { cwd, agent, terminalId, prompt: buildPrompt(current, folder), ...terminalSize, model, effort, size },

@@ -13,6 +13,7 @@ import { handle } from './modules/shell/ipc'
 import { installMainLogging } from './modules/shell/log'
 import { migrations } from './modules/shell/migrations'
 import { registerBriefing } from './modules/agents/briefing'
+import { registerBrowser } from './modules/browser/views'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { registerAgentCliHandlers } from './modules/agents/cli'
@@ -30,6 +31,7 @@ import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerRecipes } from './modules/orchestration/recipes-ipc'
+import { registerWorkers } from './modules/orchestration/workers-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
@@ -157,6 +159,7 @@ async function startWhenReady(): Promise<void> {
       automation.activity.recordSession(session)
       onAgentStateChange(session)
       reminders.observe(session)
+      workers.onSessionState(session)
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
@@ -175,6 +178,7 @@ async function startWhenReady(): Promise<void> {
   )
   const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
+  const workers = registerWorkers(db, agents, terminals, tasks)
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
@@ -189,8 +193,12 @@ async function startWhenReady(): Promise<void> {
       }).catch((error: unknown) => console.error(`Socket des agents indisponible : ${String(error)}`))
     : undefined
 
-  const cliSocket = await profileSocketPath('cli')
-    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents }), console.warn))
+  // La fenêtre porte les onglets du navigateur que la CLI des agents pilote. Plus d'attente jusqu'à la fin :
+  // ready-to-show doit trouver son écouteur.
+  const window = createMainWindow()
+  const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
+  const cliSocket = profileSocketPath('cli')
+    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))
 
   // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.
@@ -204,7 +212,7 @@ async function startWhenReady(): Promise<void> {
     tasks.close()
     recipes.close()
     void socket?.close()
-    void cliSocket?.close()
+    void cliSocket.then((cli) => cli?.close())
     const quotaStopped = scheduling.stop()
     const quitAnyway = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS))
     void Promise.race([quotaStopped, quitAnyway]).finally(() => {
@@ -215,7 +223,6 @@ async function startWhenReady(): Promise<void> {
       setImmediate(() => app.quit())
     })
   })
-  const window = createMainWindow()
   const onAgentStateChange = registerAgentDesktop(window, publishNtfy, projectName, projectIdentity)
   const reminders = createReminders({
     db,

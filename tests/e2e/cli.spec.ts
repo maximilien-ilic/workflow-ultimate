@@ -73,3 +73,56 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
 
   await expect(cli('projects', 'list')).rejects.toMatchObject({ code: 1, stderr: /pas lancé/ })
 })
+
+test('sessions send passe par la file et --wait rend la main d’après les hooks', async ({ profileDir }) => {
+  test.setTimeout(120_000)
+  const repo = join(profileDir, 'proj')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', repo])
+
+  // Un tour par message reçu : « lent » dure assez pour dépasser un délai, « question » interroge l'utilisateur.
+  const agent = join(profileDir, 'agent')
+  const received = join(profileDir, 'received.txt')
+  const notify = quote(resolve('resources/wu-notify')) + ' claude-code'
+  writeFileSync(agent, `#!/bin/sh
+printf '\\033[?2004h'
+${notify} session-ready
+${notify} prompt-submitted
+${notify} turn-finished
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> ${quote(received)}
+  case "$line" in
+    *question*) ${notify} needs-input ;;
+    *lent*) sleep 8; ${notify} turn-finished ;;
+    *) ${notify} turn-finished ;;
+  esac
+done
+`, { mode: 0o700 })
+  const options = electronOptions(profileDir, { WU_CLAUDE_BIN: agent })
+  const app = await _electron.launch(options)
+  const executable = await app.evaluate(() => process.execPath)
+  const cliArgs = [...noSandbox, ...options.args.map((arg) => (arg.endsWith('.js') ? resolve(arg) : arg))]
+  const cli = async (...args: string[]) =>
+    JSON.parse((await exec(executable, [...cliArgs, ...args], { env: options.env, timeout: 30_000 })).stdout)
+
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await page.getByRole('button', { name: 'Claude Code dans proj' }).click()
+    await expect.poll(async () => (await cli('sessions', 'list'))[0]?.state, { timeout: 30_000 }).toBe('done')
+    const id: string = (await cli('sessions', 'list'))[0].id
+    const send = (message: string, timeout: string) => cli('sessions', 'send', id, message, '--wait', '--timeout', timeout)
+
+    expect(await send('bonjour', '30')).toEqual({ id, status: 'sent', state: 'done' })
+    await expect(send('lent', '1')).rejects.toMatchObject({ code: 124, stdout: /"reason": "timeout"/ })
+    // L'agent travaille encore : le message attend en file, puis son propre tour.
+    expect(await send('suite', '30')).toEqual({ id, status: 'sent', state: 'done' })
+    expect(readFileSync(received, 'utf8')).toContain('suite')
+    expect(await send('question', '30')).toEqual({ id, status: 'sent', state: 'waiting' })
+    expect(await cli('sessions', 'send', id, 'plus tard')).toEqual({ id, status: 'queued' })
+    await expect(cli('sessions', 'send', 'inconnue', 'x')).rejects.toMatchObject({ code: 1, stderr: /not_found/ })
+  } finally {
+    await app.close()
+  }
+})

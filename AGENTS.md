@@ -11,6 +11,7 @@ Appli de bureau Electron + React + TS pour piloter des agents IA sous KDE Plasma
 | Module | Main | Renderer |
 | --- | --- | --- |
 | agents | [AGENTS.md](src/main/modules/agents/AGENTS.md) | [AGENTS.md](src/renderer/modules/agents/AGENTS.md) |
+| browser | [AGENTS.md](src/main/modules/browser/AGENTS.md) | [AGENTS.md](src/renderer/modules/browser/AGENTS.md) |
 | city | — | [AGENTS.md](src/renderer/modules/city/AGENTS.md) |
 | knowledge | [AGENTS.md](src/main/modules/knowledge/AGENTS.md) | — |
 | memory | [AGENTS.md](src/main/modules/memory/AGENTS.md) | [AGENTS.md](src/renderer/modules/memory/AGENTS.md) |

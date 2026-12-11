@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net'
 import { parseArgs } from 'node:util'
+import { maxAgentPromptLength } from '../../../shared/ipc'
 import type { CliRequest, CliResponse } from './cli-server'
 import { parseAction } from './single-instance'
 
@@ -10,7 +11,12 @@ export type CliOutput = { stdout: (text: string) => void; stderr: (text: string)
 const CLI_TIMEOUT_MS = 30_000
 export const MAX_READ_LINES = 1_000
 export const MAX_WAIT_SECONDS = 600
+export const MAX_BROWSER_INPUT = 10_000
+export const MAX_PAGE_TEXT = 100_000
+export const EVAL_TIMEOUT_SECONDS = 10
 const DEFAULT_READ_LINES = 100
+// Le socket coupe les lignes plus longues.
+const MAX_REQUEST_BYTES = 64 * 1024
 const EXIT_OK = 0
 const EXIT_FAILED = 1
 const EXIT_USAGE = 2
@@ -21,11 +27,15 @@ const PROJECT_OPTION = '--project'
 const listCommands = {
   projects: 'projects.list',
   terminals: 'terminals.list',
+  sessions: 'sessions.list',
   worktrees: 'worktrees.list',
   tasks: 'tasks.list',
 } as const
 const projectScoped = new Set(['worktrees', 'tasks'])
 const notRunning = new Set(['ENOENT', 'ECONNREFUSED'])
+const NODE_REF = /^[1-9]\d{0,9}$/
+// Arguments positionnels après browser <verbe>, hors open : le texte saisi ou le script restent tels quels.
+const browserArity = { tabs: 0, snapshot: 1, text: 1, screenshot: 1, click: 2, type: 3, eval: 2 } as const
 
 export const CLI_HELP = `Usage : workflow-ultimate <commande>
 
@@ -41,9 +51,33 @@ Commandes :
                                       Attend la fin du processus (exit) ou 3 s sans sortie (idle ; la fin
                                       du processus compte aussi). Délai obligatoire, ${MAX_WAIT_SECONDS} s au plus.
                                       Imprime (id, reason : exit avec exitCode, idle ou timeout).
+  sessions list                       Sessions d'agent ouvertes (id, agent, cwd, state).
+  sessions send <id> <message> [--wait --timeout <secondes>]
+                                      Envoie un message à un agent par sa file de prompts : tout de suite s'il a
+                                      fini son tour, sinon à la fin du tour en cours. --wait attend la fin du tour
+                                      de ce message (state done), ou une demande à l'utilisateur (waiting), une
+                                      erreur (error) ou la fermeture (closed). Délai obligatoire avec --wait,
+                                      ${MAX_WAIT_SECONDS} s au plus. Imprime (id, status : sent, queued ou refused ; state et
+                                      reason : timeout). Un message en file y reste après le délai.
+                                      Un message qui commence par - se met après --.
+                                      Un agent ne peut pas s'envoyer un message (invalid_request).
   tasks list [--project <id>]         Tâches du tableau (projectId, id, title, body, status, issueNumber…).
   context                             Session de l'agent courant, son projet et sa tâche.
                                       À lancer depuis un agent de l'appli (lit WU_SESSION_ID).
+  browser …                           Navigateur intégré, onglets du projet de l'agent courant seulement
+                                      (lit WU_SESSION_ID) :
+    tabs                              Onglets du projet (tabId, url, title).
+    open <url> [--tab <id>]           Ouvre l'URL dans un nouvel onglet, ou dans l'onglet donné, et attend son
+                                      chargement (tabId, url, title, loaded). Serveurs locaux seulement, plus les
+                                      origines que l'utilisateur a ouvertes dans cet onglet ; sinon forbidden.
+    snapshot <tab>                    Arbre d'accessibilité (ref, role, name, value, depth).
+    text <tab>                        Texte visible de la page (${MAX_PAGE_TEXT} caractères au plus).
+    click <tab> <ref>                 Clique au centre du nœud ref (lu par snapshot).
+    type <tab> <ref> <texte>          Donne le focus au nœud ref et y saisit le texte.
+    screenshot <tab>                  Capture PNG dans le profil de l'appli, droits 0600 (path).
+    eval <tab> <script>               Évalue une expression JavaScript dans la page, ${EVAL_TIMEOUT_SECONDS} s au plus
+                                      (value en JSON, ${MAX_PAGE_TEXT} caractères au plus).
+                                      Texte et script : ${MAX_BROWSER_INPUT} caractères au plus.
   help, --help, -h                    Cette aide.
 
 Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
@@ -51,8 +85,9 @@ Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
 
 Sans session graphique (SSH) : workflow-ultimate --ozone-platform=headless --disable-gpu <commande>
 
-Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide ; 124 délai de terminals wait expiré (JSON avec reason timeout).
-Erreurs de l'instance : not_found (projet ou session inconnus), invalid_request, internal (détail dans le journal de l'appli).`
+Codes de sortie : 0 succès ; 1 échec ou appli non lancée ({"error": "…"} sur la sortie d'erreur) ; 2 usage invalide ; 124 délai d'attente expiré (JSON avec reason timeout).
+Erreurs de l'instance : not_found (projet, session, onglet ou nœud inconnus), forbidden (URL hors des origines
+autorisées, DevTools ouverts sur l'onglet), invalid_request, internal (détail dans le journal de l'appli).`
 
 // Arguments donnés par l'utilisateur : sans l'exécutable, ni le script de l'appli en développement.
 function userArgs(argv: readonly string[], defaultApp: boolean): string[] {
@@ -76,11 +111,48 @@ function listRequest(name: keyof typeof listCommands, options: readonly string[]
   return scope ? { request: { command, ...scope } } : { error: `Option attendue : ${name} list [--project <id>]` }
 }
 
+const NO_SESSION = "WU_SESSION_ID absent : lancez la commande depuis un agent de l'appli"
+
 function contextRequest(options: readonly string[], env: NodeJS.ProcessEnv): CliInvocation {
   if (options.length) return { error: "context n'accepte aucune option" }
   const sessionId = env['WU_SESSION_ID']
-  if (!sessionId) return { error: "WU_SESSION_ID absent : lancez context depuis un agent de l'appli" }
+  if (!sessionId) return { error: NO_SESSION }
   return { request: { command: 'context', sessionId } }
+}
+
+function browserOpen(sessionId: string, args: string[]): CliInvocation {
+  try {
+    const { values, positionals } = parseArgs({ args, options: { tab: { type: 'string' } }, allowPositionals: true })
+    const [url, ...extra] = positionals
+    if (!url || extra.length) return { error: 'Une seule URL attendue : browser open <url> [--tab <id>]' }
+    return { request: { command: 'browser.open', sessionId, url, ...(values.tab !== undefined && { tabId: values.tab }) } }
+  } catch {
+    return { error: 'Option inconnue ou sans valeur pour browser open (voir --help)' }
+  }
+}
+
+const inputWithin = (text: string) => text.length >= 1 && text.length <= MAX_BROWSER_INPUT
+const INPUT_ERROR = { error: `Texte ou script attendu, ${MAX_BROWSER_INPUT} caractères au plus` }
+
+function browserTarget(sessionId: string, verb: keyof typeof browserArity, args: string[]): CliInvocation {
+  if (args.length !== browserArity[verb]) return { error: `Arguments attendus pour browser ${verb} (voir --help)` }
+  if (verb === 'tabs') return { request: { command: 'browser.tabs', sessionId } }
+  const [tabId = '', ref = '', text = ''] = args
+  const scope = { sessionId, tabId }
+  if (verb === 'snapshot' || verb === 'text' || verb === 'screenshot') return { request: { command: `browser.${verb}`, ...scope } }
+  if (verb === 'eval') return inputWithin(ref) ? { request: { command: 'browser.eval', ...scope, script: ref } } : INPUT_ERROR
+  if (!NODE_REF.test(ref)) return { error: 'ref attend un entier lu par browser snapshot' }
+  if (verb === 'click') return { request: { command: 'browser.click', ...scope, ref: Number(ref) } }
+  return inputWithin(text) ? { request: { command: 'browser.type', ...scope, ref: Number(ref), text } } : INPUT_ERROR
+}
+
+function browserRequest(verb: string | undefined, args: string[], env: NodeJS.ProcessEnv): CliInvocation {
+  if (verb !== undefined && HELP_WORDS.has(verb)) return { help: true }
+  const sessionId = env['WU_SESSION_ID']
+  if (!sessionId) return { error: NO_SESSION }
+  if (verb === 'open') return browserOpen(sessionId, args)
+  if (verb === undefined || !(verb in browserArity)) return { error: 'Sous-commande attendue : browser tabs|open|snapshot|text|click|type|screenshot|eval' }
+  return browserTarget(sessionId, verb as keyof typeof browserArity, args)
 }
 
 function integerWithin(value: string, max: number): number | null {
@@ -114,6 +186,32 @@ function terminalRequest(verb: 'read' | 'wait', args: string[]): CliInvocation {
   }
 }
 
+function sendRequest(args: string[], callerSessionId?: string): CliInvocation {
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      options: { wait: { type: 'boolean' }, timeout: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+      allowPositionals: true,
+    })
+    if (values.help) return { help: true }
+    const [sessionId, message = '', ...extra] = positionals
+    if (!sessionId || !message.trim() || extra.length)
+      return { error: 'Attendu : sessions send <id> <message> (message entre guillemets)' }
+    if (!values.wait && values.timeout !== undefined) return { error: '--timeout ne vaut qu’avec --wait' }
+    const timeoutSeconds = values.wait ? integerWithin(values.timeout ?? '', MAX_WAIT_SECONDS) : undefined
+    if (timeoutSeconds === null) return { error: `--wait exige --timeout : un entier de 1 à ${MAX_WAIT_SECONDS} secondes` }
+    const request = {
+      command: 'sessions.send' as const, sessionId, message,
+      ...(timeoutSeconds && { timeoutSeconds }), ...(callerSessionId && { callerSessionId }),
+    }
+    if (message.length > maxAgentPromptLength || Buffer.byteLength(JSON.stringify(request)) >= MAX_REQUEST_BYTES)
+      return { error: `Message trop long (${maxAgentPromptLength} caractères au plus)` }
+    return { request }
+  } catch {
+    return { error: 'Option inconnue ou sans valeur pour sessions send (voir --help)' }
+  }
+}
+
 // null : pas une commande de la CLI, l'appli démarre ou reçoit son action comme avant.
 export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaultApp: boolean): CliInvocation | null {
   if (parseAction(argv) !== null) return null
@@ -122,8 +220,11 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   if (start === -1) return args.some((arg) => HELP_WORDS.has(arg)) ? { help: true } : null
   const [name = '', verb, ...options] = args.slice(start)
   if (name === 'help') return { help: true }
+  if (name === 'browser') return browserRequest(verb, options, env)
   if (name !== 'context' && !(name in listCommands)) return null
   const rest = verb === undefined ? options : [verb, ...options]
+  // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
+  if (name === 'sessions' && verb === 'send') return sendRequest(options, env['WU_SESSION_ID'])
   if (rest.some((arg) => HELP_WORDS.has(arg))) return { help: true }
   if (name === 'context') return contextRequest(rest, env)
   if (name === 'terminals' && (verb === 'read' || verb === 'wait')) return terminalRequest(verb, options)
@@ -131,9 +232,9 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   return listRequest(name as keyof typeof listCommands, options)
 }
 
-// L'instance ne répond à terminals wait qu'à la fin de l'attente demandée.
+// L'instance ne répond à une attente qu'à sa fin.
 function responseTimeout(request: CliRequest): number {
-  const waitMs = request.command === 'terminals.wait' ? request.timeoutSeconds * 1000 : 0
+  const waitMs = 'timeoutSeconds' in request ? (request.timeoutSeconds ?? 0) * 1000 : 0
   return CLI_TIMEOUT_MS + waitMs
 }
 
@@ -162,8 +263,11 @@ function failure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-const waitTimedOut = (request: CliRequest, data: unknown) =>
-  request.command === 'terminals.wait' && (data as { reason?: string }).reason === 'timeout'
+function exitCode(data: unknown): number {
+  const { reason, status } = data as { reason?: string; status?: string }
+  if (reason === 'timeout') return EXIT_TIMEOUT
+  return status === 'refused' ? EXIT_FAILED : EXIT_OK
+}
 
 const errorJson = (error: string) => JSON.stringify({ error })
 
@@ -180,9 +284,9 @@ export async function runCli(invocation: CliInvocation, socketPath: string, out:
     (error: unknown): CliResponse => ({ ok: false, error: failure(error) }),
   )
   if (!response.ok) {
-    out.stderr(errorJson(response.error))
+    out.stderr(JSON.stringify({ error: response.error, message: response.message }))
     return EXIT_FAILED
   }
   out.stdout(JSON.stringify(response.data, null, 2))
-  return waitTimedOut(invocation.request, response.data) ? EXIT_TIMEOUT : EXIT_OK
+  return exitCode(response.data)
 }

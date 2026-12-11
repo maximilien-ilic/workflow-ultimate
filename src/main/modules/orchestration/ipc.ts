@@ -107,6 +107,11 @@ export function registerTaskHandlers(
   })
   return {
     enqueueDispatch,
+    // shortcut: le worker part tout de suite, hors de la file et de sa limite d'agents ; passer par la file si la limite doit s'appliquer.
+    async dispatchNow(request: DispatchRequest, sender: WebContents): Promise<void> {
+      await dispatch(request, sender, () => true)
+      refresh()
+    },
     isQueued: queue.has,
     cancelDispatch: queue.cancel,
     dispatchFailure: (projectId: string, id: number) =>

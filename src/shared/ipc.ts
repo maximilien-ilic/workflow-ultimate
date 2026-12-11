@@ -27,6 +27,11 @@ const cleanupRules = {
 }
 const dimension = z.number().int().min(1).max(1000)
 export const otherAgentCliIds = ['gemini', 'opencode', 'aider'] as const
+const webUrl = z.url({ protocol: /^https?$/ }).max(4096)
+const pixels = z.number().int().min(0).max(100_000)
+const browserBounds = z.strictObject({ x: pixels, y: pixels, width: pixels, height: pixels })
+export const browserCommands = ['back', 'forward', 'reload'] as const
+const browserTab = { tabId: z.uuid(), projectId: z.uuid() }
 
 const paneTreeSchema: z.ZodType<PaneTree> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pane'), id: z.uuid() }).strict(),
@@ -232,6 +237,12 @@ export const ipcRequestSchemas = {
   'shell:openUrl': z.object({ url: z.url({ protocol: /^https?$/ }).max(4096) }).strict(),
   // Mode Focus : terminal de la quête en cours, ou null à la sortie du mode.
   'shell:focusQuest': z.object({ terminalId: z.uuid().nullable() }).strict(),
+  // Navigateur intégré : un onglet = une vue web sandboxée, dans la session de son projet.
+  // Le main refuse un onglet inconnu ou ouvert pour un autre projet.
+  'browser:open': z.strictObject({ ...browserTab, url: webUrl }),
+  'browser:command': z.strictObject({ ...browserTab, command: z.enum(browserCommands) }),
+  'browser:layout': z.strictObject({ tab: z.strictObject(browserTab).nullable(), bounds: browserBounds }),
+  'browser:close': z.strictObject(browserTab),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -359,6 +370,13 @@ export const ipcRequestSchemas = {
   'recipes:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
   'recipes:stop': z.strictObject({ id: z.number().int().positive() }),
   'recipes:resume': z.strictObject({ id: z.number().int().positive() }),
+  // Workers supervisés : un agent par tâche, arrêté puis relancé dans le même worktree, essais conservés.
+  'workers:list': z.strictObject({ projectId: z.uuid() }),
+  'workers:start': z.strictObject({ projectId: z.uuid(), taskId: taskId, agent: agentKind }),
+  'workers:stop': z.strictObject({ id: z.number().int().positive() }),
+  'workers:retry': z.strictObject({ id: z.number().int().positive() }),
+  // Fin lisible de la sortie d'un essai (séquences de terminal retirées).
+  'workers:output': z.strictObject({ attemptId: z.number().int().positive() }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -492,6 +510,18 @@ export type RecipeRun = {
   branch: string | null
   prUrl: string | null
 }
+export type WorkerStatus = 'running' | 'stopped' | 'done' | 'failed'
+export type WorkerAttempt = { id: number; sessionId: string; status: WorkerStatus; startedAt: number }
+// `status` : celui du dernier essai.
+export type Worker = {
+  id: number
+  taskId: number
+  agent: AgentSession['agent']
+  branch: string
+  worktreePath: string
+  status: WorkerStatus
+  attempts: WorkerAttempt[]
+}
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
@@ -594,6 +624,10 @@ interface IpcResponses {
   'shell:kdePalette': KdePalette
   'shell:openUrl': null
   'shell:focusQuest': null
+  'browser:open': null
+  'browser:command': null
+  'browser:layout': null
+  'browser:close': null
   'agents:start': AgentSession
   'agents:availableCli': { id: (typeof otherAgentCliIds)[number]; command: string }[]
   'agents:launchCli': { pid: number; command: string }
@@ -647,6 +681,11 @@ interface IpcResponses {
   'recipes:start': RecipeRun[]
   'recipes:stop': RecipeRun[]
   'recipes:resume': RecipeRun[]
+  'workers:list': Worker[]
+  'workers:start': Worker[]
+  'workers:stop': Worker[]
+  'workers:retry': Worker[]
+  'workers:output': string
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue
@@ -690,6 +729,15 @@ export type TerminalEvent =
   | { type: 'error'; id: string; message: string }
   // Le pty-host a planté et redémarré : tous les terminaux ouverts sont perdus.
   | { type: 'host-restarted' }
+
+// Événements du navigateur intégré, sur le canal `browser:event`.
+export type BrowserEvent =
+  | { type: 'page'; tabId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean }
+  | { type: 'blocked'; tabId: string; url: string }
+  // Onglet ouvert par un agent (CLI browser open) dans son worktree.
+  | { type: 'opened'; tabId: string; projectId: string; cwd: string; url: string }
+  // Raccourci de l'appli tapé dans la page web, rejoué dans le renderer.
+  | { type: 'key'; tabId: string; key: string; code: string; control: boolean; alt: boolean; shift: boolean; meta: boolean }
 
 export type ReviewGuardAlert = { path: string; reason: string }
 export type CommitProgress = { projectId: string; worktreePath: string; output: string }

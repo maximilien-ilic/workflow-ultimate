@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AgentSession } from '../../../shared/ipc'
+import type { AgentSession, PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
 import { createTasks } from '../orchestration/tasks'
-import { CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
+import { CliForbiddenError } from './cli-errors'
+import { CliInvalidRequestError, CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
 import { migrate } from './db'
 import { migrations } from './migrations'
+import { createAgentQueue } from '../orchestration/agent-queue'
 
 let dir: string
 let repo: string
@@ -21,7 +23,17 @@ const terminals = {
   output: vi.fn(async () => 'un\r\ndeux\r\n'),
 }
 const sessionByHook = vi.fn<(hookId: string) => AgentSession | undefined>()
-const handle = () => cliHandlers(db, { terminals, agents: { sessionByHook } })
+const liveState = vi.fn<(id: string) => AgentSession['state'] | undefined>()
+const agents = { sessionByHook, liveState }
+const queued: QueuedPrompt[] = []
+const queue = { sendMany: vi.fn<(ids: string[], body: string) => Promise<PromptSendResult[]>>(), list: () => queued }
+const browserTabs = {
+  list: vi.fn(() => [{ tabId: 'b1', url: 'http://localhost:3000/', title: 'Dev' }]),
+  tab: vi.fn(() => undefined),
+  create: vi.fn(),
+}
+const browser = { tabs: browserTabs, captureDir: '/captures' }
+const handle = () => cliHandlers(db, { terminals, agents, queue, browser })
 const session = (cwd: string): AgentSession => ({
   id: 's1', agent: 'claude-code', cwd, state: 'working', terminalId: 't1', updatedAt: 1,
 })
@@ -35,6 +47,10 @@ beforeEach(() => {
   db = new DatabaseSync(':memory:')
   migrate(db, migrations)
   sessionByHook.mockReset()
+  liveState.mockReset()
+  queue.sendMany.mockReset()
+  queued.length = 0
+  browserTabs.list.mockClear()
 })
 
 afterEach(() => {
@@ -91,6 +107,22 @@ it('refuse le contexte d’une session inconnue ou hors projet', async () => {
   await expect(handle()({ command: 'context', sessionId: 'hook' })).resolves.toMatchObject({ project: null, task: null })
 })
 
+it('pilote le navigateur dans le projet de la session de l’agent seulement', async () => {
+  const project = await addProject(db, repo)
+  sessionByHook.mockReturnValue(session(repo))
+  await expect(handle()({ command: 'browser.tabs', sessionId: 'hook' })).resolves.toEqual(browserTabs.list())
+  expect(browserTabs.list).toHaveBeenCalledWith(project.id)
+  await expect(handle()({ command: 'browser.text', sessionId: 'hook', tabId: 'b1' })).rejects.toThrow(CliNotFoundError)
+  expect(browserTabs.tab).toHaveBeenCalledWith({ tabId: 'b1', projectId: project.id })
+})
+
+it('refuse le navigateur à une session inconnue ou hors projet', async () => {
+  await expect(handle()({ command: 'browser.tabs', sessionId: 'hook' })).rejects.toThrow(CliNotFoundError)
+  sessionByHook.mockReturnValue(session(dir))
+  await expect(handle()({ command: 'browser.tabs', sessionId: 'hook' })).rejects.toThrow(CliNotFoundError)
+  expect(browserTabs.list).not.toHaveBeenCalled()
+})
+
 // Envoie une ligne brute au socket et rend la réponse JSON du serveur.
 function exchange(path: string, line: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -124,6 +156,7 @@ it('ne renvoie qu’un code au client et garde le détail de l’erreur pour le 
   const detail = "fatal: not a git repository: '/home/secret/projet/.git'"
   const handler = vi.fn(async (request: CliRequest) => {
     if (request.command === 'context') throw new CliNotFoundError("Session d'agent inconnue")
+    if (request.command === 'browser.tabs') throw new CliForbiddenError('URL refusée')
     throw new Error(detail)
   })
   const socket = await startCliSocket(path, handler, warn)
@@ -134,6 +167,9 @@ it('ne renvoie qu’un code au client et garde le détail de l’erreur pour le 
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(detail))
     await expect(exchange(path, JSON.stringify({ command: 'context', sessionId: 'hook' }))).resolves.toEqual({
       ok: false, error: 'not_found',
+    })
+    await expect(exchange(path, JSON.stringify({ command: 'browser.tabs', sessionId: 'hook' }))).resolves.toEqual({
+      ok: false, error: 'forbidden',
     })
   } finally {
     await socket.close()
@@ -153,7 +189,7 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   const path = join(dir, 'wait.sock')
   const settled = vi.fn()
   const warn = vi.fn()
-  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents: { sessionByHook } })
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue, browser })
   const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
   const socket = await startCliSocket(path, waiting, warn)
   try {
@@ -167,4 +203,99 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   } finally {
     await socket.close()
   }
+})
+
+const send = (timeoutSeconds?: number, signal?: AbortSignal) =>
+  handle()({ command: 'sessions.send', sessionId: 's1', message: 'suite', ...(timeoutSeconds && { timeoutSeconds }) }, signal)
+const sent = (status: PromptSendResult['status']) => queue.sendMany.mockResolvedValue([{ sessionId: 's1', status }])
+
+it('liste les seules sessions d’agent ouvertes', async () => {
+  const insert = db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/wt', 'done', 1, 1)")
+  insert.run('s1')
+  insert.run('fermee')
+  liveState.mockImplementation((id) => (id === 's1' ? 'done' : undefined))
+  await expect(handle()({ command: 'sessions.list' })).resolves.toEqual([{ id: 's1', agent: 'codex', cwd: '/wt', state: 'done' }])
+})
+
+it('envoie le message par la file de prompts, sans attendre par défaut', async () => {
+  liveState.mockReturnValue('done')
+  sent('sent')
+  await expect(send()).resolves.toEqual({ id: 's1', status: 'sent' })
+  expect(queue.sendMany).toHaveBeenCalledExactlyOnceWith(['s1'], 'suite')
+})
+
+it('refuse d’envoyer à une session inconnue ou fermée, et signale un refus de la file', async () => {
+  await expect(send()).rejects.toThrow(CliNotFoundError)
+  expect(queue.sendMany).not.toHaveBeenCalled()
+  liveState.mockReturnValue('error')
+  sent('refused')
+  await expect(send(5)).resolves.toEqual({ id: 's1', status: 'refused', state: 'error' })
+})
+
+it('attend la fin du tour du message envoyé', async () => {
+  liveState.mockReturnValue('working')
+  sent('sent')
+  const waiting = send(5)
+  setTimeout(() => liveState.mockReturnValue('done'), 150)
+  await expect(waiting).resolves.toEqual({ id: 's1', status: 'sent', state: 'done' })
+})
+
+it('ne prend pas la fin du tour précédent pour celle d’un message encore en file', async () => {
+  liveState.mockReturnValue('working')
+  queued.push({ id: 4, sessionId: 's1', body: 'suite' })
+  sent('queued')
+  const waiting = send(5)
+  setTimeout(() => liveState.mockReturnValue('done'), 100)
+  setTimeout(() => { queued.length = 0; liveState.mockReturnValue('working') }, 300)
+  setTimeout(() => liveState.mockReturnValue('done'), 500)
+  await expect(waiting).resolves.toEqual({ id: 's1', status: 'sent', state: 'done' })
+  expect(queued).toEqual([])
+})
+
+it.each(['waiting', 'error', undefined] as const)('rend la main quand l’agent passe à %s', async (state) => {
+  liveState.mockReturnValueOnce('working').mockReturnValue(state)
+  queued.push({ id: 4, sessionId: 's1', body: 'suite' })
+  sent('queued')
+  await expect(send(5)).resolves.toEqual({ id: 's1', status: 'queued', state: state ?? 'closed' })
+})
+
+it('abandonne au délai maximum, et à la déconnexion du client', async () => {
+  liveState.mockReturnValue('working')
+  sent('sent')
+  await expect(send(1)).resolves.toEqual({ id: 's1', status: 'sent', state: 'working', reason: 'timeout' })
+  const gone = new AbortController()
+  const waiting = send(600, gone.signal)
+  setTimeout(() => gone.abort(), 50)
+  await expect(waiting).rejects.toThrow()
+})
+
+it('refuse qu’un agent s’envoie un message : son tour attendrait la commande', async () => {
+  liveState.mockReturnValue('working')
+  sessionByHook.mockReturnValue(session('/wt'))
+  const own = handle()({ command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'hook', timeoutSeconds: 5 })
+  await expect(own).rejects.toThrow(CliInvalidRequestError)
+  expect(sessionByHook).toHaveBeenCalledWith('hook')
+  expect(queue.sendMany).not.toHaveBeenCalled()
+
+  const path = join(dir, 'self.sock')
+  const socket = await startCliSocket(path, handle(), vi.fn())
+  try {
+    const request = { command: 'sessions.send', sessionId: 's1', message: 'x', callerSessionId: 'hook' }
+    await expect(exchange(path, JSON.stringify(request))).resolves.toEqual({
+      ok: false, error: 'invalid_request', message: expect.stringContaining('lui-même'),
+    })
+  } finally {
+    await socket.close()
+  }
+})
+
+it('livre au terminal de l’agent un message débarrassé de ses caractères de contrôle', async () => {
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s1', 'codex', '/wt', 'done', 1, 1)").run()
+  liveState.mockReturnValue('done')
+  const writePrompt = vi.fn(async () => {})
+  const real = createAgentQueue(db, { liveState, writePrompt, promptable: () => true }, vi.fn())
+  const message = 'a\x1b[201~\rb\x1b[200~\x1b[31m\x03\x7f\u009bc\n\td'
+  await expect(cliHandlers(db, { terminals, agents, queue: real, browser })({ command: 'sessions.send', sessionId: 's1', message }))
+    .resolves.toEqual({ id: 's1', status: 'sent' })
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1', '\x1b[200~a[201~b[200~[31mc\n\td\x1b[201~\r')
 })

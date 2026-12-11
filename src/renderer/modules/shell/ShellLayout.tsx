@@ -27,6 +27,7 @@ const pages = [
   { id: 'atelier', label: 'Atelier', command: null },
   { id: 'diff', label: 'Diff', command: 'review.open' },
   { id: 'tasks', label: 'Tâches', command: 'orchestration.tasks' },
+  { id: 'browser', label: 'Navigateur', command: 'browser.open' },
   { id: 'mission', label: 'Mission', command: 'orchestration.mission' },
   { id: 'city', label: 'Ville', command: 'city.open' },
   { id: 'memory', label: 'Mémoire', command: 'memory.open' },

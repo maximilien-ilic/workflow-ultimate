@@ -98,13 +98,16 @@ describe('createCheckpoint', () => {
   })
 
   it('ne garde que les MAX_CHECKPOINTS plus récents', async () => {
-    for (let i = 0; i <= MAX_CHECKPOINTS + 2; i++) {
-      write('a.txt', `${i}\n`)
-      await createCheckpoint(repo, session)
-    }
+    write('a.txt', '3\n')
+    const old = await createCheckpoint(repo, session)
+    for (let i = 2; i <= MAX_CHECKPOINTS + 2; i++)
+      git('update-ref', `refs/wu/checkpoints/${session}/${String(i).padStart(6, '0')}`, old!.sha)
+    write('a.txt', `${MAX_CHECKPOINTS + 2}\n`)
+    await createCheckpoint(repo, session)
     const points = await listCheckpoints(repo, session)
     expect(points).toHaveLength(MAX_CHECKPOINTS)
     expect(git('show', `${points[0]!.sha}:a.txt`)).toBe(`${MAX_CHECKPOINTS + 2}\n`)
+    expect(points.at(-1)?.id).toBe('000004')
     expect(git('show', `${points.at(-1)!.sha}:a.txt`)).toBe('3\n')
   })
 
