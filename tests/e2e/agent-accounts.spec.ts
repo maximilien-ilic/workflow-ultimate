@@ -55,9 +55,9 @@ test('un agent se lance avec le compte choisi, isolé dans le profil, et le gard
     const recorded = join(repo, 'agent-config')
     const lines = () => (existsSync(recorded) ? readFileSync(recorded, 'utf8').trim().split('\n') : [])
     await page.getByRole('combobox', { name: 'Compte' }).selectOption({ label: 'Claude Code · Pro' })
-    // Un compte de Claude Code ne s'applique pas à Codex, qui garde son compte par défaut.
+    // Un compte de Claude Code ne s'applique pas à Codex, qui garde son dossier par défaut (celui du test).
     await page.getByRole('button', { name: 'Codex dans projet' }).click()
-    await expect.poll(lines).toEqual(['|'])
+    await expect.poll(lines).toEqual([`|${join(profileDir, 'codex')}`])
     await page.getByRole('button', { name: 'Claude Code dans projet' }).click()
     await expect.poll(() => lines().length).toBe(2)
     expect(lines()[1]).toMatch(new RegExp(`^${accounts}/claude-code/[0-9a-f-]{36}\\|$`))
