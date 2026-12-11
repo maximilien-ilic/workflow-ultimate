@@ -151,7 +151,8 @@ interroge l'appli lancée et imprime du JSON. `sessions send <id> <message> --wa
 à un autre agent et attend la fin de son tour. Depuis un agent lancé par l'appli, `context` donne sa
 session, son projet et sa tâche ; `browser …` (`tabs`, `open`, `snapshot`, `text`, `click`, `type`, `screenshot`,
 `eval`) pilote le navigateur intégré dans les onglets de son projet, et `runs …` (`show`, `ask`, `reply`) pose une
-question à un autre worker de son run ou à l'humain, ou y répond. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
+question à un autre worker de son run ou à l'humain, ou y répond ; `gate <question> <option> <option>` ouvre une
+porte de décision que seul l'humain tranche dans l'appli, et dont le choix revient à l'agent comme un prompt. `workflow-ultimate --help` détaille les commandes et les codes de sortie.
 
 Pour ajouter son lanceur et ses actions au menu sans gestionnaire d'AppImage, exécute une fois, depuis le dossier de l'AppImage (adapte le numéro de version au nom du fichier) :
 

@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
-import { maxAgentPromptLength, maxRunMessageLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
+import { maxAgentPromptLength, maxGateOptionLength, maxGateOptions, maxRunMessageLength, minGateOptions, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { runBrowserCommand } from '../browser/agent'
 import type { BrowserTabs } from '../browser/views'
 import { servePrivateSocket, type AgentSocket } from '../agents/socket'
 import type { createAgentQueue } from '../orchestration/agent-queue'
+import type { createGates } from '../orchestration/gates'
 import type { createRuns } from '../orchestration/runs'
 import { sendToSession } from '../orchestration/send-and-wait'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
@@ -52,6 +53,13 @@ const cliRequestSchema = z.discriminatedUnion('command', [
     timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS),
   }),
   z.strictObject({ command: z.literal('runs.reply'), sessionId: id, messageId: z.int().min(1), answer: runText }),
+  // Aucune commande ne tranche une porte : seul l'humain décide, depuis l'appli.
+  z.strictObject({
+    command: z.literal('gate.open'),
+    sessionId: id,
+    question: runText,
+    options: z.array(z.string().trim().min(1).max(maxGateOptionLength)).min(minGateOptions).max(maxGateOptions),
+  }),
   z.strictObject({ command: z.literal('browser.tabs'), sessionId: id }),
   z.strictObject({ command: z.literal('browser.open'), sessionId: id, url: id, tabId: id.optional() }),
   z.strictObject({ command: z.literal('browser.snapshot'), ...browserTab }),
@@ -82,6 +90,7 @@ type CliSources = {
   queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
   browser: { tabs: BrowserTabs; captureDir: string }
   runs: Pick<ReturnType<typeof createRuns>, 'show' | 'ask' | 'reply'>
+  gates: Pick<ReturnType<typeof createGates>, 'open'>
 }
 
 const INVALID_REQUEST = { ok: false, error: 'invalid_request' } as const
@@ -158,7 +167,7 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
-export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser, runs }: CliSources): CliHandler {
+export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser, runs, gates }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
     try {
@@ -225,6 +234,10 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browse
       case 'runs.reply': {
         const { messageId, answer } = request
         return runs.reply(knownSession(request.sessionId).id, { messageId, answer })
+      }
+      case 'gate.open': {
+        const { question, options } = request
+        return gates.open(knownSession(request.sessionId).id, { question, options })
       }
       default:
         return runBrowserCommand(browser, await agentScope(request.sessionId), request)

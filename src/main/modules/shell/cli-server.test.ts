@@ -34,7 +34,8 @@ const browserTabs = {
 }
 const browser = { tabs: browserTabs, captureDir: '/captures' }
 const runs = { show: vi.fn(), ask: vi.fn(), reply: vi.fn() }
-const handle = () => cliHandlers(db, { terminals, agents, queue, browser, runs })
+const gates = { open: vi.fn() }
+const handle = () => cliHandlers(db, { terminals, agents, queue, browser, runs, gates })
 const session = (cwd: string): AgentSession => ({
   id: 's1', agent: 'claude-code', cwd, state: 'working', terminalId: 't1', updatedAt: 1,
 })
@@ -139,6 +140,9 @@ it.each([
   ['pas du JSON'],
   [JSON.stringify({ command: 'projects.remove' })],
   [JSON.stringify({ command: 'projects.list', extra: 1 })],
+  // Seul l'humain tranche une porte, depuis l'appli.
+  [JSON.stringify({ command: 'gate.decide', sessionId: 'hook', id: 1, option: 0 })],
+  [JSON.stringify({ command: 'gate.open', sessionId: 'hook', question: 'Q ?', options: ['seule'] })],
 ])('répond par une erreur à une requête invalide (%s)', async (line) => {
   const path = join(dir, 'cli.sock')
   const handler = vi.fn()
@@ -190,7 +194,7 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   const path = join(dir, 'wait.sock')
   const settled = vi.fn()
   const warn = vi.fn()
-  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue, browser, runs })
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue, browser, runs, gates })
   const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
   const socket = await startCliSocket(path, waiting, warn)
   try {
@@ -296,7 +300,7 @@ it('livre au terminal de l’agent un message débarrassé de ses caractères de
   const writePrompt = vi.fn(async () => {})
   const real = createAgentQueue(db, { liveState, writePrompt, promptable: () => true }, vi.fn())
   const message = 'a\x1b[201~\rb\x1b[200~\x1b[31m\x03\x7f\u009bc\n\td'
-  await expect(cliHandlers(db, { terminals, agents, queue: real, browser, runs })({ command: 'sessions.send', sessionId: 's1', message }))
+  await expect(cliHandlers(db, { terminals, agents, queue: real, browser, runs, gates })({ command: 'sessions.send', sessionId: 's1', message }))
     .resolves.toEqual({ id: 's1', status: 'sent' })
   expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1', '\x1b[200~a[201~b[200~[31mc\n\td\x1b[201~\r')
 })
@@ -316,4 +320,12 @@ it('passe les commandes de run au module runs avec la session de l’agent', asy
   expect(runs.reply).toHaveBeenCalledWith('s1', { messageId: 3, answer: 'R' })
   sessionByHook.mockReturnValue(undefined)
   await expect(handle()({ command: 'runs.show', sessionId: 'hook' })).rejects.toThrow(CliNotFoundError)
+})
+
+it('ouvre une porte pour la session de l’agent', async () => {
+  sessionByHook.mockReturnValue(session('/wt'))
+  gates.open.mockReturnValue({ id: 1, status: 'open' })
+  await expect(handle()({ command: 'gate.open', sessionId: 'hook', question: 'Q ?', options: ['A', 'B'] }))
+    .resolves.toEqual({ id: 1, status: 'open' })
+  expect(gates.open).toHaveBeenCalledWith('s1', { question: 'Q ?', options: ['A', 'B'] })
 })

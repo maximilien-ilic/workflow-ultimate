@@ -18,6 +18,10 @@ export const maxAgentPromptLength = 20_000
 // Question ou réponse d'un run : assez court pour tenir, avec son en-tête, dans un prompt.
 export const maxRunMessageLength = 4_000
 export const maxRunTitleLength = 200
+// Porte de décision : de 2 à 6 options courtes, la question a la taille d'une question de run.
+export const minGateOptions = 2
+export const maxGateOptions = 6
+export const maxGateOptionLength = 200
 export const maxWorktreeBranchLength = 200
 // Points du bilan de structure d'un projet (#470).
 export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
@@ -397,6 +401,12 @@ export const ipcRequestSchemas = {
     messageId: z.number().int().positive(),
     answer: z.string().trim().min(1, 'réponse vide').max(maxRunMessageLength),
   }),
+  // Portes de décision ouvertes par les workers : seul l'humain les tranche, ici.
+  'gates:list': z.strictObject({}),
+  'gates:decide': z.strictObject({
+    id: z.number().int().positive(),
+    option: z.number().int().min(0).max(maxGateOptions - 1),
+  }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -555,6 +565,16 @@ export type RunMessage = {
   createdAt: number
 }
 export type Run = { id: number; title: string; workerIds: number[]; messages: RunMessage[] }
+// Porte ouverte : la tâche du worker attend le choix de l'humain parmi `options`.
+export type DecisionGate = {
+  id: number
+  projectId: string
+  projectName: string
+  taskTitle: string
+  question: string
+  options: string[]
+  createdAt: number
+}
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
@@ -724,6 +744,8 @@ interface IpcResponses {
   'runs:list': Run[]
   'runs:create': Run[]
   'runs:reply': Run[]
+  'gates:list': DecisionGate[]
+  'gates:decide': DecisionGate[]
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue

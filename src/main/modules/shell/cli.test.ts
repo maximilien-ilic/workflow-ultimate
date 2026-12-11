@@ -95,6 +95,31 @@ describe('parseCli', () => {
     expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
   })
 
+  it.each([
+    [['gate', 'Quelle base ?', 'SQLite', 'Postgres'], { question: 'Quelle base ?', options: ['SQLite', 'Postgres'] }],
+    [['gate', '--', '-q', 'help', '-b'], { question: '-q', options: ['help', '-b'] }],
+  ])('lit l’ouverture de porte %j avec la session de l’agent', (args, opened) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false))
+      .toEqual({ request: { command: 'gate.open', sessionId: 's1', ...opened } })
+  })
+
+  it.each([
+    [['gate']],
+    [['gate', 'Q ?', 'seule']],
+    [['gate', ' ', 'A', 'B']],
+    [['gate', 'Q ?', 'A', ' ']],
+    [['gate', 'Q ?', 'A', 'x'.repeat(201)]],
+    [['gate', 'Q ?', '1', '2', '3', '4', '5', '6', '7']],
+    [['gate', 'Q ?', 'A', 'B', '--option', 'C']],
+  ])('refuse un usage invalide de gate (%j)', (args) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
+  })
+
+  it('exige WU_SESSION_ID pour gate, et garde l’aide', () => {
+    expect(packaged('gate', 'Q ?', 'A', 'B')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
+    expect(packaged('gate', '--help')).toEqual({ help: true })
+  })
+
   it('exige WU_SESSION_ID pour les runs, et garde l’aide', () => {
     expect(packaged('runs', 'show')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
     expect(packaged('runs', '--help')).toEqual({ help: true })

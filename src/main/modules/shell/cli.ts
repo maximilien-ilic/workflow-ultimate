@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net'
 import { parseArgs } from 'node:util'
-import { maxAgentPromptLength, maxRunMessageLength } from '../../../shared/ipc'
+import { maxAgentPromptLength, maxGateOptionLength, maxGateOptions, maxRunMessageLength, minGateOptions } from '../../../shared/ipc'
 import type { CliRequest, CliResponse } from './cli-server'
 import { parseAction } from './single-instance'
 
@@ -90,6 +90,12 @@ Commandes :
     reply <question> <réponse>        Répond à une question reçue, par son numéro (id, status answered).
                                       Question et réponse : ${maxRunMessageLength} caractères au plus ; après -- si elles
                                       commencent par -.
+  gate <question> <option> <option> […]
+                                      Ouvre une porte de décision pour la tâche du worker de l'agent courant (lit
+                                      WU_SESSION_ID) : ${minGateOptions} à ${maxGateOptions} options de ${maxGateOptionLength} caractères au plus. Imprime (id,
+                                      status open) sans attendre : la tâche reste bloquée et l'humain est prévenu.
+                                      Termine ton tour ; son choix arrivera comme un prompt. Seul l'humain
+                                      tranche, depuis l'appli. Après -- si la question ou une option commence par -.
   help, --help, -h                    Cette aide.
 
 Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
@@ -194,6 +200,24 @@ function runsRequest(verb: string | undefined, args: string[], env: NodeJS.Proce
   }
 }
 
+const GATE_USAGE = `Attendu : gate <question> <option> <option> (${minGateOptions} à ${maxGateOptions} options de ${maxGateOptionLength} caractères au plus)`
+const gateOption = (option: string) => option.trim().length >= 1 && option.length <= maxGateOptionLength
+
+// Ouvrir une porte seulement : la décision appartient à l'humain, dans l'appli.
+function gateRequest(args: string[], env: NodeJS.ProcessEnv): CliInvocation {
+  if (args[0] !== undefined && HELP_WORDS.has(args[0])) return { help: true }
+  const sessionId = env['WU_SESSION_ID']
+  if (!sessionId) return { error: NO_SESSION }
+  try {
+    const [question = '', ...options] = parseArgs({ args, allowPositionals: true }).positionals
+    const counted = options.length >= minGateOptions && options.length <= maxGateOptions
+    if (!runText(question) || !counted || !options.every(gateOption)) return { error: GATE_USAGE }
+    return { request: { command: 'gate.open', sessionId, question, options } }
+  } catch {
+    return { error: GATE_USAGE }
+  }
+}
+
 function integerWithin(value: string, max: number): number | null {
   const number = /^\d+$/.test(value) ? Number(value) : 0
   return number >= 1 && number <= max ? number : null
@@ -262,6 +286,7 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   if (name === 'browser') return browserRequest(verb, options, env)
   // La question ou la réponse peut être « help » : runs lit elle-même son aide.
   if (name === 'runs') return runsRequest(verb, options, env)
+  if (name === 'gate') return gateRequest(verb === undefined ? options : [verb, ...options], env)
   if (name !== 'context' && !(name in listCommands)) return null
   const rest = verb === undefined ? options : [verb, ...options]
   // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
