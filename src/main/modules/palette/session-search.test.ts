@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { MAX_RESULTS, searchSessions, sessionRoots } from './session-search'
 
@@ -77,6 +77,77 @@ it('searches configured Claude and Codex homes and existing account folders', as
 
 it('falls back to the home directories when config variables are unset', () => {
   expect(sessionRoots(home, roots.scrollback, {}, join(home, 'accounts'))).toMatchObject({
+    claude: join(home, '.claude', 'projects'),
+    codex: join(home, '.codex', 'sessions'),
+  })
+})
+
+it('uses a configured Claude account directory only once', async () => {
+  const accounts = join(home, 'accounts')
+  const account = join(accounts, 'claude-code', claudeId)
+  const claude = join(account, 'projects')
+  const file = join(claude, 'demo', `${paneId}.jsonl`)
+  mkdirSync(join(claude, 'demo'), { recursive: true })
+  const line = JSON.stringify({ cwd: '/work/demo', message: 'needle' })
+  writeFileSync(file, line)
+  const accountRoots = {
+    claude,
+    codex: join(home, 'missing-codex'),
+    scrollback: join(home, 'missing-scrollback'),
+    accounts,
+  }
+  installFakeRg([matchEvent(file, line)])
+
+  const { hits } = await searchSessions('needle', accountRoots, fakeRg)
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args.slice(args.indexOf('--') + 1)).toEqual([claude])
+  expect(hits).toEqual([expect.objectContaining({ source: 'claude-code', id: paneId, project: 'demo' })])
+})
+
+it('omits account roots nested under a broader Claude root', async () => {
+  const broadRoot = join(home, 'data')
+  const account = join(broadRoot, 'accounts', 'claude-code', claudeId, 'projects')
+  const file = join(account, 'demo', `${paneId}.jsonl`)
+  mkdirSync(join(account, 'demo'), { recursive: true })
+  const line = JSON.stringify({ cwd: '/work/demo', message: 'needle' })
+  writeFileSync(file, line)
+  installFakeRg([matchEvent(file, line)])
+
+  const result = await searchSessions('needle', {
+    claude: broadRoot, codex: join(home, 'missing-codex'),
+    scrollback: join(home, 'missing-scrollback'), accounts: join(broadRoot, 'accounts'),
+  }, fakeRg)
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args.slice(args.indexOf('--') + 1)).toEqual([broadRoot])
+  expect(result.hits).toEqual([expect.objectContaining({ source: 'claude-code', id: paneId, project: 'demo' })])
+})
+
+it('ignores symbolic links in the Claude account folders', async () => {
+  const accounts = join(home, 'accounts')
+  const linkedAccount = join(accounts, 'claude-code', claudeId)
+  const targetAccount = join(home, 'target-account')
+  const file = join(linkedAccount, 'projects', 'demo', `${paneId}.jsonl`)
+  mkdirSync(join(targetAccount, 'projects', 'demo'), { recursive: true })
+  mkdirSync(dirname(linkedAccount), { recursive: true })
+  symlinkSync(targetAccount, linkedAccount)
+  const line = JSON.stringify({ cwd: '/work/demo', message: 'needle' })
+  writeFileSync(join(targetAccount, 'projects', 'demo', `${paneId}.jsonl`), line)
+  installFakeRg([matchEvent(file, line)])
+
+  const result = await searchSessions('needle', {
+    claude: join(home, 'missing-claude'), codex: join(home, 'missing-codex'),
+    scrollback: join(home, 'missing-scrollback'), accounts,
+  }, fakeRg)
+  const args = readFileSync(join(home, 'args.txt'), 'utf8').trimEnd().split('\n')
+  expect(args).not.toContain(join(targetAccount, 'projects'))
+  expect(result.hits).toEqual([])
+})
+
+it('falls back when config directory variables are relative', () => {
+  expect(sessionRoots(home, roots.scrollback, {
+    CLAUDE_CONFIG_DIR: 'relative/claude',
+    CODEX_HOME: 'relative/codex',
+  })).toMatchObject({
     claude: join(home, '.claude', 'projects'),
     codex: join(home, '.codex', 'sessions'),
   })

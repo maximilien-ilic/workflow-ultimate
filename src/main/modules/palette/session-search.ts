@@ -114,6 +114,11 @@ function isWithinAny(roots: string[], path: string): boolean {
   return roots.some((root) => isWithin(root, path))
 }
 
+function uniqueRoots(roots: string[]): string[] {
+  const unique = [...new Set(roots)]
+  return unique.filter((root) => !unique.some((parent) => parent !== root && isWithin(parent, root)))
+}
+
 function isWithin(root: string, path: string): boolean {
   if (!root || !isAbsolute(path)) return false
   const child = relative(root, path)
@@ -204,7 +209,7 @@ export async function searchSessions(
   const claude = [claudeDefault, ...claudeAccounts].filter(Boolean)
   const codex = [codexDefault, ...codexAccounts].filter(Boolean)
   signal?.throwIfAborted()
-  const stdout = await runRipgrep(query, [...claude, ...codex], rg, signal)
+  const stdout = await runRipgrep(query, uniqueRoots([...claude, ...codex]), rg, signal)
   signal?.throwIfAborted()
   if (stdout === 'missing') return { hits: [], unavailable: true }
   const hits: SessionHit[] = []
@@ -224,9 +229,13 @@ export const sessionRoots = (
   scrollback: string,
   env: NodeJS.ProcessEnv = process.env,
   accounts?: string,
-): SearchRoots => ({
-  claude: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects'),
-  codex: join(env.CODEX_HOME || join(home, '.codex'), 'sessions'),
-  scrollback,
-  accounts,
-})
+): SearchRoots => {
+  const claudeConfig = env.CLAUDE_CONFIG_DIR ?? ''
+  const codexHome = env.CODEX_HOME ?? ''
+  return {
+    claude: join(isAbsolute(claudeConfig) ? claudeConfig : join(home, '.claude'), 'projects'),
+    codex: join(isAbsolute(codexHome) ? codexHome : join(home, '.codex'), 'sessions'),
+    scrollback,
+    accounts,
+  }
+}
