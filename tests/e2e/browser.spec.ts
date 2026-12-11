@@ -231,6 +231,8 @@ done
     await browser.getByRole('button', { name: 'Annoter un élément' }).click()
     await expect(browser.getByRole('status')).toContainText('Une note est en cours')
     await browser.getByRole('navigation', { name: 'Onglets du navigateur' }).getByRole('button').first().click()
+    await expect(form).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Note' })).toHaveValue('Bouton trop criard')
     await browser.getByRole('button', { name: 'Fermer l’onglet' }).click()
     await expect.poll(() => visibleViews(app)).toBe(1)
     await browser.getByRole('button', { name: 'Annoter un élément' }).click()
