@@ -34,3 +34,8 @@ it('garde chaque ombre extérieure dans la marge peinte hors de la zone centrale
     expect(reach, shadow).toBeLessThanOrEqual(clipMargin)
   }
 })
+
+it('dessine le second pixel du tube sans agrandir les tuiles', () => {
+  expect(css).toMatch(/:root\[data-skin='tube'\][^{]*\{[^}]*border:\s*1px solid/)
+  expect(css).toMatch(/:root\[data-skin='tube'\][^{]*\{[^}]*inset 0 0 0 1px/)
+})

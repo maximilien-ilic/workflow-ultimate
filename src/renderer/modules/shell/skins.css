@@ -33,8 +33,9 @@
 
 :root[data-skin='tube'] :is(.shell-tile, .terminal-pane) {
   --tube: var(--accent);
-  border: 2px solid color-mix(in srgb, var(--tube) 70%, var(--fg));
+  border: 1px solid color-mix(in srgb, var(--tube) 70%, var(--fg));
   box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tube) 70%, var(--fg)),
     0 0 6px var(--tube),
     0 0 24px color-mix(in srgb, var(--tube) 45%, transparent),
     inset 0 0 18px color-mix(in srgb, var(--tube) 20%, transparent);
