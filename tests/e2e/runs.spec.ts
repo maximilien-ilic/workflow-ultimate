@@ -117,3 +117,76 @@ done
     await app.close()
   }
 })
+
+test('après un changement de projet, les lectures et réponses en retard de l’ancien projet ne s’affichent pas', async ({ profileDir }) => {
+  const repos = ['alpha', 'beta'].map((name) => join(profileDir, name))
+  for (const repo of repos) execFileSync('git', ['init', '-qb', 'main', repo])
+  const app = await _electron.launch(electronOptions(profileDir))
+
+  try {
+    const page = await app.firstWindow()
+    const ids = await page.evaluate(async (paths) => {
+      const added: string[] = []
+      for (const path of paths) added.push((await window.wu.invoke('projects:add', { path })).id)
+      return added
+    }, repos)
+    // Faux runs : chaque projet a une question à l'humain ; la lecture de beta et les réponses attendent le test.
+    await app.evaluate(({ ipcMain }, [alpha, beta]) => {
+      const run = (id: number, name: string) => [{ id, title: `Run ${name}`, workerIds: [], messages: [{
+        id, fromWorkerId: id, toWorkerId: null, question: `Question ${name}`, status: 'pending',
+        answer: null, answeredBy: null, createdAt: 0,
+      }] }]
+      ipcMain.removeHandler('runs:list')
+      ipcMain.handle('runs:list', async (_event, { projectId }: { projectId: string }) => {
+        if (projectId === alpha) return run(1, 'alpha')
+        await new Promise<void>((resolve) => ipcMain.once('e2e:release-list', () => resolve()))
+        return projectId === beta ? run(2, 'beta') : []
+      })
+      ipcMain.removeHandler('runs:reply')
+      ipcMain.handle('runs:reply', async () => {
+        const failed = await new Promise<boolean>((resolve) => ipcMain.once('e2e:release-reply', resolve))
+        if (failed) throw new Error('Réponse alpha refusée')
+        return run(1, 'alpha')
+      })
+    }, ids)
+    const waiting = (channel: string) => expect.poll(() =>
+      app.evaluate(({ ipcMain }, channel) => ipcMain.listenerCount(channel), channel)).toBeGreaterThan(0)
+    const release = async (channel: string, failed = false) => {
+      await waiting(channel)
+      await app.evaluate(({ ipcMain }, [channel, failed]) => { ipcMain.emit(channel as string, failed) }, [channel, failed])
+      // Aller-retour IPC : la réponse libérée est traitée par le renderer avant les assertions suivantes.
+      await page.evaluate(() => window.wu.invoke('projects:list', {}))
+    }
+    const board = page.getByRole('region', { name: 'Tableau de tâches' })
+    const select = async (name: string) => {
+      await page.keyboard.press('Control+Shift+O')
+      await page.getByRole('dialog', { name: 'Projets et worktrees' }).getByRole('option', { name, exact: true }).click()
+    }
+    const nothingFromAlpha = async () => {
+      await expect(board).not.toContainText('alpha')
+      await expect(board.getByLabel('Réponse à la question n°1')).toHaveCount(0)
+      await expect(board.getByRole('alert')).toHaveCount(0)
+    }
+
+    await page.reload()
+    await expect(page.getByRole('treeitem', { name: 'beta', exact: true })).toBeVisible()
+    await page.keyboard.press('Control+Shift+K')
+    // Une réponse acceptée puis une réponse refusée, toutes deux arrivées après le passage à beta.
+    for (const failed of [false, true]) {
+      await select('alpha')
+      await board.getByLabel('Réponse à la question n°1').fill('Oui')
+      await board.getByRole('button', { name: 'Répondre' }).click()
+      await waiting('e2e:release-reply')
+      await select('beta')
+      await waiting('e2e:release-list')
+      await nothingFromAlpha()
+      await release('e2e:release-reply', failed)
+      await nothingFromAlpha()
+      await release('e2e:release-list')
+      await expect(board.getByLabel('Réponse à la question n°2')).toBeVisible()
+      await nothingFromAlpha()
+    }
+  } finally {
+    await app.close()
+  }
+})
