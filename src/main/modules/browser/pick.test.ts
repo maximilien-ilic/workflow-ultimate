@@ -1,0 +1,135 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserTabs, Tab } from './views'
+
+const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>()
+vi.mock('electron', () => ({
+  app: { isPackaged: true },
+  ipcMain: { handle: (channel: string, handler: never) => handlers.set(channel, handler) },
+}))
+
+const { registerElementPick } = await import('./pick')
+const { rendererUrl } = await import('../shell/window')
+
+const projectId = '123e4567-e89b-42d3-a456-426614174000'
+const tabId = '323e4567-e89b-42d3-a456-426614174000'
+const target = { tabId, projectId }
+const event = { sender: {}, senderFrame: { url: rendererUrl(), parent: null } }
+const BOX = [10.4, 20, 110.6, 20, 110.6, 60.2, 10.4, 60.2]
+
+function fakeContents() {
+  let attached = false
+  const page = { box: BOX, viewport: { clientWidth: 1000, clientHeight: 800 }, size: { width: 202, height: 81 } }
+  const resize = vi.fn(() => ({ isEmpty: () => false, toPNG: () => Buffer.from('réduite') }))
+  const sent: [string, unknown][] = []
+  const debug = Object.assign(new EventEmitter(), {
+    isAttached: () => attached,
+    attach: () => { attached = true },
+    sendCommand: async (method: string, params: unknown) => {
+      sent.push([method, params])
+      if (method === 'DOM.getBoxModel') return { model: { border: page.box } }
+      if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: page.viewport }
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'o1' } }
+      if (method === 'Runtime.callFunctionOn') return { result: { value: { selector: '#save', text: 'Enregistrer' } } }
+      return {}
+    },
+  })
+  return Object.assign(new EventEmitter(), {
+    sent,
+    page,
+    resize,
+    debugger: debug,
+    getURL: () => 'http://localhost:3000/',
+    getZoomFactor: () => 2,
+    isDestroyed: () => false,
+    isDevToolsOpened: vi.fn(() => false),
+    capturePage: vi.fn(async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('png'), getSize: () => page.size, resize })),
+  })
+}
+
+let contents: ReturnType<typeof fakeContents>
+let dir: string
+const focusApp = vi.fn()
+const tabs = {
+  tab: (ref: { tabId: string; projectId: string }) =>
+    ref.tabId === tabId && ref.projectId === projectId ? ({ view: { webContents: contents } } as unknown as Tab) : undefined,
+} as BrowserTabs
+
+const invoke = (channel: string, request: unknown) => handlers.get(channel)!(event, request)
+const methods = () => contents.sent.map(([method]) => method)
+const inspecting = () => vi.waitFor(() => expect(methods()).toContain('Overlay.setInspectMode'))
+const click = () => contents.debugger.emit('message', {}, 'Overlay.inspectNodeRequested', { backendNodeId: 7 })
+
+beforeEach(() => {
+  contents = fakeContents()
+  dir = mkdtempSync(join(tmpdir(), 'wu-pick-'))
+  registerElementPick(tabs, join(dir, 'captures'), focusApp)
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('sélection d’un élément de page', () => {
+  it('rend la ref, le sélecteur, le texte et une capture de l’élément cliqué', async () => {
+    const picked = invoke('browser:pick', target)
+    await inspecting()
+    click()
+    const element = await picked as { capture: string }
+    expect(element).toMatchObject({ ref: 7, url: 'http://localhost:3000/', selector: '#save', text: 'Enregistrer' })
+    expect(readFileSync(element.capture, 'utf8')).toBe('png')
+    expect(statSync(element.capture).mode & 0o777).toBe(0o600)
+    expect(contents.capturePage).toHaveBeenCalledWith({ x: 20, y: 40, width: 202, height: 81 })
+    expect(methods()).toContain('Overlay.disable')
+    expect(focusApp).toHaveBeenCalled()
+    expect(methods()).not.toContain('Page.addScriptToEvaluateOnNewDocument')
+    expect(contents.debugger.listenerCount('message')).toBe(0)
+  })
+
+  const pick = async () => {
+    const picked = invoke('browser:pick', target)
+    await inspecting()
+    click()
+    return picked as Promise<{ capture: string }>
+  }
+
+  it('ne capture que la partie visible d’un élément géant', async () => {
+    contents.page.box = [-500, -20, 90_000, -20, 90_000, 70_000, -500, 70_000]
+    await pick()
+    expect(contents.capturePage).toHaveBeenCalledWith({ x: 0, y: 0, width: 2000, height: 1600 })
+  })
+
+  it('réduit une capture de plus de 2000 px de côté', async () => {
+    contents.page.size = { width: 3840, height: 2000 }
+    const { capture } = await pick()
+    expect(contents.resize).toHaveBeenCalledWith({ width: 2000, height: 1042 })
+    expect(readFileSync(capture, 'utf8')).toBe('réduite')
+  })
+
+  it('refuse un élément hors de la fenêtre au lieu de capturer toute la page', async () => {
+    contents.page.box = [10, 900, 20, 900, 20, 950, 10, 950]
+    await expect(pick()).rejects.toThrow('visible')
+    expect(contents.capturePage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['annulation', () => void invoke('browser:cancelPick', target)],
+    ['navigation', () => void contents.emit('did-navigate')],
+    ['détachement du débogueur', () => void contents.debugger.emit('detach')],
+  ])('ne rend rien après une %s', async (_name, stop) => {
+    const picked = invoke('browser:pick', target)
+    await inspecting()
+    stop()
+    await expect(picked).resolves.toBeNull()
+    expect(contents.capturePage).not.toHaveBeenCalled()
+    expect(contents.debugger.listenerCount('message')).toBe(0)
+  })
+
+  it('refuse un onglet d’un autre projet ou avec DevTools ouvert', async () => {
+    const otherProject = '223e4567-e89b-42d3-a456-426614174000'
+    await expect(invoke('browser:pick', { tabId, projectId: otherProject })).resolves.toBeNull()
+    expect(contents.sent).toEqual([])
+    contents.isDevToolsOpened.mockReturnValue(true)
+    await expect(invoke('browser:pick', target)).rejects.toThrow('DevTools')
+  })
+})

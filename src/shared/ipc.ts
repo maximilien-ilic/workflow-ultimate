@@ -243,6 +243,9 @@ export const ipcRequestSchemas = {
   'browser:command': z.strictObject({ ...browserTab, command: z.enum(browserCommands) }),
   'browser:layout': z.strictObject({ tab: z.strictObject(browserTab).nullable(), bounds: browserBounds }),
   'browser:close': z.strictObject(browserTab),
+  // L'utilisateur clique un élément de la page : le main rend de quoi le désigner à un agent, ou null si annulé.
+  'browser:pick': z.strictObject(browserTab),
+  'browser:cancelPick': z.strictObject(browserTab),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -628,6 +631,8 @@ interface IpcResponses {
   'browser:command': null
   'browser:layout': null
   'browser:close': null
+  'browser:pick': PickedElement | null
+  'browser:cancelPick': null
   'agents:start': AgentSession
   'agents:availableCli': { id: (typeof otherAgentCliIds)[number]; command: string }[]
   'agents:launchCli': { pid: number; command: string }
@@ -729,6 +734,9 @@ export type TerminalEvent =
   | { type: 'error'; id: string; message: string }
   // Le pty-host a planté et redémarré : tous les terminaux ouverts sont perdus.
   | { type: 'host-restarted' }
+
+// `ref` : le nœud, comme dans « browser snapshot » ; `capture` : chemin du PNG de l'élément.
+export type PickedElement = { ref: number; url: string; selector: string; text: string; capture: string }
 
 // Événements du navigateur intégré, sur le canal `browser:event`.
 export type BrowserEvent =
