@@ -10,7 +10,7 @@ type Props = {
   onSaved: () => void
 }
 
-const MESSAGE_BINARY = 'Fichier binaire : pas d’aperçu.'
+const MESSAGE_BINARY = 'Fichier binaire ou non UTF-8 : pas d’édition.'
 
 // Fichier du worktree dans Monaco : lecture seule d'abord, « Modifier » ouvre l'édition, Ctrl+S enregistre.
 // shortcut: les modifications non enregistrées sont perdues à la fermeture de l'onglet ou au changement de worktree, à revoir si on perd du travail.
