@@ -90,3 +90,20 @@ test('isole les fichiers de l’application du profil utilisateur', async ({ pro
   }
   expect(readdirSync(outside.path)).toEqual([])
 })
+
+test('retire les clés API et jetons du processus e2e', async ({ profileDir }) => {
+  const app = await _electron.launch(electronOptions(profileDir, {
+    ANTHROPIC_API_KEY: 'external-anthropic-key',
+    GH_TOKEN: 'external-github-token',
+  }))
+  try {
+    await app.firstWindow()
+    const credentials = await app.evaluate(() => ({
+      anthropic: process.env.ANTHROPIC_API_KEY,
+      github: process.env.GH_TOKEN,
+    }))
+    expect(credentials).toEqual({ anthropic: undefined, github: undefined })
+  } finally {
+    await app.close()
+  }
+})
