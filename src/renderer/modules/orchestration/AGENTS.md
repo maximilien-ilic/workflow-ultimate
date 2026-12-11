@@ -4,3 +4,4 @@
 - `TaskPlanner.tsx` sépare la proposition de plan de l’ajout au tableau. L’utilisateur peut modifier ou retirer des tâches avant validation.
 - Après le build, lancez `npm run test:e2e -- task-board.spec.ts task-planner.spec.ts`.
 - `Mission.tsx` affiche le fichier du projet en texte brut et les tâches « En cours » comme quêtes. Après le build, lancez `npm run test:e2e -- mission.spec.ts`.
+- `WorkerPanel.tsx` relit les workers à chaque événement d’agent. Après le build, lancez `npm run test:e2e -- workers.spec.ts`.

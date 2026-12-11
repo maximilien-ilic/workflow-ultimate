@@ -31,6 +31,7 @@ import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerRecipes } from './modules/orchestration/recipes-ipc'
+import { registerWorkers } from './modules/orchestration/workers-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
@@ -158,6 +159,7 @@ async function startWhenReady(): Promise<void> {
       automation.activity.recordSession(session)
       onAgentStateChange(session)
       reminders.observe(session)
+      workers.onSessionState(session)
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
@@ -176,6 +178,7 @@ async function startWhenReady(): Promise<void> {
   )
   const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
+  const workers = registerWorkers(db, agents, terminals, tasks)
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)

@@ -5,6 +5,7 @@ import { registerCommand } from '../palette/commands'
 import { TaskCardMetadata } from './TaskCardMetadata'
 import { TaskDispatchForm, type SendTask } from './TaskDispatchForm'
 import { RecipePanel, useRecipes } from './RecipePanel'
+import { WorkerPanel, useWorkers } from './WorkerPanel'
 import { TaskPlanner } from './TaskPlanner'
 import { TaskQueuePanel } from './TaskQueuePanel'
 import './task-board.css'
@@ -69,6 +70,7 @@ type CardProps = {
   onSave: SaveDraft
   onSend: SendTask
   onRecipe: SendTask
+  onWorker: SendTask
   queued?: TaskQueueItem
   detail?: TaskCardDetails
   currentState?: AgentState
@@ -77,7 +79,7 @@ type CardProps = {
   onDragEnd: () => void
 }
 
-function TaskCard({ task, onMove, onSave, onSend, onRecipe, queued, detail, currentState, dragging, onDragStart, onDragEnd }: CardProps) {
+function TaskCard({ task, onMove, onSave, onSend, onRecipe, onWorker, queued, detail, currentState, dragging, onDragStart, onDragEnd }: CardProps) {
   const [editing, setEditing] = useState(false)
   const [editorCloseFocus, setEditorCloseFocus] = useState<boolean | null>(null)
   const closeEditor = (restoreFocus: boolean) => {
@@ -106,7 +108,8 @@ function TaskCard({ task, onMove, onSave, onSend, onRecipe, queued, detail, curr
         <button type="button" data-task-focus={task.id} autoFocus={editorCloseFocus === true} onClick={() => setEditing(true)} aria-label={`Éditer « ${task.title} »`}>Éditer</button>
         {moveButton(1)}
         {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onSend} />}
-        {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onRecipe} recipe />}
+        {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onRecipe} kind="recipe" />}
+        {task.status === 'todo' && !queued && <TaskDispatchForm task={task} send={onWorker} kind="worker" />}
       </div>
     </li>
   )
@@ -133,6 +136,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
   const [dispatchFailures, setDispatchFailures] = useState<IpcResponse<'tasks:dispatchFailures'>>([])
   const moveFocus = useRef<MoveFocus>(null)
   const recipes = useRecipes(projectId, active)
+  const workers = useWorkers(projectId, active)
 
   const importPending = useRef(false)
   const [importing, setImporting] = useState(false)
@@ -308,6 +312,8 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
       </div>}
       {recipes.error && <p role="alert">{recipes.error}</p>}
       <RecipePanel runs={recipes.runs} tasks={tasks} setRuns={recipes.setRuns} setError={recipes.setError} />
+      {workers.error && <p role="alert">{workers.error}</p>}
+      <WorkerPanel workers={workers.workers} tasks={tasks} setWorkers={workers.setWorkers} setError={workers.setError} />
       <div className="task-board-columns">
         {taskStatuses.map((status) => {
           const cards = tasks.filter((task) => task.status === status)
@@ -345,6 +351,15 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
                         try {
                           recipes.setRuns(await window.wu.invoke('recipes:start', { projectId, taskId: task.id, agent }))
                           return true
+                        } catch (reason) {
+                          setError(String(reason))
+                          return false
+                        }
+                      }}
+                      onWorker={async (agent) => {
+                        try {
+                          workers.setWorkers(await window.wu.invoke('workers:start', { projectId, taskId: task.id, agent }))
+                          return await apply(window.wu.invoke('tasks:list', { projectId }))
                         } catch (reason) {
                           setError(String(reason))
                           return false

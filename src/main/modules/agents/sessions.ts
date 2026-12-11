@@ -65,6 +65,8 @@ export type AgentSessions = {
   activeCount(): number
   onSlotAvailable(listener: () => void): void
   start(request: IpcRequest<'agents:start'>, owner: WebContents): Promise<AgentSession>
+  // Reprend la conversation d'une session fermée (`--resume`), avec un prompt facultatif.
+  resume(sessionId: string, request: Omit<IpcRequest<'agents:resume'>, 'sessionId'> & { prompt?: string }, owner: WebContents): Promise<AgentSession>
   // Pour le socket : seule une session lancée dans cette exécution accepte des événements.
   sessionAgent(sessionId: string): AgentKind | undefined
   // Pour la CLI : la session vivante dont le hook porte cet identifiant (WU_SESSION_ID).
@@ -417,11 +419,13 @@ export function registerAgentHandlers(
     return session
   })
 
-  handle('agents:resume', ({ sessionId, terminalId, cols, rows }, event) => {
+  const resume: AgentSessions['resume'] = (sessionId, request, owner) => {
     const saved = row(sessionId)
     if (!saved) throw new Error(`Session ${sessionId} inconnue`)
-    return launch(saved, true, { terminalId, cols, rows }, event.sender)
-  })
+    return launch(saved, true, request, owner)
+  }
+
+  handle('agents:resume', ({ sessionId, ...request }, event) => resume(sessionId, request, event.sender))
 
   handle('agents:list', () =>
     (db.prepare('SELECT * FROM agent_sessions ORDER BY updated_at DESC LIMIT 200').all() as Row[]).map(
@@ -485,6 +489,7 @@ export function registerAgentHandlers(
 
   return {
     start,
+    resume,
     isOpen: (id) => live.has(id),
     hasActiveTurn: (cwd) => {
       const worktree = canonicalPath(cwd)
