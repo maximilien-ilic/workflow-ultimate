@@ -18,7 +18,7 @@ import { registerBrowser } from './modules/browser/views'
 import { createAutomation } from './modules/agents/automation'
 import { registerAgentHandlers } from './modules/agents/sessions'
 import { registerAgentCliHandlers } from './modules/agents/cli'
-import { profileSocketPath } from './modules/agents/profile-socket'
+import { cliTargetSocketPath, profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
 import { projectHooks } from './modules/agents/project-hooks'
 import { accountEnv, registerAccountHandlers } from './modules/agents/accounts'
@@ -87,7 +87,7 @@ if (sandboxError) {
 
 // La CLI ne prend pas le verrou d'instance unique : elle interroge l'instance lancée sur son socket et sort.
 async function runCliCommand(invocation: CliInvocation): Promise<void> {
-  const socketPath = await profileSocketPath('cli').catch(() => '')
+  const socketPath = await cliTargetSocketPath().catch(() => '')
   const code = await runCli(invocation, socketPath, {
     stdout: (text) => process.stdout.write(text + '\n'),
     stderr: (text) => process.stderr.write(text + '\n'),
@@ -171,6 +171,7 @@ async function startWhenReady(): Promise<void> {
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',
+    cliSocketPath: await profileSocketPath('cli').catch(() => ''),
     bins: agentBins,
   })
   registerAgentCliHandlers(terminals)

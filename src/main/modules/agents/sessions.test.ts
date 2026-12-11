@@ -618,6 +618,21 @@ it.each(['code', 'review', 'other'] as const)(
   },
 )
 
+it('donne à l’agent le socket CLI de son instance, pas celui d’une instance parente', async ({ onTestFinished }) => {
+  vi.stubEnv('WU_CLI_SOCKET', '/run/parent-cli.sock')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  handlers.clear()
+  registerAgentHandlers(db, { spawn, onOutput: () => {}, onExit: () => {}, onUserInput: () => {}, holdInput } as never, {
+    notify: { node: '/n', script: '/s' },
+    managedSettings: managedSettings(),
+    socketPath: '/tmp/x.sock',
+    cliSocketPath: '/tmp/x-cli.sock',
+    bins: { 'claude-code': 'claude', codex: 'codex' },
+  })
+  await call('agents:start', { agent: 'claude-code', cwd: '/repo', terminalId: crypto.randomUUID(), ...size })
+  expect(spawn.mock.lastCall?.[0].env.WU_CLI_SOCKET).toBe('/tmp/x-cli.sock')
+})
+
 describe('modèle et effort choisis au lancement', () => {
   const choice = { model: 'opus', effort: 'high', size: 'large' } as const
 

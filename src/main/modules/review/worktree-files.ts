@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, type FileHandle } from 'node:fs/promises'
+import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './changes'
 
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
-const BINARY_SAMPLE_BYTES = 8000
 const CHANGED_ON_DISK = 'Le fichier a changé sur le disque, rechargez-le (fermez puis rouvrez l’onglet).'
+const INVALID_ENCODING = 'Fichier binaire ou encodage UTF-8 invalide : édition refusée.'
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 const TOO_BIG = `Fichier trop gros (plus de ${MAX_FILE_MIB} Mio).`
 
@@ -34,8 +35,12 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
     try {
       const buffer = await readWithinLimit(file)
       const fingerprint = sha256(buffer)
-      if (buffer.subarray(0, BINARY_SAMPLE_BYTES).includes(0)) return { binary: true, content: '', fingerprint }
-      return { binary: false, content: buffer.toString('utf8'), fingerprint }
+      try {
+        if (buffer.includes(0)) throw new Error(INVALID_ENCODING)
+        return { binary: false, content: utf8Decoder.decode(buffer), fingerprint }
+      } catch {
+        return { binary: true, content: '', fingerprint }
+      }
     } finally {
       await file.close()
     }
@@ -44,21 +49,39 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
 
 // Écrit un fichier qui existe déjà : l'éditeur ne crée ni ne supprime rien.
 // `fingerprint` est celle du contenu lu à l'ouverture : on refuse d'écraser ce qu'un autre a écrit depuis.
-// shortcut: une écriture tierce entre la comparaison et la troncature passe encore, à revoir si un verrou devient disponible.
+// shortcut: une écriture tierce après comparaison passe encore ; rename change l'inode (liens durs), ne recopie ni propriétaire, ACL ni attributs étendus, et un crash peut laisser *.tmp ; revoir avec verrou et nettoyage au démarrage.
 export async function writeWorktreeFile(
   repo: string, path: string, content: string, fingerprint: string,
 ): Promise<{ fingerprint: string }> {
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`Contenu trop gros (plus de ${MAX_FILE_MIB} Mio).`)
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
-    const file = await openRegular(fullPath, constants.O_RDWR)
+    const file = await openRegular(fullPath, constants.O_RDONLY)
+    let tempPath: string | undefined
     try {
-      // La lecture ne déplace pas le descripteur : l'écriture commence au début.
-      if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
-      await file.truncate()
-      await file.writeFile(content)
+      const current = await readWithinLimit(file)
+      if (sha256(current) !== fingerprint) throw new Error(CHANGED_ON_DISK)
+      try {
+        if (current.includes(0)) throw new Error(INVALID_ENCODING)
+        utf8Decoder.decode(current)
+      } catch {
+        throw new Error(INVALID_ENCODING)
+      }
+      const mode = (await file.stat()).mode & 0o7777
+      tempPath = `${fullPath}.${randomUUID()}.tmp`
+      const temp = await open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode)
+      try {
+        await temp.writeFile(content)
+        await temp.chmod(mode)
+        await temp.sync()
+      } finally {
+        await temp.close()
+      }
+      await rename(tempPath, fullPath)
+      tempPath = undefined
       return { fingerprint: sha256(content) }
     } finally {
       await file.close()
+      if (tempPath) await unlink(tempPath).catch(() => undefined)
     }
   })
 }

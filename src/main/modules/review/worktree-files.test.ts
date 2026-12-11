@@ -1,17 +1,25 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
 
 // Fait grossir ce fichier juste après le fstat du descripteur, comme le ferait un autre programme.
-const growth = vi.hoisted(() => ({ path: '' }))
+const growth = vi.hoisted(() => ({ path: '', failWrite: false }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   const open: typeof actual.open = async (...args) => {
     const handle = await actual.open(...args)
     const stat = handle.stat.bind(handle)
+    const writeFile = handle.writeFile.bind(handle)
+    handle.writeFile = (async (...args: Parameters<typeof handle.writeFile>) => {
+      if (growth.failWrite && String(args[0]).includes('nouveau')) {
+        await writeFile('nouveau')
+        throw new Error('ENOSPC')
+      }
+      return writeFile(...args)
+    }) as typeof handle.writeFile
     handle.stat = (async () => {
       const info = await stat()
       if (growth.path && info.isFile()) appendFileSync(growth.path, 'x'.repeat(2 * 1024 * 1024))
@@ -32,6 +40,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   growth.path = ''
+  growth.failWrite = false
   rmSync(repo, { recursive: true, force: true })
 })
 
@@ -42,6 +51,45 @@ it('lit un fichier texte du worktree', async () => {
 it('signale un fichier binaire sans son contenu', async () => {
   writeFileSync(join(repo, 'img.bin'), Buffer.from([1, 0, 2]))
   expect(await readWorktreeFile(repo, 'img.bin')).toMatchObject({ binary: true, content: '' })
+})
+
+it('refuse les octets UTF-8 invalides sans les modifier', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.from([0x61, 0x80, 0x62])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: true, content: '' })
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'edited', read.fingerprint)).rejects.toThrow()
+  expect(readFileSync(path)).toEqual(bytes)
+})
+
+it('refuse un NUL après le bloc échantillonné sans modifier les octets', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.concat([Buffer.alloc(8000, 0x61), Buffer.from([0, 0x62])])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: true, content: '' })
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'edited', read.fingerprint)).rejects.toThrow()
+  expect(readFileSync(path)).toEqual(bytes)
+})
+
+it('lit et enregistre UTF-8 accentué', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const initial = 'café\n'
+  writeFileSync(path, initial)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  expect(read).toMatchObject({ binary: false, content: initial })
+  await writeWorktreeFile(repo, 'src/a.ts', 'été\n', read.fingerprint)
+  expect(readFileSync(path)).toEqual(Buffer.from('été\n'))
+})
+
+it('conserve le BOM UTF-8 après lecture et enregistrement', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('café\n')])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  await writeWorktreeFile(repo, 'src/a.ts', read.content, read.fingerprint)
+  expect(readFileSync(path)).toEqual(bytes)
 })
 
 it('refuse un chemin hors du worktree, dans .git ou un lien symbolique', async () => {
@@ -56,6 +104,28 @@ it('écrit un fichier existant et ne crée pas de fichier', async () => {
   const { fingerprint } = await writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', sha256('const a = 1\n'))
   expect(readFileSync(join(repo, 'src', 'a.ts'), 'utf8')).toBe('const a = 2\n')
   await expect(writeWorktreeFile(repo, 'src/neuf.ts', 'x', fingerprint)).rejects.toThrow()
+})
+
+it('préserve le fichier et son mode si une écriture temporaire échoue', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  writeFileSync(path, 'original')
+  chmodSync(path, 0o755)
+  const mode = (await import('node:fs')).statSync(path).mode & 0o777
+  growth.failWrite = true
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'nouveau contenu', sha256('original'))).rejects.toThrow('ENOSPC')
+  expect(readFileSync(path, 'utf8')).toBe('original')
+  expect((await import('node:fs')).statSync(path).mode & 0o777).toBe(mode)
+  expect((await import('node:fs')).readdirSync(join(repo, 'src'))).toEqual(['a.ts'])
+})
+
+it('préserve le mode et renvoie l’empreinte des octets enregistrés', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const content = 'nouveau contenu\n'
+  chmodSync(path, 0o755)
+  const mode = (await import('node:fs')).statSync(path).mode & 0o777
+  const result = await writeWorktreeFile(repo, 'src/a.ts', content, sha256('const a = 1\n'))
+  expect(result.fingerprint).toBe(sha256(content))
+  expect((await import('node:fs')).statSync(path).mode & 0o777).toBe(mode)
 })
 
 it('refuse un contenu trop gros', async () => {

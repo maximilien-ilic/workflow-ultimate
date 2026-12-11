@@ -1,7 +1,7 @@
 import { maxProposalBytes } from '../../../shared/memory'
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, unlinkSync, type Stats } from 'node:fs'
-import { mkdir, realpath, stat } from 'node:fs/promises'
+import { lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -12,6 +12,7 @@ import type { AgentEvent } from './state'
 
 const maxLineBytes = 64 * 1024
 const maxSocketPathBytes = 107
+const cliSocketName = /^(workflow-ultimate|agent)-[0-9a-f]{8}-cli\.sock$/
 const unavailableRuntimeErrors = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'])
 const agentKind = z.enum(['claude-code', 'codex'])
 const quotaWindow = z.strictObject({
@@ -57,6 +58,18 @@ const errno = (error: unknown) => (error as NodeJS.ErrnoException).code
 
 function isPrivateDirectory(info: Stats): boolean {
   return info.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0
+}
+
+// Un chemin reçu de l'environnement (WU_CLI_SOCKET) : mêmes exigences que pour nos propres sockets.
+export async function isOwnCliSocket(path: string): Promise<boolean> {
+  if (!isAbsolute(path) || Buffer.byteLength(path) > maxSocketPathBytes) return false
+  if (!cliSocketName.test(basename(path))) return false
+  try {
+    const file = await lstat(path) // sans suivre un lien symbolique
+    return file.isSocket() && file.uid === process.getuid?.() && isPrivateDirectory(await stat(dirname(path)))
+  } catch {
+    return false
+  }
 }
 
 export async function agentSocketPath({
