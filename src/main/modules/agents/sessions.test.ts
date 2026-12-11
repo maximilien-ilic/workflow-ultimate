@@ -83,6 +83,7 @@ beforeEach(() => {
   claudeConfig = join(dir, 'claude-config')
   mkdirSync(claudeConfig)
   vi.stubEnv('CLAUDE_CONFIG_DIR', claudeConfig)
+  vi.stubEnv('CODEX_HOME', join(dir, 'codex-home'))
   db = openDatabase(join(dir, 'app.db'), migrations)
   agents = setupAgents()
 })
@@ -1165,7 +1166,7 @@ describe('compte choisi au lancement', () => {
     const session = await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'codex', ...size })
     expect(session).not.toHaveProperty('account')
     expect(accountEnv).not.toHaveBeenCalled()
-    expect(env()).not.toHaveProperty('CODEX_HOME')
+    expect(env()['CODEX_HOME']).toBe(join(dir, 'codex-home'))
   })
 
   it('n’enregistre aucune session quand le compte est refusé', async () => {
