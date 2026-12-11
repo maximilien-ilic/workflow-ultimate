@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, type FileHandle } from 'node:fs/promises'
+import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './changes'
 
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
@@ -51,14 +51,25 @@ export async function writeWorktreeFile(
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`Contenu trop gros (plus de ${MAX_FILE_MIB} Mio).`)
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
     const file = await openRegular(fullPath, constants.O_RDWR)
+    let tempPath: string | undefined
     try {
       // La lecture ne déplace pas le descripteur : l'écriture commence au début.
       if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
-      await file.truncate()
-      await file.writeFile(content)
+      const mode = (await file.stat()).mode & 0o7777
+      tempPath = `${fullPath}.${randomUUID()}.tmp`
+      const temp = await open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode)
+      try {
+        await temp.writeFile(content)
+        await temp.chmod(mode)
+      } finally {
+        await temp.close()
+      }
+      await rename(tempPath, fullPath)
+      tempPath = undefined
       return { fingerprint: sha256(content) }
     } finally {
       await file.close()
+      if (tempPath) await unlink(tempPath).catch(() => undefined)
     }
   })
 }
