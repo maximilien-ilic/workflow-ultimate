@@ -6,7 +6,7 @@ import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './c
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
 const CHANGED_ON_DISK = 'Le fichier a changé sur le disque, rechargez-le (fermez puis rouvrez l’onglet).'
 const INVALID_ENCODING = 'Fichier binaire ou encodage UTF-8 invalide : édition refusée.'
-const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 const TOO_BIG = `Fichier trop gros (plus de ${MAX_FILE_MIB} Mio).`
 

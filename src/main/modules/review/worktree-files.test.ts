@@ -83,6 +83,15 @@ it('lit et enregistre UTF-8 accentué', async () => {
   expect(readFileSync(path)).toEqual(Buffer.from('été\n'))
 })
 
+it('conserve le BOM UTF-8 après lecture et enregistrement', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  const bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('café\n')])
+  writeFileSync(path, bytes)
+  const read = await readWorktreeFile(repo, 'src/a.ts')
+  await writeWorktreeFile(repo, 'src/a.ts', read.content, read.fingerprint)
+  expect(readFileSync(path)).toEqual(bytes)
+})
+
 it('refuse un chemin hors du worktree, dans .git ou un lien symbolique', async () => {
   symlinkSync('/etc/hostname', join(repo, 'lien'))
   await expect(readWorktreeFile(repo, '../x')).rejects.toThrow('hors du worktree')
