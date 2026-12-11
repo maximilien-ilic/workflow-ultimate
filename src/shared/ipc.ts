@@ -710,6 +710,8 @@ export type TerminalEvent =
 export type BrowserEvent =
   | { type: 'page'; tabId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean }
   | { type: 'blocked'; tabId: string; url: string }
+  // Onglet ouvert par un agent (CLI browser open) dans son worktree.
+  | { type: 'opened'; tabId: string; projectId: string; cwd: string; url: string }
   // Raccourci de l'appli tapé dans la page web, rejoué dans le renderer.
   | { type: 'key'; tabId: string; key: string; code: string; control: boolean; alt: boolean; shift: boolean; meta: boolean }
 

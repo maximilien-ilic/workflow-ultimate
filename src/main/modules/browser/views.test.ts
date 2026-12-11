@@ -21,6 +21,7 @@ function fakeContents() {
     navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack: vi.fn(), goForward: vi.fn() },
     reload: vi.fn(),
     close: vi.fn(),
+    debugger: { isAttached: vi.fn(() => false), detach: vi.fn() },
   }
 }
 
@@ -66,7 +67,7 @@ const window = {
   contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
   webContents: { send, focus: vi.fn(), on: (name: string, listener: Listener) => windowListeners.set(name, listener) },
 }
-registerBrowser(window as never)
+const tabs = registerBrowser(window as never)
 const invoke = (channel: string, request: unknown) => handlers.get(channel)!(event, request)
 const open = (url: string, id = tabId, project = projectId) => invoke('browser:open', { tabId: id, projectId: project, url })
 
@@ -191,6 +192,32 @@ describe('vues du navigateur intégré', () => {
     expect(key({ key: 'c', code: 'KeyC', control: true })).not.toHaveBeenCalled()
     expect(key({ key: 'P', code: 'KeyP', control: true, shift: true, type: 'keyUp' })).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('liste aux agents les onglets de leur projet seulement', async () => {
+    await open('http://localhost:3000/')
+    expect(tabs.list(projectId)).toEqual([{ tabId, url: 'http://localhost:3000/', title: 'Dev' }])
+    expect(tabs.list(otherProject)).not.toContainEqual(expect.objectContaining({ tabId }))
+    expect(tabs.tab({ tabId, projectId })?.tabId).toBe(tabId)
+    expect(tabs.tab({ tabId, projectId: otherProject })).toBeUndefined()
+  })
+
+  it('crée un onglet d’agent et l’annonce au renderer dans le worktree de l’agent', async () => {
+    const tab = tabs.create(projectId, '/repo', 'http://localhost:3000/')
+    expect(send).toHaveBeenCalledWith('browser:event', {
+      type: 'opened', tabId: tab.tabId, projectId, cwd: '/repo', url: 'http://localhost:3000/',
+    })
+    expect(views[0]).toMatchObject({ visible: false, bounds: { x: 0, y: 0, width: 1280, height: 800 } })
+    expect(tabs.tab({ tabId: tab.tabId, projectId })).toBe(tab)
+    await invoke('browser:close', { tabId: tab.tabId, projectId })
+  })
+
+  it('détache le débogueur d’un agent à la fermeture de l’onglet', async () => {
+    await open('http://localhost:3000/')
+    const contents = views[0]!.webContents
+    contents.debugger.isAttached.mockReturnValue(true)
+    await invoke('browser:close', { tabId, projectId })
+    expect(contents.debugger.detach).toHaveBeenCalled()
   })
 
   it('ferme toutes les vues quand le renderer principal se recharge', async () => {

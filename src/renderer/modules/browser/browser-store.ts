@@ -42,8 +42,7 @@ function update(tabId: string, patch: Partial<BrowserTab>): void {
   commit(tabs.map((tab) => (tab.id === tabId ? { ...tab, ...patch } : tab)))
 }
 
-function addTab(cwd: string, projectId: string, url: string): string {
-  const id = crypto.randomUUID()
+function addTab(cwd: string, projectId: string, url: string, id: string = crypto.randomUUID()): string {
   const tab = { id, cwd, projectId, url, title: '', canGoBack: false, canGoForward: false, blocked: null }
   commit([...tabs, tab], new Map(active).set(cwd, id))
   return id
@@ -89,6 +88,8 @@ export const browserStore = {
   },
   apply(event: Exclude<BrowserEvent, { type: 'key' }>) {
     if (event.type === 'blocked') return update(event.tabId, { blocked: event.url })
+    // Le main a déjà créé la vue de l'onglet ouvert par un agent.
+    if (event.type === 'opened') return void addTab(event.cwd, event.projectId, event.url, event.tabId)
     const { url, title, canGoBack, canGoForward } = event
     update(event.tabId, { url, title, canGoBack, canGoForward })
   },
