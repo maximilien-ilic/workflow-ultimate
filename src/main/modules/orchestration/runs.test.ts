@@ -2,11 +2,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
+import { createAgentQueue } from './agent-queue'
 import { createRuns, type RunDeps } from './runs'
 
 const PROJECT = '00000000-0000-4000-8000-000000000001'
 let db: DatabaseSync
-let deps: { send: ReturnType<typeof vi.fn>; changed: ReturnType<typeof vi.fn>; humanNeeded: ReturnType<typeof vi.fn> }
+let send: ReturnType<typeof vi.fn<(sessionId: string, text: string) => Promise<'sent' | 'queued' | 'refused'>>>
+let deps: Omit<RunDeps, 'changed' | 'humanNeeded'> & { changed: ReturnType<typeof vi.fn>; humanNeeded: ReturnType<typeof vi.fn> }
 
 // Worker n sur la tâche n, son dernier essai dans la session s<n>.
 function addWorker(n: number): void {
@@ -25,7 +27,10 @@ beforeEach(() => {
   migrate(db, migrations)
   db.prepare("INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, '/repo', '/repo/.git', 'p', 1)").run(PROJECT)
   for (const n of [1, 2, 3]) addWorker(n)
-  deps = { send: vi.fn(async () => 'sent'), changed: vi.fn(), humanNeeded: vi.fn() }
+  send = vi.fn(async () => 'sent')
+  // File simulée : un envoi par appel, dont l'état vient de `send`.
+  const queue = { sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, status: await send(sessionId!, body) }] }
+  deps = { queue: queue as RunDeps['queue'], changed: vi.fn(), humanNeeded: vi.fn() }
 })
 
 afterEach(() => {
@@ -53,12 +58,12 @@ it('transmet la question au destinataire et rend sa réponse à l’agent qui at
   const runs = withRun()
   const asked = runs.ask('s1', { to: 2, question: 'Quel port ?', timeoutSeconds: 30 })
   await vi.advanceTimersByTimeAsync(0)
-  expect(deps.send).toHaveBeenCalledWith('s2', expect.stringContaining('Quel port ?'))
-  expect(deps.send.mock.calls[0]![1]).toContain('workflow-ultimate runs reply 1 ')
+  expect(send).toHaveBeenCalledWith('s2', expect.stringContaining('Quel port ?'))
+  expect(send.mock.calls[0]![1]).toContain('workflow-ultimate runs reply 1 ')
 
   expect(runs.reply('s2', { messageId: 1, answer: '5173' })).toEqual({ id: 1, status: 'answered' })
   expect(await asked).toEqual({ id: 1, status: 'answered', answer: '5173' })
-  expect(deps.send).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledTimes(1)
   expect(runs.list(PROJECT)[0]!.messages).toEqual([expect.objectContaining({
     fromWorkerId: 1, toWorkerId: 2, question: 'Quel port ?', status: 'answered', answer: '5173', answeredBy: 'agent',
   })])
@@ -69,7 +74,7 @@ it('pose une question à l’humain, qui répond depuis l’appli', async () => 
   const runs = withRun()
   const asked = runs.ask('s1', { to: 'human', question: 'On fusionne ?', timeoutSeconds: 30 })
   await vi.advanceTimersByTimeAsync(0)
-  expect(deps.send).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
   expect(deps.humanNeeded).toHaveBeenCalledWith('Lot', expect.stringContaining('On fusionne ?'))
   runs.answer({ messageId: 1, answer: 'Oui' })
   expect(await asked).toEqual({ id: 1, status: 'answered', answer: 'Oui' })
@@ -86,7 +91,7 @@ it('escalade à l’humain sans réponse au délai, puis livre la réponse tardi
 
   runs.answer({ messageId: 1, answer: '8080' })
   await vi.advanceTimersByTimeAsync(0)
-  expect(deps.send).toHaveBeenLastCalledWith('s1', expect.stringContaining('8080'))
+  expect(send).toHaveBeenLastCalledWith('s1', expect.stringContaining('8080'))
   // Déjà répondue : le destinataire ne peut plus répondre.
   expect(() => runs.reply('s2', { messageId: 1, answer: 'tard' })).toThrow(/déjà/)
 })
@@ -98,11 +103,33 @@ it('rend la main au délai d’une question à l’humain, qui peut encore répo
   expect(await asked).toEqual({ id: 1, status: 'escalated', reason: 'timeout' })
   runs.answer({ messageId: 1, answer: 'Oui' })
   await vi.advanceTimersByTimeAsync(0)
-  expect(deps.send).toHaveBeenLastCalledWith('s1', expect.stringContaining('Oui'))
+  expect(send).toHaveBeenLastCalledWith('s1', expect.stringContaining('Oui'))
+})
+
+it('livre la réponse tardive par la file de prompts, nettoyée et encadrée comme un collage', async () => {
+  const writePrompt = vi.fn(async () => {})
+  deps.queue = createAgentQueue(db, { liveState: () => 'done', promptable: () => true, writePrompt }, vi.fn())
+  const runs = withRun()
+  const asked = runs.ask('s1', { to: 'human', question: 'Q ?', timeoutSeconds: 5 })
+  await vi.advanceTimersByTimeAsync(5_000)
+  await asked
+  runs.answer({ messageId: 1, answer: 'a\x1b[201~\rb\x1b[200~\x1b[31mc' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1',
+    '\x1b[200~Réponse de l’humain à ta question n°1 : a[201~b[200~[31mc\x1b[201~\r')
+})
+
+it('termine l’attente au délai même si l’envoi de la question ne répond jamais', async () => {
+  send.mockReturnValueOnce(new Promise(() => {}))
+  const runs = withRun()
+  let result: unknown
+  void runs.ask('s1', { to: 2, question: 'Q ?', timeoutSeconds: 5 }).then((value) => { result = value })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(result).toEqual({ id: 1, status: 'escalated', reason: 'timeout' })
 })
 
 it('escalade tout de suite si le destinataire est injoignable', async () => {
-  deps.send.mockResolvedValueOnce('refused')
+  send.mockResolvedValueOnce('refused')
   const runs = withRun()
   expect(await runs.ask('s1', { to: 2, question: 'Q ?', timeoutSeconds: 30 }))
     .toEqual({ id: 1, status: 'escalated', reason: 'unreachable' })
@@ -118,7 +145,7 @@ it('arrête d’attendre quand le client se déconnecte, et livre la réponse pa
   await expect(asked).rejects.toThrow()
   runs.reply('s2', { messageId: 1, answer: 'R' })
   await vi.advanceTimersByTimeAsync(0)
-  expect(deps.send).toHaveBeenLastCalledWith('s1', expect.stringContaining('R'))
+  expect(send).toHaveBeenLastCalledWith('s1', expect.stringContaining('R'))
 })
 
 it('refuse les questions hors run, à soi-même ou à un worker d’un autre run, et les réponses d’un autre agent', async () => {

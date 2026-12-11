@@ -10,7 +10,7 @@ type Queue = Pick<ReturnType<typeof createAgentQueue>, 'sendMany'>
 export function registerRuns(db: DatabaseSync, queue: Queue, humanNeeded: RunDeps['humanNeeded']) {
   const observers = new Set<WebContents>()
   const runs = createRuns(db, {
-    send: async (sessionId, text) => (await queue.sendMany([sessionId], text))[0]!.status,
+    queue,
     changed: (projectId) => {
       for (const owner of observers) if (!owner.isDestroyed()) owner.send('runs:changed', projectId)
     },

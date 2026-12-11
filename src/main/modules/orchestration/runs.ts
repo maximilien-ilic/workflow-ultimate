@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { IpcRequest, Run, RunMessage } from '../../../shared/ipc'
 import { CliInvalidRequestError } from '../shell/cli-errors'
+import type { createAgentQueue } from './agent-queue'
 
 export type RunDeps = {
-  // Prompt par la file de la session : tout de suite si l'agent a fini son tour, sinon à la fin de celui-ci.
-  send(sessionId: string, text: string): Promise<'sent' | 'queued' | 'refused'>
+  // File de prompts : tout de suite si l'agent a fini son tour, sinon à la fin ; elle nettoie et encadre le collage.
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany'>
   changed(projectId: string): void
   // Une question attend l'humain : elle lui est posée, ou elle est escaladée.
   humanNeeded(runTitle: string, text: string): void
@@ -23,6 +24,7 @@ const REPLY_HINT = 'Réponds avec : workflow-ultimate runs reply'
 export function createRuns(db: DatabaseSync, deps: RunDeps) {
   const waiters = new Map<number, (result: AskResult) => void>() // question → agent qui attend sa réponse
   const timers = new Map<number, NodeJS.Timeout>()
+  const send = async (sessionId: string, text: string) => (await deps.queue.sendMany([sessionId], text))[0]!.status
   // Les délais ne survivent pas à l'appli : une question encore en attente passe à l'humain.
   db.prepare("UPDATE run_messages SET status = 'escalated' WHERE status = 'pending'").run()
 
@@ -103,7 +105,7 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     settleWaiter(message.id, { id: message.id, status: 'answered', answer })
     const author = by === 'human' ? 'l’humain' : workerLabel(message.toWorkerId!)
     // La réponse reste dans l'historique (runs show) si la livraison échoue.
-    if (!waiting) void deps.send(latestSession(message.fromWorkerId), `Réponse de ${author} à ta question n°${message.id} : ${answer}`)
+    if (!waiting) void send(latestSession(message.fromWorkerId), `Réponse de ${author} à ta question n°${message.id} : ${answer}`)
       .catch((error: unknown) => console.warn(`Réponse de run non livrée : ${String(error)}`))
     deps.changed(runRow(message.runId).projectId)
   }
@@ -130,7 +132,11 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     if (toWorkerId === null) deps.humanNeeded(run.title, `${asker} : ${question}`)
     else {
       const prompt = `Question n°${id} de ${asker} (run « ${run.title} ») :\n${question}\n${REPLY_HINT} ${id} "<réponse>"`
-      if (await deps.send(latestSession(toWorkerId), prompt) === 'refused') escalate(id, 'unreachable')
+      // Sans attendre l'envoi : le délai et la déconnexion, déjà armés, terminent l'attente même si l'envoi bloque.
+      void send(latestSession(toWorkerId), prompt).then(
+        (status) => { if (status === 'refused') escalate(id, 'unreachable') },
+        (error: unknown) => console.warn(`Question de run non livrée : ${String(error)}`),
+      )
     }
     return answered
   }
