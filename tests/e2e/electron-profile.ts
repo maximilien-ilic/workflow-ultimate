@@ -38,6 +38,8 @@ export function electronOptions(dir: string, overrides: NodeJS.ProcessEnv = {}, 
       XDG_STATE_HOME: join(dir, 'state'),
       XDG_CACHE_HOME: join(dir, 'cache'),
       XDG_RUNTIME_DIR: runtime,
+      CLAUDE_CONFIG_DIR: join(dir, 'claude'),
+      CODEX_HOME: join(dir, 'codex'),
     },
   }
 }

@@ -25,7 +25,7 @@ test('un hook désactivé pour un projet n’est plus injecté, sans toucher à 
   writeFileSync(cli, '#!/bin/sh\nprintf \'%s\\n\' "$@" > agent-args\nread -r _\n')
   chmodSync(cli, 0o700)
   const options = electronOptions(profileDir, { WU_CLAUDE_BIN: cli })
-  const userConfig = join(profileDir, 'home', '.claude', 'settings.json')
+  const userConfig = join(profileDir, 'claude', 'settings.json')
   mkdirSync(join(userConfig, '..'), { recursive: true })
   writeFileSync(userConfig, '{"theme":"dark"}')
 

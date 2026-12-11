@@ -42,6 +42,8 @@ test('isole les fichiers de l’application du profil utilisateur', async ({ pro
   using outside = mkdtempDisposableSync(join(tmpdir(), 'wu-e2e-outside-'))
   const app = await _electron.launch(electronOptions(profileDir, {
     HOME: outside.path,
+    CLAUDE_CONFIG_DIR: outside.path,
+    CODEX_HOME: outside.path,
     XDG_CONFIG_HOME: outside.path,
     XDG_DATA_HOME: outside.path,
     XDG_STATE_HOME: outside.path,
@@ -56,6 +58,8 @@ test('isole les fichiers de l’application du profil utilisateur', async ({ pro
       return {
         profile: app.getPath('userData'),
         home: app.getPath('home'),
+        claudeConfig: process.env.CLAUDE_CONFIG_DIR,
+        codexHome: process.env.CODEX_HOME,
         config: process.env.XDG_CONFIG_HOME,
         data: process.env.XDG_DATA_HOME,
         state: process.env.XDG_STATE_HOME,
@@ -67,6 +71,8 @@ test('isole les fichiers de l’application du profil utilisateur', async ({ pro
     expect(paths).toEqual({
       profile: join(profileDir, 'profile'),
       home: join(profileDir, 'home'),
+      claudeConfig: join(profileDir, 'claude'),
+      codexHome: join(profileDir, 'codex'),
       config: join(profileDir, 'config'),
       data: join(profileDir, 'data'),
       state: join(profileDir, 'state'),
