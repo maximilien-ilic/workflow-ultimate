@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { test as base, type ElectronApplication } from '@playwright/test'
 
 const SENSITIVE_ENV_PREFIXES = ['ANTHROPIC_', 'OPENAI_']
-const SENSITIVE_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'SSH_AUTH_SOCK']
+const SENSITIVE_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'SSH_AUTH_SOCK', 'CLAUDE_CODE_OAUTH_TOKEN']
 
 export const test = base.extend<{ profileDir: string }>({
   // Un chemin court laisse la place au nom du socket Unix.
