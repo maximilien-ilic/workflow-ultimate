@@ -22,13 +22,16 @@ const BOX = [10.4, 20, 110.6, 20, 110.6, 60.2, 10.4, 60.2]
 
 function fakeContents() {
   let attached = false
+  const page = { box: BOX, viewport: { clientWidth: 1000, clientHeight: 800 }, size: { width: 202, height: 81 } }
+  const resize = vi.fn(() => ({ isEmpty: () => false, toPNG: () => Buffer.from('réduite') }))
   const sent: [string, unknown][] = []
   const debug = Object.assign(new EventEmitter(), {
     isAttached: () => attached,
     attach: () => { attached = true },
     sendCommand: async (method: string, params: unknown) => {
       sent.push([method, params])
-      if (method === 'DOM.getBoxModel') return { model: { border: BOX } }
+      if (method === 'DOM.getBoxModel') return { model: { border: page.box } }
+      if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: page.viewport }
       if (method === 'DOM.resolveNode') return { object: { objectId: 'o1' } }
       if (method === 'Runtime.callFunctionOn') return { result: { value: { selector: '#save', text: 'Enregistrer' } } }
       return {}
@@ -36,12 +39,14 @@ function fakeContents() {
   })
   return Object.assign(new EventEmitter(), {
     sent,
+    page,
+    resize,
     debugger: debug,
     getURL: () => 'http://localhost:3000/',
     getZoomFactor: () => 2,
     isDestroyed: () => false,
     isDevToolsOpened: vi.fn(() => false),
-    capturePage: vi.fn(async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('png') })),
+    capturePage: vi.fn(async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('png'), getSize: () => page.size, resize })),
   })
 }
 
@@ -79,6 +84,32 @@ describe('sélection d’un élément de page', () => {
     expect(focusApp).toHaveBeenCalled()
     expect(methods()).not.toContain('Page.addScriptToEvaluateOnNewDocument')
     expect(contents.debugger.listenerCount('message')).toBe(0)
+  })
+
+  const pick = async () => {
+    const picked = invoke('browser:pick', target)
+    await inspecting()
+    click()
+    return picked as Promise<{ capture: string }>
+  }
+
+  it('ne capture que la partie visible d’un élément géant', async () => {
+    contents.page.box = [-500, -20, 90_000, -20, 90_000, 70_000, -500, 70_000]
+    await pick()
+    expect(contents.capturePage).toHaveBeenCalledWith({ x: 0, y: 0, width: 2000, height: 1600 })
+  })
+
+  it('réduit une capture de plus de 2000 px de côté', async () => {
+    contents.page.size = { width: 3840, height: 2000 }
+    const { capture } = await pick()
+    expect(contents.resize).toHaveBeenCalledWith({ width: 2000, height: 1042 })
+    expect(readFileSync(capture, 'utf8')).toBe('réduite')
+  })
+
+  it('refuse un élément hors de la fenêtre au lieu de capturer toute la page', async () => {
+    contents.page.box = [10, 900, 20, 900, 20, 950, 10, 950]
+    await expect(pick()).rejects.toThrow('visible')
+    expect(contents.capturePage).not.toHaveBeenCalled()
   })
 
   it.each([

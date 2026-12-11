@@ -9,6 +9,7 @@ import type { BrowserTabs } from './views'
 // cliqué. Rien n'est injecté dans la page ; sa description tient en un appel, sans script persistant.
 const MAX_ELEMENT_TEXT = 2_000
 const MAX_SELECTOR = 1_000
+const MAX_CAPTURE_SIDE = 2_000
 const HIGHLIGHT = { showInfo: true, contentColor: { r: 111, g: 168, b: 220, a: 0.4 } }
 
 // shortcut: dans un shadow DOM, le sélecteur part de la racine d'ombre, et un iframe d'une autre origine ne se
@@ -53,15 +54,30 @@ function pickedNode(contents: WebContents, signal: AbortSignal): Promise<number 
   })
 }
 
-// Rectangle de la bordure de l'élément, en pixels de la fenêtre (les quads sont en pixels CSS).
+// Partie de la bordure de l'élément visible dans la page, en pixels de la fenêtre (CDP répond en pixels CSS).
+// Bornée à la page : un élément géant ne doit pas faire allouer une image à sa taille.
 async function elementRect(contents: WebContents, ref: number) {
   const { model } = await cdp<{ model: { border: number[] } }>(contents, 'DOM.getBoxModel', { backendNodeId: ref })
+  const { cssVisualViewport: viewport } = await cdp<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>(
+    contents, 'Page.getLayoutMetrics')
   const zoom = contents.getZoomFactor()
-  const xs = model.border.filter((_value, index) => index % 2 === 0).map((value) => value * zoom)
-  const ys = model.border.filter((_value, index) => index % 2 === 1).map((value) => value * zoom)
-  const x = Math.max(0, Math.floor(Math.min(...xs)))
-  const y = Math.max(0, Math.floor(Math.min(...ys)))
-  return { x, y, width: Math.ceil(Math.max(...xs)) - x, height: Math.ceil(Math.max(...ys)) - y }
+  const visible = (values: number[], size: number) => {
+    const start = Math.floor(Math.max(0, Math.min(...values)) * zoom)
+    return { start, length: Math.ceil(Math.min(size, Math.max(...values)) * zoom) - start }
+  }
+  const x = visible(model.border.filter((_value, index) => index % 2 === 0), viewport.clientWidth)
+  const y = visible(model.border.filter((_value, index) => index % 2 === 1), viewport.clientHeight)
+  // Un rectangle vide ferait capturer toute la vue.
+  if (x.length <= 0 || y.length <= 0) throw new Error('Élément sans surface visible')
+  return { x: x.start, y: y.start, width: x.length, height: y.length }
+}
+
+// Une fenêtre peut dépasser le plafond (écran 4K) : la capture est alors réduite.
+async function captureElement(contents: WebContents, ref: number) {
+  const image = await contents.capturePage(await elementRect(contents, ref))
+  const { width, height } = image.getSize()
+  const scale = MAX_CAPTURE_SIDE / Math.max(width, height)
+  return scale < 1 ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale) }) : image
 }
 
 async function describe(contents: WebContents, captureDir: string, ref: number): Promise<PickedElement> {
@@ -73,7 +89,7 @@ async function describe(contents: WebContents, captureDir: string, ref: number):
     returnByValue: true,
   })
   await cdp(contents, 'Runtime.releaseObject', { objectId: object.objectId })
-  const image = await contents.capturePage(await elementRect(contents, ref))
+  const image = await captureElement(contents, ref)
   // Un fichier par sélection : une note encore en file ne doit pas pointer sur la capture suivante.
   const capture = await writeCapture(captureDir, randomUUID(), image)
   return { ref, url: contents.getURL(), ...result.value, capture }
