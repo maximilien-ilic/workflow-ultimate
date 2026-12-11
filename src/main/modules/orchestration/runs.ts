@@ -29,14 +29,6 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
   const send = async (sessionId: string, text: string) => (await deps.queue.sendMany([sessionId], text))[0]!.status
   // Les délais ne survivent pas à l'appli : une question encore en attente passe à l'humain.
   db.prepare("UPDATE run_messages SET status = 'escalated' WHERE status = 'pending'").run()
-  // SQLite réattribue le plus grand id supprimé : une réponse en retard viserait alors une autre question. Le plus grand id
-  // jamais donné est gardé dans sqlite_sequence (table native, hors du schéma) : il survit au retrait et au redémarrage.
-  db.exec(`INSERT INTO sqlite_sequence (name, seq) SELECT 'run_messages', 0
-    WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'run_messages')`)
-  db.exec(`UPDATE sqlite_sequence SET seq = MAX(seq, (SELECT COALESCE(MAX(id), 0) FROM run_messages))
-    WHERE name = 'run_messages'`)
-  const nextMessageId = () =>
-    (db.prepare("UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'run_messages' RETURNING seq AS id").get() as { id: number }).id
 
   const runRow = (id: number) =>
     db.prepare('SELECT id, title, project_id AS projectId FROM runs WHERE id = ?').get(id) as RunRow
@@ -137,9 +129,8 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     if (toWorkerId !== null && !workerIds(run.id).includes(toWorkerId))
       throw new CliInvalidRequestError(`Le worker ${toWorkerId} n’est pas dans ce run.`)
     const now = Date.now()
-    const id = nextMessageId()
-    db.prepare(`INSERT INTO run_messages (id, run_id, from_worker_id, to_worker_id, question, status, deadline_at, created_at)
-      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`).run(id, run.id, workerId, toWorkerId, question, now + timeoutSeconds * 1000, now)
+    const id = Number(db.prepare(`INSERT INTO run_messages (run_id, from_worker_id, to_worker_id, question, status, deadline_at, created_at)
+      VALUES (?, ?, ?, ?, 'pending', ?, ?)`).run(run.id, workerId, toWorkerId, question, now + timeoutSeconds * 1000, now).lastInsertRowid)
     const answered = new Promise<AskResult>((resolve, reject) => {
       waiters.set(id, { resolve, reject })
       signal?.addEventListener('abort', () => {
