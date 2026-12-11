@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ipcRequestSchemas } from '../../../shared/ipc'
 
 const handlers = vi.hoisted(() => new Map<string, (request: unknown) => unknown>())
@@ -63,4 +63,62 @@ it('valide le nom et l’identifiant d’un compte', () => {
   expect(ipcRequestSchemas['agents:addAccount'].safeParse({ agent: 'codex', name: ' ' }).success).toBe(false)
   expect(ipcRequestSchemas['agents:addAccount'].safeParse({ agent: 'gemini', name: 'Pro' }).success).toBe(false)
   expect(ipcRequestSchemas['agents:removeAccount'].safeParse({ agent: 'codex', id: '../..' }).success).toBe(false)
+})
+
+describe('suppression bornée au dossier du compte', () => {
+  const unknown = '019a0000-0000-7000-8000-000000000001'
+  const remove = (agent: string, id: string) => () => call('agents:removeAccount', { agent, id })
+
+  it('refuse un id absent de la liste de cet agent, sans rien effacer', () => {
+    const [account] = call('agents:addAccount', { agent: 'claude-code', name: 'Pro' })['claude-code']
+    const claude = accountEnv('claude-code', account!.id).CLAUDE_CONFIG_DIR!
+    const orphan = join(accountsRoot(), 'codex', unknown)
+    mkdirSync(orphan, { recursive: true })
+    expect(remove('codex', unknown)).toThrow(/compte/i)
+    // L'id d'un compte de Claude Code ne vaut pas pour Codex.
+    expect(remove('codex', account!.id)).toThrow(/compte/i)
+    expect(existsSync(orphan)).toBe(true)
+    expect(existsSync(claude)).toBe(true)
+    expect(call('agents:accounts', {})['claude-code']).toEqual([account])
+  })
+
+  it('refuse un id qui n’est pas un uuid, même s’il vise un dossier voisin', () => {
+    const [account] = call('agents:addAccount', { agent: 'claude-code', name: 'Pro' })['claude-code']
+    const claude = accountEnv('claude-code', account!.id).CLAUDE_CONFIG_DIR!
+    expect(remove('codex', '../claude-code')).toThrow()
+    expect(existsSync(claude)).toBe(true)
+  })
+
+  it('n’efface jamais un dossier tiers quand le dossier de l’agent est un lien symbolique', () => {
+    const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
+    const outside = join(dir, 'tiers')
+    mkdirSync(join(outside, account!.id), { recursive: true })
+    writeFileSync(join(outside, account!.id, 'precieux'), 'x')
+    mkdirSync(accountsRoot(), { recursive: true })
+    symlinkSync(outside, join(accountsRoot(), 'codex'))
+    expect(remove('codex', account!.id)).toThrow(/lien symbolique/)
+    expect(() => accountEnv('codex', account!.id)).toThrow(/lien symbolique/)
+    expect(existsSync(join(outside, account!.id, 'precieux'))).toBe(true)
+    expect(call('agents:accounts', {}).codex).toEqual([account])
+  })
+
+  it('refuse aussi un lien symbolique à la racine des comptes', () => {
+    const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
+    const outside = join(dir, 'tiers')
+    mkdirSync(join(outside, 'codex', account!.id), { recursive: true })
+    mkdirSync(join(accountsRoot(), '..'), { recursive: true })
+    symlinkSync(outside, accountsRoot())
+    expect(remove('codex', account!.id)).toThrow(/lien symbolique/)
+    expect(existsSync(join(outside, 'codex', account!.id))).toBe(true)
+  })
+
+  it('remet en 0700 des dossiers de comptes existants trop ouverts', () => {
+    const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
+    const directory = join(accountsRoot(), 'codex', account!.id)
+    mkdirSync(directory, { recursive: true })
+    for (const path of [accountsRoot(), join(accountsRoot(), 'codex'), directory]) chmodSync(path, 0o755)
+    accountEnv('codex', account!.id)
+    for (const path of [accountsRoot(), join(accountsRoot(), 'codex'), directory])
+      expect(statSync(path).mode & 0o777).toBe(0o700)
+  })
 })
