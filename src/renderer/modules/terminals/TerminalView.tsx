@@ -195,9 +195,7 @@ export function TerminalView({ id, cwd, active, opacity, ligatures, header, focu
           // sinon le PTY resterait en pause.
           if (queue.length > 2000) evicted += queue.shift()?.data.length ?? 0
         }
-      } else if (event.type === 'exit')
-        term.write(`\r\n\x1b[2m[processus terminé, code ${event.exitCode}]\x1b[0m\r\n`)
-      else term.write(`\r\n\x1b[35m[✕ Erreur : ${event.message}]\x1b[0m\r\n`)
+      } else if (event.type === 'error') term.write(`\r\n\x1b[35m[✕ Erreur : ${event.message}]\x1b[0m\r\n`)
     })
 
     const input = term.onData((data) => enqueueInput(id, data))

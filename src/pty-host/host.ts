@@ -41,6 +41,13 @@ export function createHost(send: (event: HostEvent) => void, bufferSize = 1_000_
       ...(req.type === 'write' && req.receipt ? { receipt: req.receipt } : {}),
     })
 
+  // Ajoute au flux du terminal : le tampon du rejeu et la sortie en direct restent alignés.
+  function output(id: string, term: Terminal, data: string): void {
+    term.buffer.push(data)
+    term.total += data.length
+    send({ type: 'data', id, data, offset: term.total })
+  }
+
   function failWrites(term: Terminal, message: string): void {
     clearTimeout(term.writeTimer)
     term.writeTimer = undefined
@@ -122,14 +129,12 @@ export function createHost(send: (event: HostEvent) => void, bufferSize = 1_000_
     }
     terminals.set(req.id, term)
     socket.once('close', () => failWrites(term, 'Le PTY a fermé pendant l’écriture.'))
-    pty.onData((data) => {
-      term.buffer.push(data)
-      term.total += data.length
-      send({ type: 'data', id: req.id, data, offset: term.total })
-    })
+    pty.onData((data) => output(req.id, term, data))
     pty.onExit(({ exitCode, signal }) => {
       clearTimeout(term.killTimer)
       term.exited = true
+      // Dans le flux, pas seulement dans l'événement : un volet rattaché après la fin doit aussi voir le code.
+      output(req.id, term, `\r\n\x1b[2m[processus terminé, code ${exitCode}]\x1b[0m\r\n`)
       send({ type: 'exit', id: req.id, exitCode, signal: signal || null })
       if (term.closing) close(req.id) // fermé par l'utilisateur : plus personne ne rejouera ce tampon
     })
@@ -177,9 +182,7 @@ export function createHost(send: (event: HostEvent) => void, bufferSize = 1_000_
       case 'replay':
         return send({ type: 'replay', id: req.id, data: term.buffer.read(), offset: term.total })
       case 'notice':
-        term.buffer.push(req.data)
-        term.total += req.data.length
-        return send({ type: 'data', id: req.id, data: req.data, offset: term.total })
+        return output(req.id, term, req.data)
       case 'pause':
         return term.pty.pause()
       case 'resume':
