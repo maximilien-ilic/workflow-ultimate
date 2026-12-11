@@ -35,7 +35,9 @@ it('garde chaque ombre extérieure dans la marge peinte hors de la zone centrale
   }
 })
 
-it('dessine le second pixel du tube sans agrandir les tuiles', () => {
-  expect(css).toMatch(/:root\[data-skin='tube'\][^{]*\{[^}]*border:\s*1px solid/)
-  expect(css).toMatch(/:root\[data-skin='tube'\][^{]*\{[^}]*inset 0 0 0 1px/)
+it('dessine le second pixel du tube sans agrandir les tuiles ni décaler les terminaux', () => {
+  const tileRule = /:root\[data-skin='tube'\] \.shell-tile\s*\{([^}]*)\}/.exec(css)?.[1]
+  expect(tileRule).toBeDefined()
+  expect(tileRule).toMatch(/border:\s*1px solid/)
+  expect(tileRule).toMatch(/inset 0 0 0 1px/)
 })
