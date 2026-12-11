@@ -102,6 +102,9 @@ Commandes :
 Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
   window.show, window.toggle, agents.quick-launch, agents.next-waiting, agents.overview
 
+Depuis un agent de l'appli, la variable WU_CLI_SOCKET désigne déjà le socket de son instance ;
+un --user-data-dir explicite reste prioritaire.
+
 Sans session graphique (SSH) : utilisez le même profil et XDG_RUNTIME_DIR que l'instance ouverte.
 Le socket est sous $XDG_RUNTIME_DIR/workflow-ultimate-<profil>-cli.sock si le dossier est privé,
 valide et que le chemin ne dépasse pas 107 octets ; sinon sous
