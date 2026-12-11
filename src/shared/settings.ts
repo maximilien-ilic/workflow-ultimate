@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { agentHookId, type AgentHookId } from './agent-hooks'
 import { appearanceSchema } from './appearance-settings'
 import { normalizeKeybinding, paletteKeybinding, panelCommandBindings } from './keybindings'
 import { decodeStoredTheme, themeSettingsSchema } from './theme-settings'
@@ -84,6 +85,7 @@ export type StoredSettings = Settings & {
   modelRouting?: ModelRouting
   ntfy?: NtfySettings
   reminders?: RemindersSettings
+  disabledHooks?: Record<string, AgentHookId[]>
 }
 
 function storedPanel(defaults: Settings['layout']['left']) {
@@ -109,6 +111,8 @@ const storedSettings = z
     modelRouting: modelRoutingSchema.optional().catch(undefined),
     ntfy: ntfySettingsSchema.optional().catch(undefined),
     reminders: remindersSchema.optional().catch(undefined),
+    // Par id de projet. Une liste illisible réactive les hooks de ce projet seulement.
+    disabledHooks: z.record(z.string(), z.array(agentHookId).catch([])).optional().catch(undefined),
   })
   .catch(defaultSettings)
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
+import type { AgentHookId } from '../../../shared/agent-hooks'
 import type { Appearance } from '../../../shared/appearance-settings'
 import { defaultSettings } from '../../../shared/layout-defaults'
 import { defaultReminders, type RemindersSettings } from '../../../shared/reminders'
@@ -50,6 +51,19 @@ export function readNtfySettings(): NtfySettings | undefined {
 
 export function readReminders(): RemindersSettings {
   return readSettings(settingsFile()).reminders ?? defaultReminders
+}
+
+export function readDisabledHooks(projectId: string): AgentHookId[] {
+  return readSettings(settingsFile()).disabledHooks?.[projectId] ?? []
+}
+
+function setHook({ projectId, hook, enabled }: { projectId: string; hook: AgentHookId; enabled: boolean }): AgentHookId[] {
+  const file = settingsFile()
+  const saved = readSettings(file)
+  const others = (saved.disabledHooks?.[projectId] ?? []).filter((id) => id !== hook)
+  const disabled = enabled ? others : [...others, hook]
+  writeSettings(file, { ...saved, disabledHooks: { ...saved.disabledHooks, [projectId]: disabled } })
+  return disabled
 }
 
 export function notificationSound(): boolean {
@@ -149,6 +163,9 @@ export function registerSettings(onNtfyChange: () => void = () => {}): void {
     if (saved.ntfy?.url !== ntfy?.url || saved.ntfy?.token !== ntfy?.token) onNtfyChange()
     return null
   })
+
+  handle('settings:getHooks', ({ projectId }) => readDisabledHooks(projectId))
+  handle('settings:setHook', setHook)
 
   handle('settings:getReminders', readReminders)
   handle('settings:setReminders', (reminders) => {

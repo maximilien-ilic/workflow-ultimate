@@ -8,6 +8,7 @@ import type { Settings } from '../../../shared/settings'
 import { CommandPalette } from '../palette/CommandPalette'
 import { commandRegistry, registerCommand, type Command } from '../palette/commands'
 import { Diagnostics } from './Diagnostics'
+import { HookSettings } from './HookSettings'
 import { NtfySettings } from './NtfySettings'
 import { ReminderSettings } from './ReminderSettings'
 import { AgentCounts } from '../agents/AgentSidebar'
@@ -356,6 +357,7 @@ export function ShellLayout({
       <Diagnostics />
       <NtfySettings />
       <ReminderSettings />
+      <HookSettings projectId={selection?.project.id} />
       {DesignSystemDemo && <Suspense><DesignSystemDemo /></Suspense>}
     </div>
   )

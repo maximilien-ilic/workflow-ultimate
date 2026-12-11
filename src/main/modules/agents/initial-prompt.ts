@@ -12,6 +12,8 @@ export const PROMPT_READY_TIMEOUT_MS = 10 * 60_000
 export const PROMPT_NEVER_READY = 'L’agent n’a pas atteint son invite à temps.'
 export const PROMPT_HOOKS_DISABLED =
   'les hooks de Claude Code sont désactivés (disableAllHooks) : l’appli ne peut pas savoir quand il est prêt.'
+export const PROMPT_SESSION_START_OFF =
+  'le hook SessionStart est désactivé pour ce projet (Hooks des agents) : l’appli ne peut pas savoir quand il est prêt.'
 export const PROMPT_SESSION_MOVED = 'la session a avancé avant que l’agent soit prêt (saisie ou fin de tour).'
 
 type Waiting = {

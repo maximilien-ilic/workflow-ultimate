@@ -4,6 +4,7 @@ import type { EveningReview, MorningBriefing } from './briefing'
 import type { AgentCredits } from './credits'
 import type { AwaySummary, ScheduledPrompt } from './schedule'
 import { efforts, type CodexModel } from './model-routing'
+import { agentHookId, type AgentHookId } from './agent-hooks'
 import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
 import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
@@ -199,6 +200,8 @@ export const ipcRequestSchemas = {
   'settings:set': settingsSchema,
   'settings:getNtfy': z.strictObject({}),
   'settings:setNtfy': ntfySettingsSchema.extend({ clearToken: z.boolean().optional() }).nullable(),
+  'settings:getHooks': z.strictObject({ projectId: z.uuid() }),
+  'settings:setHook': z.strictObject({ projectId: z.uuid(), hook: agentHookId, enabled: z.boolean() }),
   'settings:getReminders': z.strictObject({}),
   'settings:setReminders': remindersSchema,
   'knowledge:build': z.strictObject({ projectId: z.uuid() }),
@@ -716,6 +719,8 @@ interface IpcResponses {
   'settings:set': null
   'settings:getNtfy': { url: string; hasToken: boolean } | null
   'settings:setNtfy': null
+  'settings:getHooks': AgentHookId[]
+  'settings:setHook': AgentHookId[]
   'settings:getReminders': RemindersSettings
   'settings:setReminders': null
   'knowledge:build': null

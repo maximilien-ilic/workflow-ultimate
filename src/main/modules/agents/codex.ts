@@ -1,3 +1,4 @@
+import type { AgentHookId } from '../../../shared/agent-hooks'
 import type { NotifyTarget } from './claude-code'
 
 export function codexArgs(opts: {
@@ -5,6 +6,7 @@ export function codexArgs(opts: {
   resumeId?: string
   model?: string
   effort?: string
+  disabledHooks?: readonly AgentHookId[]
 }): string[] {
   const command = [
     'env',
@@ -16,7 +18,7 @@ export function codexArgs(opts: {
   ]
   // Un tableau de chaînes JSON est aussi un tableau TOML, sans interprétation par un shell.
   const notify = JSON.stringify(command).replaceAll('\u007f', '\\u007f')
-  const args = ['-c', `notify=${notify}`]
+  const args = opts.disabledHooks?.includes('notify') ? [] : ['-c', `notify=${notify}`]
   if (opts.resumeId) return [...args, 'resume', opts.resumeId]
   if (opts.model) args.push('-m', opts.model)
   if (opts.effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(opts.effort)}`)

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { app, type WebContents } from 'electron'
+import type { AgentHookId } from '../../../shared/agent-hooks'
 import type { QuotaWindow } from '../../../shared/credits'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { readVisionContext } from '../projects/mission-file'
@@ -15,7 +16,7 @@ import { claudeArgs, type NotifyTarget } from './claude-code'
 import { userHasStatusLine } from './claude-statusline'
 import { codexArgs } from './codex'
 import { userDisablesHooks } from './claude-hooks'
-import { createInitialPrompts, PROMPT_HOOKS_DISABLED } from './initial-prompt'
+import { createInitialPrompts, PROMPT_HOOKS_DISABLED, PROMPT_SESSION_START_OFF } from './initial-prompt'
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
@@ -109,6 +110,8 @@ export function registerAgentHandlers(
     bins: Record<AgentKind, string>
     memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
     captureCheckpoint?: (sessionId: string) => Promise<void>
+    // Hooks que l'utilisateur a désactivés pour le projet de ce dossier.
+    disabledHooks?: (cwd: string) => Promise<readonly AgentHookId[]>
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
@@ -310,6 +313,13 @@ export function registerAgentHandlers(
     return false
   }
 
+  // Seul Claude Code a besoin d'un hook pour recevoir le prompt initial.
+  function neverReady(agent: AgentKind, cwd: string, disabledHooks: readonly AgentHookId[]) {
+    if (agent !== 'claude-code') return undefined
+    if (userDisablesHooks({ cwd, managed: opts.managedSettings })) return PROMPT_HOOKS_DISABLED
+    return disabledHooks.includes('SessionStart') ? PROMPT_SESSION_START_OFF : undefined
+  }
+
   async function launch(
     session: Identity,
     resume: boolean,
@@ -326,6 +336,7 @@ export function registerAgentHandlers(
       })
       : undefined
     const vision = !resume && req.prompt ? await readVisionContext(cwd) : ''
+    const disabledHooks = (await opts.disabledHooks?.(cwd)) ?? []
     assertNotRestoring(cwd) // Une restauration a pu démarrer pendant la lecture du contexte.
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
@@ -338,9 +349,10 @@ export function registerAgentHandlers(
             notify: opts.notify,
             model: req.model,
             effort: req.effort,
+            disabledHooks,
           })
         : claudeArgs({
-            sessionId: id, resume, notify: opts.notify, model: req.model, effort: req.effort,
+            sessionId: id, resume, notify: opts.notify, model: req.model, effort: req.effort, disabledHooks,
             statusLine: ownStatusLine(cwd),
           })
     const now = Date.now()
@@ -357,8 +369,7 @@ export function registerAgentHandlers(
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
     live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, paste: { open: false, tail: '' }, checkpointsPending: 0 })
     if (prompt) {
-      const neverReady = agent === 'claude-code' && userDisablesHooks({ cwd, managed: opts.managedSettings }) ? PROMPT_HOOKS_DISABLED : undefined
-      initialPrompts.register(id, prompt, neverReady)
+      initialPrompts.register(id, prompt, neverReady(agent, cwd, disabledHooks))
     }
     byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
