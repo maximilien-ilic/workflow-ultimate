@@ -545,6 +545,7 @@ export function registerAgentHandlers(
         throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
       await deliver(sessionId, session, saved, pastedPrompt(text))
     },
+    // shortcut: Claude Code n'émet pas Stop après Échap, la session reste « travaille » jusqu'à son prochain événement ; à revoir si un hook signale l'interruption.
     interrupt(sessionId) {
       const session = live.get(sessionId)
       if (!session) return Promise.reject(new Error('Session fermée : rien à interrompre.'))
