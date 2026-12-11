@@ -31,6 +31,7 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     db.prepare(`UPDATE decision_gates SET status = ?, choice = ?, decided_at = ? WHERE id = ? AND status = ?`)
       .run(to, choice, to === 'decided' ? Date.now() : null, id, from).changes > 0
   // Un envoi interrompu par l'arrêt de l'appli rend la porte à l'humain.
+  // shortcut: livraison au moins une fois ; si l'appli s'arrête entre la remise du prompt et l'état decided, la porte se rouvre et le choix peut être renvoyé une seconde fois. À revoir si les sessions survivent aux redémarrages.
   db.prepare("UPDATE decision_gates SET status = 'open', choice = NULL WHERE status = 'sending'").run()
 
   function list(): DecisionGate[] {
