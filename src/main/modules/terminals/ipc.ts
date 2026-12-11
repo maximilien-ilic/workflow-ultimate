@@ -105,7 +105,10 @@ export function registerTerminalHandlers(host: PtyHost) {
     if (!owners.has(event.id)) return
     const activity = activities.get(event.id)
     if (activity && event.type === 'data') activity.lastOutputAt = Date.now()
-    if (activity && event.type === 'exit') activity.exitCode = event.exitCode
+    if (activity && event.type === 'exit') {
+      activity.exitCode = event.exitCode
+      if (event.signal) activity.signal = event.signal
+    }
     if (event.type === 'data') for (const listener of outputListeners) listener(event.id, event.data)
     if (event.type === 'data' && flow.onData(event.id, event.data.length) === 'pause')
       host.send({ type: 'pause', id: event.id })

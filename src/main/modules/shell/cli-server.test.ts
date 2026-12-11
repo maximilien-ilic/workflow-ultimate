@@ -21,7 +21,7 @@ let repo: string
 let db: DatabaseSync
 const terminals = {
   list: vi.fn(() => [{ id: 't1', cwd: '/wt', pid: 7 }]),
-  activity: vi.fn((id: string) => (id === 't1' ? { lastOutputAt: 0, exitCode: 2 } : undefined)),
+  activity: vi.fn((id: string) => (id === 't1' ? { lastOutputAt: 0, exitCode: 0, signal: 9 } : undefined)),
   output: vi.fn(async () => 'un\r\ndeux\r\n'),
 }
 const sessionByHook = vi.fn<(hookId: string) => AgentSession | undefined>()
@@ -186,7 +186,7 @@ it('ne renvoie qu’un code au client et garde le détail de l’erreur pour le 
 it('lit et attend un terminal connu, et signale un terminal inconnu', async () => {
   await expect(handle()({ command: 'terminals.read', terminalId: 't1', lines: 1 })).resolves.toEqual({ id: 't1', lines: ['deux'] })
   await expect(handle()({ command: 'terminals.wait', terminalId: 't1', until: 'exit', timeoutSeconds: 1 }))
-    .resolves.toEqual({ id: 't1', reason: 'exit', exitCode: 2 })
+    .resolves.toEqual({ id: 't1', reason: 'exit', exitCode: 0, signal: 9 })
   await expect(handle()({ command: 'terminals.read', terminalId: 'x', lines: 1 })).rejects.toBeInstanceOf(CliNotFoundError)
   await expect(handle()({ command: 'terminals.wait', terminalId: 'x', until: 'exit', timeoutSeconds: 1 }))
     .rejects.toBeInstanceOf(CliNotFoundError)

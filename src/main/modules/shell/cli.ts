@@ -51,7 +51,8 @@ Commandes :
   terminals wait <id> --for <exit|idle> --timeout <secondes>
                                       Attend la fin du processus (exit) ou 3 s sans sortie (idle ; la fin
                                       du processus compte aussi). Délai obligatoire, ${MAX_WAIT_SECONDS} s au plus.
-                                      Imprime (id, reason : exit avec exitCode, idle ou timeout).
+                                      Imprime (id, reason : exit avec exitCode et signal (numéro POSIX) si interrompu,
+                                      idle ou timeout).
   sessions list                       Sessions d'agent ouvertes (id, agent, cwd, state).
   sessions send <id> <message> [--wait --timeout <secondes>]
                                       Envoie un message à un agent par sa file de prompts : tout de suite s'il a

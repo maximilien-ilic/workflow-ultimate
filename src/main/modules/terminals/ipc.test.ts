@@ -352,8 +352,8 @@ it('garde l’activité de chaque terminal et rejoue sa sortie pour la CLI', asy
   host.emit('event', { type: 'replay', id, data: 'salut', offset: 5 })
   await expect(output).resolves.toBe('salut')
 
-  host.emit('event', { type: 'exit', id, exitCode: 3 })
-  expect(activity.exitCode).toBe(3)
+  host.emit('event', { type: 'exit', id, exitCode: 0, signal: 9 })
+  expect(activity).toMatchObject({ exitCode: 0, signal: 9 })
   host.emit('event', { type: 'closed', id })
   expect(terminals.activity(id)).toBeUndefined()
 })
