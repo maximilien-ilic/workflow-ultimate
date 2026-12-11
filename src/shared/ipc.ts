@@ -302,6 +302,7 @@ export const ipcRequestSchemas = {
   }),
   'schedule:armResume': z.strictObject({ sessionId: z.uuid() }),
   'schedule:cancel': z.strictObject({ id: z.number().int().positive() }),
+  'schedule:interrupt': z.strictObject({ id: z.number().int().positive() }),
   // Événements locaux depuis `since` (ms) : questions, fins, erreurs, PR et CI.
   'away:summary': z.strictObject({ since: z.number().int().nonnegative() }),
   // Briefing du matin (travail depuis le dernier acquittement, boss, quêtes) et bilan du soir d'un projet.
@@ -717,6 +718,7 @@ interface IpcResponses {
   'schedule:add': ScheduledPrompt[]
   'schedule:armResume': ScheduledPrompt[]
   'schedule:cancel': ScheduledPrompt[]
+  'schedule:interrupt': ScheduledPrompt[]
   'away:summary': AwaySummary
   'briefing:morning': MorningBriefing
   'briefing:acknowledge': null

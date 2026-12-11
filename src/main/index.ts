@@ -167,6 +167,7 @@ async function startWhenReady(): Promise<void> {
       onAgentStateChange(session)
       reminders.observe(session)
       workers.onSessionState(session)
+      scheduling.onSessionState(session)
       if (session.state === 'done') tasks.refresh()
     },
     socketPath: socketPath ?? '',

@@ -254,6 +254,15 @@ it('remet un message de revue uniquement à un agent disponible dans le même wo
   await agents.writeReview(session.id, dir, owner, message)
   expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, owner, message)
 })
+it('interrompt le tour d’une session ouverte par Échap dans son terminal', async () => {
+  spawn.mockResolvedValue(1)
+  const terminalId = crypto.randomUUID()
+  const session = (await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', ...size })) as { id: string }
+  await agents.interrupt(session.id)
+  expect(writeConfirmed).toHaveBeenCalledExactlyOnceWith(terminalId, event.sender, '\x1b')
+  await expect(agents.interrupt(crypto.randomUUID())).rejects.toThrow(/Session fermée/)
+})
+
 describe('envoi d’un prompt en file', () => {
   const hookFor = (id: string) => ({ agent: 'claude-code' as const, sessionId: id, ts: Date.now() })
   async function startClaude(cwd = dir) {

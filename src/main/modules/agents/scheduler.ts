@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { ScheduledKind, ScheduledPrompt } from '../../../shared/schedule'
+import type { ScheduledKind, ScheduledPrompt, ScheduledResult } from '../../../shared/schedule'
 
 // Latence normale d'un minuteur. Au-delà (réveil après une veille, même courte), l'heure est signalée manquée au lieu d'être rattrapée en silence.
 export const LATENCY_TOLERANCE_MS = 5_000
@@ -9,25 +9,40 @@ const RECENT_LIMIT = 50
 type Row = ScheduledPrompt
 type Options = {
   send: (sessionId: string, text: string, kind: ScheduledKind, armedAt: number) => Promise<void>
+  // Interrompt le tour de l'agent (Échap dans son terminal).
+  interrupt: (sessionId: string) => Promise<void>
   now?: () => number
   onChange?: () => void
 }
 export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number }
 
-const COLUMNS = 'id, session_id AS sessionId, kind, prompt, run_at AS runAt, created_at AS createdAt, state, detail'
+const COLUMNS = `id, session_id AS sessionId, kind, prompt, run_at AS runAt, created_at AS createdAt, state, detail,
+  started_at AS startedAt, ended_at AS endedAt, result`
+// Exécution en cours : l'envoi a commencé (le tour peut finir avant sa confirmation) et le tour de l'agent n'est pas fini.
+const RUNNING = "state IN ('pending', 'sent') AND started_at IS NOT NULL AND ended_at IS NULL"
 
 // Envois programmés, exécutés seulement tant que l'appli est ouverte : un seul essai, jamais rattrapé en silence.
-export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChange = () => {} }: Options) {
+export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.now, onChange = () => {} }: Options) {
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   let closed = false
 
+  // Un échec clôt l'exécution commencée ; un envoi réussi reste en cours jusqu'à la fin du tour de l'agent.
   const settle = (id: number, state: ScheduledPrompt['state'], detail: string | null = null) => {
-    db.prepare("UPDATE scheduled_prompts SET state = ?, detail = ? WHERE id = ? AND state = 'pending'").run(state, detail, id)
+    db.prepare(`UPDATE scheduled_prompts SET state = ?, detail = ?,
+      ended_at = CASE WHEN ? = 'failed' THEN coalesce(ended_at, ?) ELSE ended_at END WHERE id = ? AND state = 'pending'`).run(state, detail, state, now(), id)
     onChange()
+  }
+  const end = (where: string, result: ScheduledResult, detail: string | null, ...params: (number | string)[]) => {
+    const { changes } = db
+      .prepare(`UPDATE scheduled_prompts SET ended_at = ?, result = ?, detail = coalesce(?, detail) WHERE ${RUNNING} AND ${where}`)
+      .run(now(), result, detail, ...params)
+    if (changes) onChange()
   }
 
   // Envois commencés dont la promesse n'est pas finie : ni réarmés ni envoyés une seconde fois.
   const sending = new Set<number>()
+  // Exécutions dont l'interruption a été envoyée : leur fin de tour sera notée interrompue.
+  const interrupting = new Set<number>()
   let suspendedAt: number | null = null
 
   async function fire(item: Row): Promise<void> {
@@ -38,6 +53,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
     if (late > LATENCY_TOLERANCE_MS)
       return settle(item.id, 'missed', `Heure dépassée de ${Math.max(1, Math.round(late / 1000))} s (machine en veille ?) : rien n’a été envoyé.`)
     sending.add(item.id)
+    db.prepare('UPDATE scheduled_prompts SET started_at = ? WHERE id = ?').run(now(), item.id)
     try {
       await send(item.sessionId, item.prompt, item.kind, item.createdAt)
       if (!closed) settle(item.id, 'sent')
@@ -62,6 +78,7 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
   return {
     // Au démarrage : les heures passées pendant que l'appli était fermée sont signalées manquées.
     start(): void {
+      end("state = 'sent'", 'interrupted', 'L’application a été fermée pendant l’exécution.')
       for (const item of pending()) {
         if (item.runAt <= now()) settle(item.id, 'missed', 'L’application était fermée à l’heure prévue : rien n’a été envoyé.')
         else arm(item)
@@ -107,6 +124,21 @@ export function createScheduler(db: DatabaseSync, { send, now = Date.now, onChan
       clearTimeout(timers.get(id))
       timers.delete(id)
       settle(id, 'cancelled')
+    },
+    // Envoie Échap à l'agent. L'exécution reste en cours jusqu'à la fin réelle du tour, alors notée interrompue.
+    async interrupt(id: number): Promise<void> {
+      const running = db.prepare(`SELECT session_id AS sessionId FROM scheduled_prompts WHERE id = ? AND state = 'sent' AND ${RUNNING}`)
+        .get(id) as { sessionId: string } | undefined
+      if (!running) throw new Error('Aucune exécution en cours à interrompre.')
+      await interrupt(running.sessionId)
+      interrupting.add(id)
+    },
+    // Fin du tour de l'agent (état « terminé » ou « en erreur ») : clôt son exécution en cours.
+    finish(sessionId: string, result: Exclude<ScheduledResult, 'interrupted'>): void {
+      const ids = db.prepare(`SELECT id FROM scheduled_prompts WHERE session_id = ? AND ${RUNNING}`).all(sessionId) as { id: number }[]
+      for (const { id } of ids) {
+        end('id = ?', interrupting.delete(id) ? 'interrupted' : result, null, id)
+      }
     },
     // Les envois en attente d'abord, puis les derniers terminés (dont les manqués, à signaler).
     list(): ScheduledPrompt[] {

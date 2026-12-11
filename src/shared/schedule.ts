@@ -1,5 +1,7 @@
 export type ScheduledKind = 'prompt' | 'resume'
 export type ScheduledState = 'pending' | 'sent' | 'missed' | 'failed' | 'cancelled'
+// Fin du tour de l'agent après un envoi réussi.
+export type ScheduledResult = 'done' | 'error' | 'interrupted'
 export type ScheduledPrompt = {
   id: number
   sessionId: string
@@ -9,6 +11,10 @@ export type ScheduledPrompt = {
   createdAt: number
   state: ScheduledState
   detail: string | null
+  // Exécution : début de l'envoi, fin (envoi échoué ou tour de l'agent fini) et résultat du tour.
+  startedAt: number | null
+  endedAt: number | null
+  result: ScheduledResult | null
 }
 
 // Événements locaux résumés au retour de l'utilisateur.

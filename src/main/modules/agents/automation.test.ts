@@ -27,6 +27,7 @@ let dir: string
 let db: DatabaseSync
 let stop: () => void | Promise<void>
 const sendPrompt = vi.fn()
+const interrupt = vi.fn()
 
 // Faux `codex app-server` : renvoie une fenêtre à `used` %, qui se renouvelle dans une heure.
 function fakeCodex(used: number): string {
@@ -45,13 +46,14 @@ rl.on('line', (line) => {
 
 function setup(used: number) {
   const automation = createAutomation(db, { codexBin: fakeCodex(used) })
-  stop = automation.start({ sendPrompt }).stop
+  stop = automation.start({ sendPrompt, interrupt }).stop
   return automation
 }
 
 beforeEach(() => {
   handlers.clear()
   sendPrompt.mockReset().mockResolvedValue(undefined)
+  interrupt.mockReset().mockResolvedValue(undefined)
   dir = mkdtempSync(join(tmpdir(), 'wu-automation-'))
   db = openDatabase(join(dir, 'app.db'), migrations)
   db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/w', 'done', 1, 1)").run(session)
@@ -90,6 +92,25 @@ it('programme puis annule un prompt, et valide la requête', async () => {
   await expect(call('schedule:add', { sessionId: session, prompt: 'x', runAt: Date.now() - 1 })).rejects.toThrow(/passée/)
 })
 
+it('clôt une exécution à la fin du tour de sa session, notée interrompue après une interruption', async () => {
+  const other = '0b0e7a62-3f4f-4d7a-9a55-9c1a5b9f1d12'
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/w', 'working', 1, 1)").run(other)
+  const scheduling = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt })
+  stop = scheduling.stop
+  const running = db.prepare(`INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at, started_at)
+    VALUES (?, 'prompt', 'go', 1, 'sent', 1, 1)`)
+  const cancelled = Number(running.run(session).lastInsertRowid)
+  running.run(other)
+
+  expect(await call<ScheduledPrompt[]>('schedule:interrupt', { id: cancelled })).toContainEqual(expect.objectContaining({ id: cancelled, result: null }))
+  expect(interrupt).toHaveBeenCalledExactlyOnceWith(session)
+  scheduling.onSessionState({ id: session, state: 'done' })
+  expect(await call<ScheduledPrompt[]>('schedule:list', {})).toContainEqual(expect.objectContaining({ id: cancelled, result: 'interrupted' }))
+  scheduling.onSessionState({ id: other, state: 'working' })
+  scheduling.onSessionState({ id: other, state: 'done' })
+  expect(await call<ScheduledPrompt[]>('schedule:list', {})).toContainEqual(expect.objectContaining({ sessionId: other, result: 'done' }))
+})
+
 it('résume le journal local depuis l’heure demandée', async () => {
   const automation = setup(30)
   automation.activity.recordSession({ id: session, agent: 'codex', cwd: '/w', state: 'waiting', terminalId: null, updatedAt: 1 })
@@ -102,7 +123,7 @@ it('la fermeture interrompt une lecture Codex en cours et laisse le quota inconn
   writeFileSync(silent, '#!/usr/bin/env node\nsetInterval(() => {}, 1000)\n')
   chmodSync(silent, 0o755)
   const automation = createAutomation(db, { codexBin: silent })
-  stop = automation.start({ sendPrompt }).stop
+  stop = automation.start({ sendPrompt, interrupt }).stop
   const reading = automation.credits.refresh()
   await stop()
   const credits = await reading
@@ -122,14 +143,14 @@ it('n’envoie un prompt programmé ou une reprise qu’à une session terminée
   const soon = Date.now() + 300
   const insert = db.prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, 'go', ?, 'pending', ?)")
   insert.run(session, 'prompt', soon, Date.now())
-  stop = automation.start({ sendPrompt }).stop
+  stop = automation.start({ sendPrompt, interrupt }).stop
   await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
   expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done'], undefined)
   await stop()
   // même règle pour une reprise
   sendPrompt.mockClear()
   insert.run(session, 'resume', Date.now() + 300, Date.now())
-  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt }).stop
+  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt }).stop
   await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
   expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done', 'error'], expect.any(Number))
 })

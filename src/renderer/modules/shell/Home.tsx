@@ -231,7 +231,8 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
       <div className="home-tile shell-tile">
         <ScheduledPrompts scheduled={automation.scheduled} sessions={agentStore.openPanes()}
           onAdd={automation.add}
-          onCancel={(id) => void automation.cancel(id)} />
+          onCancel={(id) => void automation.cancel(id)}
+          onInterrupt={(id) => void automation.interrupt(id)} />
       </div>
     </section>
   )

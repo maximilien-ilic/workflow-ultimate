@@ -47,6 +47,7 @@ export function useAutomation() {
     },
     armResume: (sessionId: string) => act(() => window.wu.invoke('schedule:armResume', { sessionId })),
     cancel: (id: number) => act(() => window.wu.invoke('schedule:cancel', { id })),
+    interrupt: (id: number) => act(() => window.wu.invoke('schedule:interrupt', { id })),
   }
 }
 

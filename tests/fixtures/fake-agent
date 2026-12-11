@@ -8,8 +8,8 @@ case "${1:-}" in
   *) scenario=${1:-success}; agent=${2:-claude-code} ;;
 esac
 case "$scenario" in
-  success|error|question|review|working|exit-before-ready) ;;
-  *) printf '%s\n' 'Scénario attendu : success, error, question, review ou working' >&2; exit 2 ;;
+  success|error|question|review|working|scheduled|exit-before-ready) ;;
+  *) printf '%s\n' 'Scénario attendu : success, error, question, review, working ou scheduled' >&2; exit 2 ;;
 esac
 case "$agent" in
   claude-code|codex) ;;
@@ -80,6 +80,26 @@ case "$scenario" in
     ;;
   working)
     IFS= read -r answer || exit 1
+    ;;
+  scheduled)
+    # Attend des prompts collés : « long » travaille jusqu'à Échap, les autres finissent tout de suite.
+    notify turn-finished
+    exec node -e '
+      const { execFileSync } = require("node:child_process")
+      const [notify, agent] = process.argv.slice(1)
+      const finish = (label) => { console.log(label); execFileSync(notify, [agent, "turn-finished"]) }
+      let input = ""
+      process.stdin.setRawMode(true)
+      process.stdin.setEncoding("utf8")
+      process.stdin.on("data", (data) => {
+        if (data === "\x1b") return finish("Interrompu")
+        input += data
+        if (!input.endsWith("\x1b[201~\r")) return
+        if (input.includes("long")) console.log("Travail long")
+        else finish("Prompt traité")
+        input = ""
+      })
+    ' "$root/resources/wu-notify" "$agent"
     ;;
   question)
     printf '%s\n' 'Continuer ?'

@@ -78,6 +78,8 @@ export type AgentSessions = {
   // Envoie un prompt à une session ouverte dont l'état est l'un de `allowed` ; sinon refuse sans rien écrire.
   // Avec `unchangedSince`, refuse aussi si la session a bougé depuis (elle a déjà repris par ailleurs).
   sendPrompt(sessionId: string, text: string, allowed: AgentState[], unchangedSince?: number): Promise<void>
+  // Interrompt le tour en cours (Échap, comme au clavier) ; l'état reste celui que les hooks annonceront.
+  interrupt(sessionId: string): Promise<void>
   // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
   writePrompt(sessionId: string, message: string): Promise<void>
   // Vrai quand un processus d'agent de cette exécution tourne avec ce compte.
@@ -88,6 +90,8 @@ export type AgentSessions = {
   promptable(sessionId: string): boolean
 }
 
+// Échap interrompt le tour de Claude Code comme de Codex.
+const INTERRUPT_KEY = '\x1b'
 // eslint-disable-next-line no-control-regex -- on cherche un caractère affichable
 const PRINTABLE = /[^\x00-\x1f\x7f]/
 // Suivi du focus, réponses du terminal (CSI, SS3, OSC) : envoyés par xterm, jamais du texte saisi.
@@ -540,6 +544,12 @@ export function registerAgentHandlers(
       if (unchangedSince !== undefined && Math.max(saved.updated_at, session.lastEventAt ?? 0) > unchangedSince)
         throw new Error('La session a évolué depuis la programmation : le prompt n’est pas envoyé.')
       await deliver(sessionId, session, saved, pastedPrompt(text))
+    },
+    // shortcut: Claude Code n'émet pas Stop après Échap, la session et son exécution programmée restent en cours jusqu'à la fin du tour suivant ; à revoir si un hook signale l'interruption.
+    interrupt(sessionId) {
+      const session = live.get(sessionId)
+      if (!session) return Promise.reject(new Error('Session fermée : rien à interrompre.'))
+      return terminals.writeConfirmed(session.terminalId, session.owner, INTERRUPT_KEY)
     },
     writePrompt,
     promptable,
