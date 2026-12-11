@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { app } from 'electron'
-import { agentSocketPath } from './socket'
+import { agentSocketPath, isOwnCliSocket } from './socket'
 
 // Un socket par profil (userData) : une version de dev, l'appli installée et les tests e2e parallèles
 // ne se disputent pas le même socket. Partagé par le démarrage, la page Diagnostic et la CLI (`role`).
@@ -10,8 +10,8 @@ export async function profileSocketPath(role?: 'cli'): Promise<string> {
 }
 
 // Le socket CLI visé par une commande : le profil nommé par --user-data-dir, sinon, depuis un agent,
-// celui de l'instance qui l'a lancé (WU_CLI_SOCKET), sinon le profil par défaut.
+// celui de l'instance qui l'a lancé (WU_CLI_SOCKET, s'il passe les contrôles), sinon le profil par défaut.
 export async function cliTargetSocketPath(env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const inherited = app.commandLine.hasSwitch('user-data-dir') ? undefined : env['WU_CLI_SOCKET']
-  return inherited || profileSocketPath('cli')
+  return inherited && (await isOwnCliSocket(inherited)) ? inherited : profileSocketPath('cli')
 }
