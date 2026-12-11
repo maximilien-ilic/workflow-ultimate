@@ -80,6 +80,12 @@ const api = {
     ipcRenderer.on('runs:changed', wrapped)
     return () => ipcRenderer.removeListener('runs:changed', wrapped)
   },
+  // Porte de décision ouverte ou tranchée.
+  onGatesChanged: (listener: () => void): (() => void) => {
+    const wrapped = () => listener()
+    ipcRenderer.on('gates:changed', wrapped)
+    return () => ipcRenderer.removeListener('gates:changed', wrapped)
+  },
   onTaskAgentStarted: (listener: (event: TaskAgentStarted) => void): (() => void) => {
     const wrapped = (_: unknown, event: TaskAgentStarted) => listener(event)
     ipcRenderer.on('tasks:agentStarted', wrapped)

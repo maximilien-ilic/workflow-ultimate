@@ -15,6 +15,7 @@ import { useBriefing } from '../agents/use-briefing'
 import '../agents/automation.css'
 import { overviewShortcut, overviewTitle } from '../agents/AgentOverview'
 import { sortForOverview } from '../agents/overview'
+import { DecisionGates, useGates } from '../orchestration/DecisionGates'
 import { commandRegistry } from '../palette/commands'
 import { Shortcut } from '../palette/Shortcut'
 import { projectPickActions, type useProjectPicker } from '../projects/use-project-picker'
@@ -58,6 +59,7 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
   const [resuming, setResuming] = useState(false)
   const automation = useAutomation()
   const briefing = useBriefing(workspace.selected?.project.id)
+  const gates = useGates()
   const resumePending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
   const eveningButton = useRef<HTMLButtonElement>(null)
@@ -131,6 +133,9 @@ export function Home({ picker, workspace, keybindings, explicit, onAtelier }: {
       {briefing.morning && <MorningBriefingCard briefing={briefing.morning} onAcknowledge={() => void briefing.acknowledge().then(() => title.current?.focus())} />}
       {briefing.evening && <EveningReviewCard review={briefing.evening} onWrite={() => void briefing.writeEvening()}
         onClose={() => { briefing.closeEvening(); eveningButton.current?.focus() }} />}
+      {(gates.gates.length > 0 || gates.error) && <div className="home-tile shell-tile">
+        <DecisionGates {...gates} showProject />
+      </div>}
       <div className="home-tile shell-tile">
         <section aria-labelledby="home-waiting">
           <h3 id="home-waiting">Agents en attente</h3>

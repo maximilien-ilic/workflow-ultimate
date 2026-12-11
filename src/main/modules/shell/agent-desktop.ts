@@ -2,7 +2,7 @@ import { app, Menu, Notification, Tray, nativeImage, type BrowserWindow } from '
 import { basename } from 'node:path'
 import { agentPortraitFile } from '../../../shared/agent-species'
 import { agentLabel } from '../../../shared/agent-label'
-import type { AgentDesktopEvent, AgentSession } from '../../../shared/ipc'
+import type { AgentDesktopEvent, AgentSession, DecisionGate } from '../../../shared/ipc'
 import appIconPath from '../../../../build/icons/512x512.png?asset'
 import trayIconPath from '../../../../build/icons/32x32.png?asset'
 import waitingIconPath from './tray-waiting.png?asset'
@@ -158,6 +158,16 @@ export function presentRunQuestion(window: BrowserWindow, runTitle: string, text
   present(window, {
     title: `Run « ${runTitle} » : une question vous attend`,
     body: text,
+    icon: appIconPath,
+    onClick: () => showMainWindow(window),
+  })
+}
+
+// Porte de décision : la tâche reste bloquée jusqu'au choix, dans l'Accueil ou le tableau de tâches.
+export function presentDecisionGate(window: BrowserWindow, { taskTitle, question }: DecisionGate): void {
+  present(window, {
+    title: `Tâche « ${taskTitle} » : une décision vous attend`,
+    body: question,
     icon: appIconPath,
     onClick: () => showMainWindow(window),
   })

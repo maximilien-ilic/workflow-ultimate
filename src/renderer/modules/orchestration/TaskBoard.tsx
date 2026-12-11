@@ -7,6 +7,7 @@ import { TaskDispatchForm, type SendTask } from './TaskDispatchForm'
 import { RecipePanel, useRecipes } from './RecipePanel'
 import { WorkerPanel, useWorkers } from './WorkerPanel'
 import { RunPanel, useRuns } from './RunPanel'
+import { DecisionGates, useGates } from './DecisionGates'
 import { TaskPlanner } from './TaskPlanner'
 import { TaskQueuePanel } from './TaskQueuePanel'
 import './task-board.css'
@@ -139,6 +140,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
   const recipes = useRecipes(projectId, active)
   const workers = useWorkers(projectId, active)
   const runs = useRuns(projectId, active)
+  const gates = useGates(active)
 
   const importPending = useRef(false)
   const [importing, setImporting] = useState(false)
@@ -312,6 +314,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
           {dispatchFailures.map(({ id, message }) => <li key={id}>{message}</li>)}
         </ul>
       </div>}
+      <DecisionGates {...gates} gates={gates.gates.filter((gate) => gate.projectId === projectId)} showProject={false} />
       {recipes.error && <p role="alert">{recipes.error}</p>}
       <RecipePanel runs={recipes.runs} tasks={tasks} setRuns={recipes.setRuns} setError={recipes.setError} />
       {workers.error && <p role="alert">{workers.error}</p>}

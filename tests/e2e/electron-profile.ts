@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { test as base, type ElectronApplication } from '@playwright/test'
 
+const SENSITIVE_ENV_PREFIXES = ['ANTHROPIC_', 'OPENAI_']
+const SENSITIVE_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'SSH_AUTH_SOCK', 'CLAUDE_CODE_OAUTH_TOKEN']
+
 export const test = base.extend<{ profileDir: string }>({
   // Un chemin court laisse la place au nom du socket Unix.
   // eslint-disable-next-line no-empty-pattern -- Playwright exige un objet de fixtures déstructuré.
@@ -15,6 +18,10 @@ export const test = base.extend<{ profileDir: string }>({
 
 export function electronOptions(dir: string, overrides: NodeJS.ProcessEnv = {}, extraArgs: string[] = []) {
   const env = { ...process.env, ...overrides }
+  for (const key of Object.keys(env)) {
+    if (SENSITIVE_ENV_KEYS.includes(key) || SENSITIVE_ENV_PREFIXES.some(prefix => key.startsWith(prefix)))
+      delete env[key]
+  }
   const display = process.env.WAYLAND_DISPLAY
   if (display && !isAbsolute(display) && process.env.XDG_RUNTIME_DIR)
     env.WAYLAND_DISPLAY = join(process.env.XDG_RUNTIME_DIR, display)
