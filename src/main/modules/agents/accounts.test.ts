@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +24,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 const call = (channel: string, request: unknown) => handlers.get(channel)!(request) as Accounts
+const READ_ONLY = 0o500
+const PRIVATE_MODE = 0o700
 const accountsRoot = () => join(dir, 'data', 'workflow-ultimate', 'accounts')
 
 it('déclare plusieurs comptes par agent, chacun avec son dossier de config dans le profil de l’appli', () => {
@@ -47,6 +49,21 @@ it('refuse un compte inconnu, d’un autre agent ou supprimé, et efface son dos
   expect(call('agents:removeAccount', { agent: 'claude-code', id: account!.id })).toEqual({ 'claude-code': [], codex: [] })
   expect(existsSync(directory)).toBe(false)
   expect(() => accountEnv('claude-code', account!.id)).toThrow(/compte/i)
+})
+
+it('garde le compte et son dossier intact quand l’écriture des réglages échoue', () => {
+  const [account] = call('agents:addAccount', { agent: 'codex', name: 'Pro' }).codex
+  const directory = accountEnv('codex', account!.id).CODEX_HOME!
+  writeFileSync(join(directory, 'auth.json'), 'connexion')
+  const configDirectory = join(dir, 'config', 'workflow-ultimate')
+  chmodSync(configDirectory, READ_ONLY)
+  try {
+    expect(() => call('agents:removeAccount', { agent: 'codex', id: account!.id })).toThrow()
+  } finally {
+    chmodSync(configDirectory, PRIVATE_MODE)
+  }
+  expect(readFileSync(join(directory, 'auth.json'), 'utf8')).toBe('connexion')
+  expect(call('agents:accounts', {}).codex).toEqual([account])
 })
 
 it('refuse de supprimer un compte qu’une session ouverte utilise', () => {

@@ -55,8 +55,11 @@ export function registerAccountHandlers(inUse: (id: string) => boolean): void {
     // Le dossier contient la connexion du CLI : un agent ouvert la perdrait en cours de route.
     if (inUse(id)) throw new Error('Une session ouverte utilise ce compte : fermez-la avant de le supprimer.')
     // Vérifié avant tout effacement : un compte refusé reste dans la liste, son dossier intact.
+    const directory = accountDirectory(agent, id)
+    // Réglages d'abord : s'ils échouent, le compte reste déclaré avec sa connexion.
+    const accounts = updateAgentAccounts((saved) => ({ ...saved, [agent]: saved[agent].filter((account) => account.id !== id) }))
     // shortcut: un lien posé entre la vérification et rmSync n'est pas vu, à durcir si un autre processus écrit dans le profil.
-    rmSync(accountDirectory(agent, id), { recursive: true, force: true })
-    return updateAgentAccounts((saved) => ({ ...saved, [agent]: saved[agent].filter((account) => account.id !== id) }))
+    rmSync(directory, { recursive: true, force: true })
+    return accounts
   })
 }
