@@ -74,8 +74,12 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
       scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS })
       return scheduler.list()
     })
-    handle('schedule:cancel', async ({ id }) => {
-      await scheduler.cancel(id)
+    handle('schedule:cancel', ({ id }) => {
+      scheduler.cancel(id)
+      return scheduler.list()
+    })
+    handle('schedule:interrupt', async ({ id }) => {
+      await scheduler.interrupt(id)
       return scheduler.list()
     })
     handle('away:summary', ({ since }) => activity.summary(since))

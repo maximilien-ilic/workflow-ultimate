@@ -261,26 +261,46 @@ it('date le début et la fin d’un envoi échoué, sans résultat d’agent', a
   expect(scheduler.list()[0]).toMatchObject({ state: 'failed', startedAt: START + 100, endedAt: START + 100, result: null })
 })
 
-it('interrompt une exécution en cours, et le tour suivant ne réécrit pas le résultat', async () => {
+it('note interrompue une exécution seulement quand le tour de l’agent finit après Échap', async () => {
   const scheduler = make()
   const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
   await advance(100)
-  onChange.mockClear()
-  await scheduler.cancel(id)
+  await scheduler.interrupt(id)
   expect(interrupt).toHaveBeenCalledExactlyOnceWith(session)
-  expect(scheduler.list()[0]).toMatchObject({ state: 'sent', endedAt: START + 100, result: 'interrupted' })
-  expect(onChange).toHaveBeenCalled()
+  expect(scheduler.list()[0]).toMatchObject({ state: 'sent', endedAt: null, result: null })
+  await advance(200)
   scheduler.finish(session, 'done')
-  expect(scheduler.list()[0]).toMatchObject({ result: 'interrupted' })
+  expect(scheduler.list()[0]).toMatchObject({ state: 'sent', endedAt: START + 300, result: 'interrupted' })
 })
 
-it('garde l’exécution en cours si l’interruption n’a pas pu être écrite', async () => {
+it('laisse en cours une exécution dont l’agent ignore Échap', async () => {
+  const scheduler = make()
+  const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
+  await advance(100)
+  await scheduler.interrupt(id)
+  await advance(60_000)
+  expect(scheduler.list()[0]).toMatchObject({ state: 'sent', endedAt: null, result: null })
+})
+
+it('annuler ne touche pas une exécution en cours, et interrompre refuse un envoi en attente', async () => {
+  const scheduler = make()
+  const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
+  const later = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'plus tard', runAt: START + 60_000 })
+  await advance(100)
+  scheduler.cancel(id)
+  expect(interrupt).not.toHaveBeenCalled()
+  expect(scheduler.list().find((item) => item.id === id)).toMatchObject({ state: 'sent', endedAt: null })
+  await expect(scheduler.interrupt(later.id)).rejects.toThrow(/Aucune exécution en cours/)
+})
+
+it('sans Échap écrit, la fin du tour garde son vrai résultat', async () => {
   interrupt.mockRejectedValueOnce(new Error('Session fermée'))
   const scheduler = make()
   const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
   await advance(100)
-  await expect(scheduler.cancel(id)).rejects.toThrow('Session fermée')
-  expect(scheduler.list()[0]).toMatchObject({ endedAt: null, result: null })
+  await expect(scheduler.interrupt(id)).rejects.toThrow('Session fermée')
+  scheduler.finish(session, 'done')
+  expect(scheduler.list()[0]).toMatchObject({ result: 'done' })
 })
 
 it('au démarrage, clôt comme interrompue une exécution laissée en cours par la fermeture', async () => {

@@ -92,7 +92,7 @@ it('programme puis annule un prompt, et valide la requête', async () => {
   await expect(call('schedule:add', { sessionId: session, prompt: 'x', runAt: Date.now() - 1 })).rejects.toThrow(/passée/)
 })
 
-it('clôt une exécution à la fin du tour de sa session et interrompt celle qu’on annule', async () => {
+it('clôt une exécution à la fin du tour de sa session, notée interrompue après une interruption', async () => {
   const other = '0b0e7a62-3f4f-4d7a-9a55-9c1a5b9f1d12'
   db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/w', 'working', 1, 1)").run(other)
   const scheduling = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt })
@@ -102,8 +102,10 @@ it('clôt une exécution à la fin du tour de sa session et interrompt celle qu�
   const cancelled = Number(running.run(session).lastInsertRowid)
   running.run(other)
 
-  expect(await call<ScheduledPrompt[]>('schedule:cancel', { id: cancelled })).toContainEqual(expect.objectContaining({ id: cancelled, result: 'interrupted' }))
+  expect(await call<ScheduledPrompt[]>('schedule:interrupt', { id: cancelled })).toContainEqual(expect.objectContaining({ id: cancelled, result: null }))
   expect(interrupt).toHaveBeenCalledExactlyOnceWith(session)
+  scheduling.onSessionState({ id: session, state: 'done' })
+  expect(await call<ScheduledPrompt[]>('schedule:list', {})).toContainEqual(expect.objectContaining({ id: cancelled, result: 'interrupted' }))
   scheduling.onSessionState({ id: other, state: 'working' })
   scheduling.onSessionState({ id: other, state: 'done' })
   expect(await call<ScheduledPrompt[]>('schedule:list', {})).toContainEqual(expect.objectContaining({ sessionId: other, result: 'done' }))

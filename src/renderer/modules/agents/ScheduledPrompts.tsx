@@ -13,9 +13,10 @@ type Props = {
   sessions: [string, AgentInfo][]
   onAdd: (sessionId: string, prompt: string, runAt: number) => Promise<void>
   onCancel: (id: number) => void
+  onInterrupt: (id: number) => void
 }
 
-export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props) {
+export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel, onInterrupt }: Props) {
   // null autorise le choix initial ; une chaîne vide exige une nouvelle sélection.
   const [draft, setDraft] = useState<{ sessionId: string | null; when: string; prompt: string }>({
     sessionId: null, when: '', prompt: '',
@@ -87,7 +88,7 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
               <span>{titles.get(item.sessionId) ?? 'Session fermée'} · {formatTime(item.runAt)} · {item.prompt}</span>
               {item.detail && <em>{item.detail}</em>}
               {item.state === 'pending' && <button type="button" onClick={() => onCancel(item.id)}>Annuler</button>}
-              {isRunning(item) && <button type="button" onClick={() => onCancel(item.id)}>Interrompre</button>}
+              {isRunning(item) && <button type="button" onClick={() => onInterrupt(item.id)}>Interrompre</button>}
             </li>
           ))}
         </ul>

@@ -16,6 +16,7 @@ type TableProps = {
   scheduled: ScheduledPrompt[]
   titles: ReadonlyMap<string, string>
   onCancel: (id: number) => void
+  onInterrupt: (id: number) => void
 }
 
 function endCell({ startedAt, endedAt }: ScheduledPrompt) {
@@ -23,14 +24,14 @@ function endCell({ startedAt, endedAt }: ScheduledPrompt) {
   return startedAt === null ? formatTime(endedAt) : `${formatTime(endedAt)} (${durationLabel(startedAt, endedAt)})`
 }
 
-function action(item: ScheduledPrompt, onCancel: TableProps['onCancel']) {
+function action(item: ScheduledPrompt, { onCancel, onInterrupt }: Pick<TableProps, 'onCancel' | 'onInterrupt'>) {
   if (item.state === 'pending') return <button type="button" onClick={() => onCancel(item.id)}>Annuler</button>
-  if (isRunning(item)) return <button type="button" onClick={() => onCancel(item.id)}>Interrompre</button>
+  if (isRunning(item)) return <button type="button" onClick={() => onInterrupt(item.id)}>Interrompre</button>
   return null
 }
 
 // shortcut: montre les envois en attente et les 50 derniers terminés (plafond de `schedule:list`), à paginer si l'historique doit remonter plus loin.
-export function ScheduleHistoryTable({ scheduled, titles, onCancel }: TableProps) {
+export function ScheduleHistoryTable({ scheduled, titles, onCancel, onInterrupt }: TableProps) {
   if (scheduled.length === 0) return <p className="home-empty">Aucune exécution programmée.</p>
   return (
     <table className="schedule-history-table">
@@ -47,7 +48,7 @@ export function ScheduleHistoryTable({ scheduled, titles, onCancel }: TableProps
             <td>{formatTime(item.runAt)}</td>
             <td>{item.startedAt === null ? '—' : formatTime(item.startedAt)}</td>
             <td>{endCell(item)}</td>
-            <td>{action(item, onCancel)}</td>
+            <td>{action(item, { onCancel, onInterrupt })}</td>
           </tr>
         ))}
       </tbody>
@@ -65,7 +66,8 @@ export function ScheduleHistory() {
     <dialog ref={dialog} className="schedule-history" aria-label={historyTitle}>
       <h2>{historyTitle}</h2>
       {automation.error && <p role="alert">{automation.error}</p>}
-      <ScheduleHistoryTable scheduled={automation.scheduled} titles={titles} onCancel={(id) => void automation.cancel(id)} />
+      <ScheduleHistoryTable scheduled={automation.scheduled} titles={titles} onCancel={(id) => void automation.cancel(id)}
+        onInterrupt={(id) => void automation.interrupt(id)} />
       <button type="button" onClick={() => dialog.current?.close()}><X size={iconSize.small} aria-hidden="true" /> Fermer</button>
     </dialog>
   )

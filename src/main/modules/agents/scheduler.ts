@@ -41,6 +41,8 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
 
   // Envois commencés dont la promesse n'est pas finie : ni réarmés ni envoyés une seconde fois.
   const sending = new Set<number>()
+  // Exécutions dont l'interruption a été envoyée : leur fin de tour sera notée interrompue.
+  const interrupting = new Set<number>()
   let suspendedAt: number | null = null
 
   async function fire(item: Row): Promise<void> {
@@ -117,20 +119,26 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
         else arm(item)
       }
     },
-    // En attente : annulé. En cours : le tour de l'agent est interrompu. Pendant l'envoi lui-même : refusé.
-    cancel(id: number): Promise<void> {
+    cancel(id: number): void {
       if (sending.has(id)) throw new Error('Il est trop tard pour annuler : l’envoi est déjà engagé.')
-      const running = db.prepare(`SELECT session_id AS sessionId FROM scheduled_prompts WHERE id = ? AND ${RUNNING}`).get(id) as
-        { sessionId: string } | undefined
-      if (running) return interrupt(running.sessionId).then(() => end('id = ?', 'interrupted', null, id))
       clearTimeout(timers.get(id))
       timers.delete(id)
       settle(id, 'cancelled')
-      return Promise.resolve()
+    },
+    // Envoie Échap à l'agent. L'exécution reste en cours jusqu'à la fin réelle du tour, alors notée interrompue.
+    async interrupt(id: number): Promise<void> {
+      const running = db.prepare(`SELECT session_id AS sessionId FROM scheduled_prompts WHERE id = ? AND state = 'sent' AND ${RUNNING}`)
+        .get(id) as { sessionId: string } | undefined
+      if (!running) throw new Error('Aucune exécution en cours à interrompre.')
+      await interrupt(running.sessionId)
+      interrupting.add(id)
     },
     // Fin du tour de l'agent (état « terminé » ou « en erreur ») : clôt son exécution en cours.
     finish(sessionId: string, result: Exclude<ScheduledResult, 'interrupted'>): void {
-      end('session_id = ?', result, null, sessionId)
+      const ids = db.prepare(`SELECT id FROM scheduled_prompts WHERE session_id = ? AND ${RUNNING}`).all(sessionId) as { id: number }[]
+      for (const { id } of ids) {
+        end('id = ?', interrupting.delete(id) ? 'interrupted' : result, null, id)
+      }
     },
     // Les envois en attente d'abord, puis les derniers terminés (dont les manqués, à signaler).
     list(): ScheduledPrompt[] {

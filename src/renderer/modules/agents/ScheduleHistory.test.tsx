@@ -11,7 +11,7 @@ const item = (fields: Partial<ScheduledPrompt>): ScheduledPrompt => ({
   startedAt: 1_000, endedAt: null, result: null, ...fields,
 })
 const render = (scheduled: ScheduledPrompt[]) =>
-  renderToStaticMarkup(<ScheduleHistoryTable scheduled={scheduled} titles={new Map([['s', 'Claude Code · alpha']])} onCancel={() => {}} />)
+  renderToStaticMarkup(<ScheduleHistoryTable scheduled={scheduled} titles={new Map([['s', 'Claude Code · alpha']])} onCancel={() => {}} onInterrupt={() => {}} />)
 
 it('liste chaque exécution avec son début, sa fin et son résultat', () => {
   const html = render([
