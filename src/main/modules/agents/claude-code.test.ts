@@ -85,3 +85,11 @@ describe('claudeArgs', () => {
     expect(args).not.toContain('--effort')
   })
 })
+
+describe('hooks désactivés pour le projet', () => {
+  it('n’injecte pas les hooks désactivés et garde les autres', () => {
+    const args = claudeArgs({ sessionId: id, resume: false, notify, disabledHooks: ['Stop', 'PreToolUse'] })
+    const { hooks } = JSON.parse(args[args.indexOf('--settings') + 1]!)
+    expect(Object.keys(hooks)).toEqual(['SessionStart', 'UserPromptSubmit', 'Notification'])
+  })
+})

@@ -20,6 +20,7 @@ import { registerAgentHandlers } from './modules/agents/sessions'
 import { registerAgentCliHandlers } from './modules/agents/cli'
 import { profileSocketPath } from './modules/agents/profile-socket'
 import { startAgentSocket } from './modules/agents/socket'
+import { projectHooks } from './modules/agents/project-hooks'
 import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
 import { projectWorkspaces, registerProjectHandlers, registerWorktreeCleanup, registerWorktreeRemoval } from './modules/projects/ipc'
@@ -145,6 +146,7 @@ async function startWhenReady(): Promise<void> {
   registerBriefing(db, automation.activity)
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),
+    disabledHooks: projectHooks(db),
     captureCheckpoint: async (sessionId) => {
       const worktreePath = await checkpointAfterTurn(db, sessionId)
       if (worktreePath && !window.isDestroyed()) window.webContents.send('checkpoints:changed', worktreePath)

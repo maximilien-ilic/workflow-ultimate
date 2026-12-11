@@ -4,6 +4,7 @@ import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import type { AgentHookId } from '../../../shared/agent-hooks'
 import type { AgentSessions } from './sessions'
 import { startAgentSocket, type AgentSocketEvent } from './socket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1075,5 +1076,39 @@ describe('sessions orphelines après un redémarrage', () => {
       { id: 'waiting', state: 'error' },
       { id: 'working', state: 'error' },
     ])
+  })
+})
+
+describe('hooks désactivés par projet', () => {
+  const disabledHooks = vi.fn<(cwd: string) => Promise<AgentHookId[]>>()
+  beforeEach(() => {
+    spawn.mockResolvedValue(1)
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onOutput: () => {}, onExit: () => {}, onUserInput: () => {}, holdInput, appendNotice },
+      {
+        notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', managedSettings: managedSettings(),
+        bins: { 'claude-code': 'claude', codex: 'codex' }, disabledHooks,
+      },
+    )
+  })
+  const start = (agent: 'claude-code' | 'codex', prompt?: string) =>
+    call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent, ...(prompt && { prompt }), ...size })
+  const args = () => spawn.mock.lastCall![0].args as string[]
+
+  it('retire du lancement les hooks désactivés pour le dossier', async () => {
+    disabledHooks.mockResolvedValue(['Stop', 'notify'])
+    await start('claude-code')
+    expect(disabledHooks).toHaveBeenLastCalledWith(dir)
+    expect(args()[args().indexOf('--settings') + 1]).not.toContain('turn-finished')
+    await start('codex')
+    expect(args()).toEqual([])
+  })
+
+  it('signale tout de suite qu’un prompt ne partira pas sans SessionStart', async () => {
+    disabledHooks.mockResolvedValue(['SessionStart'])
+    await start('claude-code', 'Corriger le bug')
+    expect(appendNotice).toHaveBeenLastCalledWith(expect.any(String), expect.stringContaining('SessionStart'))
+    expect(writeConfirmed).not.toHaveBeenCalled()
   })
 })

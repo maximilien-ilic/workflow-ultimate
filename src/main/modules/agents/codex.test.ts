@@ -40,3 +40,9 @@ describe('codexArgs', () => {
     expect(args.slice(2)).toEqual(['resume', externalId])
   })
 })
+
+describe('hook notify désactivé pour le projet', () => {
+  it('ne passe aucun notify et garde le reste des arguments', () => {
+    expect(codexArgs({ notify, disabledHooks: ['notify'], model: 'm' })).toEqual(['-m', 'm'])
+  })
+})

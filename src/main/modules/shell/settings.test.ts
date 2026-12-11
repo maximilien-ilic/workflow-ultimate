@@ -7,7 +7,7 @@ import { ipcRequestSchemas } from '../../../shared/ipc'
 import { defaultReminders } from '../../../shared/reminders'
 import { ntfySettingsSchema, settingsSchema } from '../../../shared/settings'
 import { builtInThemes, defaultThemeId } from '../../../shared/theme-settings'
-import { readSettings, registerSettings, writeSettings } from './settings'
+import { readDisabledHooks, readSettings, registerSettings, writeSettings } from './settings'
 
 const handlers = vi.hoisted(() => new Map<string, (request: unknown) => unknown>())
 vi.mock('electron', () => ({ app: { once: vi.fn() } }))
@@ -252,4 +252,40 @@ it.each([
   ['https://ntfy.example/sujet?token=secret', false],
 ])('valide le sujet ntfy %s', (url, accepted) => {
   expect(ntfySettingsSchema.safeParse({ url }).success).toBe(accepted)
+})
+
+describe('hooks par projet', () => {
+  const projectId = '3b241101-e2bb-4255-8caf-4136c566a962'
+  const otherId = '019a0000-0000-7000-8000-000000000001'
+  let directory: string
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), 'wu-hooks-'))
+    vi.stubEnv('XDG_CONFIG_HOME', directory)
+    registerSettings()
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const set = (hook: string, enabled: boolean) => handlers.get('settings:setHook')!({ projectId, hook, enabled })
+
+  it('active tous les hooks par défaut, puis désactive et réactive par projet', () => {
+    expect(handlers.get('settings:getHooks')!({ projectId })).toEqual([])
+    expect(set('Stop', false)).toEqual(['Stop'])
+    expect(set('notify', false)).toEqual(['Stop', 'notify'])
+    expect(set('Stop', false)).toEqual(['notify', 'Stop'])
+    expect(set('Stop', true)).toEqual(['notify'])
+    expect(readDisabledHooks(projectId)).toEqual(['notify'])
+    expect(readDisabledHooks(otherId)).toEqual([])
+  })
+
+  it('refuse un hook ou un projet inconnu et ignore une liste enregistrée invalide', () => {
+    const schema = ipcRequestSchemas['settings:setHook']
+    expect(schema.safeParse({ projectId, hook: 'Inconnu', enabled: false }).success).toBe(false)
+    expect(schema.safeParse({ projectId: 'x', hook: 'Stop', enabled: false }).success).toBe(false)
+    const file = join(directory, 'settings.json')
+    writeFileSync(file, JSON.stringify({ ...defaultSettings, disabledHooks: { [projectId]: ['Inconnu'] } }))
+    expect(readSettings(file).disabledHooks).toEqual({ [projectId]: [] })
+  })
 })

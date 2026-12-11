@@ -1,6 +1,8 @@
 // Adaptateur Claude Code : arguments du CLI et hooks injectés par --settings (JSON en ligne),
 // sans jamais modifier ~/.claude. Les hooks appellent wu-notify, qui écrit sur le socket des agents.
 
+import type { AgentHookId } from '../../../shared/agent-hooks'
+
 export type NotifyTarget = { node: string; script: string }
 type Hook = { matcher?: string; hooks: { type: 'command'; command: string; timeout: number; async?: true }[] }
 
@@ -14,12 +16,12 @@ type StatusLine = { type: 'command'; command: string }
 
 export function claudeHookSettings(
   notify: NotifyTarget,
-  { statusLine = false }: { statusLine?: boolean } = {},
+  { statusLine = false, disabledHooks = [] }: { statusLine?: boolean; disabledHooks?: readonly AgentHookId[] } = {},
 ): { hooks: Record<string, Hook[]>; statusLine?: StatusLine } {
   const hook = (event: string, matcher?: string): Hook[] => [
     { matcher, hooks: [{ type: 'command', command: notifyCommand(notify, event), timeout: 5 }] },
   ]
-  return {
+  const settings: { hooks: Record<string, Hook[]>; statusLine?: StatusLine } = {
     // Seulement si l'utilisateur n'a pas la sienne : elle lit `rate_limits` sur l'entrée standard.
     ...(statusLine && { statusLine: { type: 'command', command: notifyCommand(notify, 'rate-limits') } }),
     hooks: {
@@ -34,6 +36,8 @@ export function claudeHookSettings(
       }],
     },
   }
+  const enabled = Object.entries(settings.hooks).filter(([event]) => !(disabledHooks as readonly string[]).includes(event))
+  return { ...settings, hooks: Object.fromEntries(enabled) }
 }
 
 export function claudeArgs(opts: {
@@ -41,12 +45,13 @@ export function claudeArgs(opts: {
   resume: boolean
   notify: NotifyTarget
   statusLine?: boolean
+  disabledHooks?: readonly AgentHookId[]
   model?: string
   effort?: string
 }): string[] {
   // Notre id de session devient celui de Claude : la reprise est un simple --resume <id>.
   const session = opts.resume ? ['--resume', opts.sessionId] : ['--session-id', opts.sessionId]
-  const settings = ['--settings', JSON.stringify(claudeHookSettings(opts.notify, { statusLine: opts.statusLine }))]
+  const settings = ['--settings', JSON.stringify(claudeHookSettings(opts.notify, opts))]
   // Une session existante garde son modèle : le choix ne vaut que pour un lancement neuf.
   const model = opts.resume || !opts.model ? [] : ['--model', opts.model]
   const effort = opts.resume || !opts.effort ? [] : ['--effort', opts.effort]
