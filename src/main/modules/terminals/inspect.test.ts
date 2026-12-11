@@ -19,6 +19,11 @@ it('attend la fin du processus et rend son code', async () => {
   await expect(waited).resolves.toEqual({ reason: 'exit', exitCode: 3 })
 })
 
+it('rend le signal d’une fin interrompue', async () => {
+  const waited = waitForTerminal({ lastOutputAt: Date.now(), exitCode: 0, signal: 9 }, 'exit', 1_000)
+  await expect(waited).resolves.toEqual({ reason: 'exit', exitCode: 0, signal: 9 })
+})
+
 it('attend que la sortie se taise', async () => {
   const activity: TerminalActivity = { lastOutputAt: Date.now() }
   const done = vi.fn()
