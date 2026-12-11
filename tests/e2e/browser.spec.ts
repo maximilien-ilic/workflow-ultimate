@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
@@ -145,6 +146,98 @@ test('la palette passe par-dessus un onglet ouvert, et ses raccourcis marchent d
     await expect(page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Atelier' }))
       .toHaveAttribute('aria-current', 'page')
     await expect.poll(() => visibleViews(app)).toBe(0)
+  } finally {
+    await app.close()
+    server.close()
+  }
+})
+
+// Clic de souris dans la vue web, au centre du premier élément qui correspond au sélecteur.
+async function clickInView(app: ElectronApplication, prefix: string, selector: string) {
+  const { x, y } = await inView(app, prefix, `(() => {
+    const box = document.querySelector('${selector}').getBoundingClientRect()
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  })()`) as { x: number; y: number }
+  await app.evaluate(({ webContents }, { prefix, x, y }) => {
+    const view = webContents.getAllWebContents().find((contents) => contents.getURL().startsWith(prefix))!
+    view.sendInputEvent({ type: 'mouseMove', x, y })
+    view.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+    view.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+  }, { prefix, x, y })
+}
+
+test('une note sur un élément de la page part à l’agent du worktree avec ref, sélecteur et capture', async ({ profileDir }) => {
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    response.end(`<title>Note</title><button id="save" onclick="window.clicked = true"
+      style="margin:40px;width:200px;height:60px;border:0;background:#ff0000">Enregistrer</button>`)
+  })
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const agent = join(profileDir, 'agent')
+  const received = join(profileDir, 'received.txt')
+  const notify = `'${resolve('resources/wu-notify')}' claude-code`
+  writeFileSync(agent, `#!/bin/sh
+printf '\\033[?2004h'
+${notify} session-ready
+${notify} prompt-submitted
+${notify} turn-finished
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> '${received}'
+done
+`, { mode: 0o700 })
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash', WU_CLAUDE_BIN: agent }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await openFromTerminal(page, repo, `${origin}/`)
+    const browser = page.getByRole('region', { name: 'Navigateur' })
+    const annotate = browser.getByRole('button', { name: 'Annoter un élément' })
+    const form = browser.getByRole('form', { name: 'Note sur un élément' })
+    await expect(browser.getByRole('button', { name: 'Note', exact: true })).toBeVisible()
+
+    // Échap annule la sélection sans quitter le navigateur.
+    await annotate.click()
+    await expect(browser.getByRole('status')).toContainText('Cliquez un élément')
+    await page.keyboard.press('Escape')
+    await expect(annotate).toHaveAttribute('aria-pressed', 'false')
+    await expect(browser).toBeVisible()
+    await expect(form).toHaveCount(0)
+
+    // L'agent est lancé depuis l'Atelier, puis le clic dans la page désigne l'élément sans l'activer.
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Atelier' }).click()
+    await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Navigateur' }).click()
+    await expect.poll(() => visibleViews(app)).toBe(1)
+    await annotate.click()
+    // L'inspecteur s'arme après le bouton : un clic parti trop tôt active encore la page, on le remet à zéro.
+    await expect.poll(async () => {
+      await inView(app, origin, 'window.clicked = false')
+      await clickInView(app, origin, '#save')
+      // La note met un instant à s'afficher : l'attendre avant tout nouveau clic.
+      return form.waitFor({ timeout: 1_000 }).then(() => true, () => false)
+    }).toBe(true)
+    expect(await inView(app, origin, 'window.clicked === true')).toBe(false)
+    await expect(form.locator('code')).toHaveText('#save')
+    await form.getByRole('textbox', { name: 'Note' }).fill('Bouton trop criard')
+    await form.getByRole('button', { name: /^Envoyer à Claude Code/ }).click()
+    await expect(browser.getByRole('status')).toContainText('Note envoyée')
+
+    await expect.poll(() => { try { return readFileSync(received, 'utf8') } catch { return '' } }).toContain('texte : "Enregistrer"')
+    const message = readFileSync(received, 'utf8')
+    expect(message).toContain('Bouton trop criard')
+    expect(message).toContain('sélecteur CSS : "#save"')
+    expect(message).toMatch(/ref : \d+/)
+    // La capture montre l'élément seul, sans le surlignage de l'inspecteur : un pixel de bord reste rouge (BGRA).
+    const capture = /capture : (\S+\.png)/.exec(message)![1]!
+    const shot = await app.evaluate(({ nativeImage }, path) => {
+      const image = nativeImage.createFromPath(path)
+      return { size: image.getSize(), pixel: [...image.crop({ x: 5, y: 5, width: 1, height: 1 }).toBitmap()] }
+    }, capture)
+    expect(shot).toEqual({ size: { width: 200, height: 60 }, pixel: [0, 0, 255, 255] })
   } finally {
     await app.close()
     server.close()

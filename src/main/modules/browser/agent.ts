@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { WebContents } from 'electron'
+import type { NativeImage, WebContents } from 'electron'
 import { EVAL_TIMEOUT_SECONDS, MAX_PAGE_TEXT } from '../shell/cli'
 import { CliForbiddenError, CliNotFoundError } from '../shell/cli-errors'
 import type { BrowserRequest } from '../shell/cli-server'
@@ -30,7 +30,7 @@ const LEFT_CLICK = { button: 'left', clickCount: 1 } as const
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 // Débogueur de la WebContents seulement (aucun port de débogage) ; views.ts le détache à la fermeture de l'onglet.
-async function cdp<T>(contents: WebContents, method: string, params: object = {}): Promise<T> {
+export async function cdp<T>(contents: WebContents, method: string, params: object = {}): Promise<T> {
   if (contents.isDevToolsOpened()) throw new CliForbiddenError('DevTools est ouvert sur cet onglet')
   if (!contents.debugger.isAttached()) contents.debugger.attach(CDP_VERSION)
   return contents.debugger.sendCommand(method, params) as Promise<T>
@@ -121,13 +121,12 @@ async function evaluate(contents: WebContents, script: string) {
 
 // Une capture par onglet, remplacée à chaque appel ; tabId est un UUID créé par l'appli (onglet connu du projet).
 // shortcut: les captures restent dans le profil après la fermeture de l'onglet, les supprimer si le dossier grossit.
-async function screenshot(contents: WebContents, captureDir: string, tabId: string) {
-  const image = await contents.capturePage()
+export async function writeCapture(captureDir: string, name: string, image: NativeImage) {
   if (image.isEmpty()) throw new Error('Capture vide')
   await mkdir(captureDir, { recursive: true, mode: CAPTURE_DIR_MODE })
-  const path = join(captureDir, `${tabId}.png`)
+  const path = join(captureDir, `${name}.png`)
   await writeFile(path, image.toPNG(), { mode: CAPTURE_FILE_MODE })
-  return { path }
+  return path
 }
 
 // Mêmes règles que pour l'utilisateur : serveurs locaux, plus les origines qu'il a ouvertes dans cet onglet.
@@ -156,7 +155,7 @@ export async function runBrowserCommand({ tabs, captureDir }: AgentBrowser, scop
     case 'browser.type':
       return type(contents, request.ref, request.text)
     case 'browser.screenshot':
-      return screenshot(contents, captureDir, request.tabId)
+      return { path: await writeCapture(captureDir, request.tabId, await contents.capturePage()) }
     case 'browser.eval':
       return evaluate(contents, request.script)
   }

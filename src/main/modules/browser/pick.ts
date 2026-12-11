@@ -1,0 +1,128 @@
+import { randomUUID } from 'node:crypto'
+import type { WebContents } from 'electron'
+import type { PickedElement } from '../../../shared/ipc'
+import { handle } from '../shell/ipc'
+import { cdp, writeCapture } from './agent'
+import type { BrowserTabs } from './views'
+
+// Sélection d'un élément par l'utilisateur : l'inspecteur de Chromium (domaine Overlay) surligne et rend le nœud
+// cliqué. Rien n'est injecté dans la page ; sa description tient en un appel, sans script persistant.
+const MAX_ELEMENT_TEXT = 2_000
+const MAX_SELECTOR = 1_000
+const MAX_CAPTURE_SIDE = 2_000
+const HIGHLIGHT = { showInfo: true, contentColor: { r: 111, g: 168, b: 220, a: 0.4 } }
+
+// shortcut: dans un shadow DOM, le sélecteur part de la racine d'ombre, et un iframe d'une autre origine ne se
+// sélectionne que d'un bloc ; la ref reste exacte. À étendre si ces cas gênent.
+const DESCRIBE_ELEMENT = `function (maxText, maxSelector) {
+  const element = this.nodeType === 1 ? this : this.parentElement
+  const parts = []
+  for (let node = element; node; node = node.parentElement) {
+    if (node.id) {
+      parts.unshift('#' + CSS.escape(node.id))
+      break
+    }
+    let index = 1
+    for (let before = node.previousElementSibling; before; before = before.previousElementSibling)
+      if (before.localName === node.localName) index += 1
+    parts.unshift(CSS.escape(node.localName) + ':nth-of-type(' + index + ')')
+  }
+  const text = String(element.innerText ?? element.textContent ?? '')
+  return { selector: parts.join(' > ').slice(0, maxSelector), text: text.slice(0, maxText) }
+}`
+
+// Nœud cliqué, ou null si la sélection est annulée, la page change ou le débogueur est détaché (onglet fermé).
+// shortcut: un clic d'agent (browser click) pendant la sélection est pris pour celui de l'utilisateur, qui peut
+// annuler la note ; à bloquer si le cas se présente.
+function pickedNode(contents: WebContents, signal: AbortSignal): Promise<number | null> {
+  return new Promise((resolve) => {
+    const done = (ref: number | null) => {
+      contents.debugger.off('message', onMessage).off('detach', cancel)
+      contents.off('did-navigate', cancel)
+      signal.removeEventListener('abort', cancel)
+      resolve(ref)
+    }
+    const cancel = () => done(null)
+    const onMessage = (_event: unknown, method: string, params: { backendNodeId?: number }) => {
+      if (method === 'Overlay.inspectNodeRequested') done(params.backendNodeId ?? null)
+      if (method === 'Overlay.inspectModeCanceled') done(null)
+    }
+    contents.debugger.on('message', onMessage).on('detach', cancel)
+    contents.on('did-navigate', cancel)
+    signal.addEventListener('abort', cancel)
+    if (signal.aborted) cancel()
+  })
+}
+
+// Partie de la bordure de l'élément visible dans la page, en pixels de la fenêtre (CDP répond en pixels CSS).
+// Bornée à la page : un élément géant ne doit pas faire allouer une image à sa taille.
+async function elementRect(contents: WebContents, ref: number) {
+  const { model } = await cdp<{ model: { border: number[] } }>(contents, 'DOM.getBoxModel', { backendNodeId: ref })
+  const { cssVisualViewport: viewport } = await cdp<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>(
+    contents, 'Page.getLayoutMetrics')
+  const zoom = contents.getZoomFactor()
+  const visible = (values: number[], size: number) => {
+    const start = Math.floor(Math.max(0, Math.min(...values)) * zoom)
+    return { start, length: Math.ceil(Math.min(size, Math.max(...values)) * zoom) - start }
+  }
+  const x = visible(model.border.filter((_value, index) => index % 2 === 0), viewport.clientWidth)
+  const y = visible(model.border.filter((_value, index) => index % 2 === 1), viewport.clientHeight)
+  // Un rectangle vide ferait capturer toute la vue.
+  if (x.length <= 0 || y.length <= 0) throw new Error('Élément sans surface visible')
+  return { x: x.start, y: y.start, width: x.length, height: y.length }
+}
+
+// Une fenêtre peut dépasser le plafond (écran 4K) : la capture est alors réduite.
+async function captureElement(contents: WebContents, ref: number) {
+  const image = await contents.capturePage(await elementRect(contents, ref))
+  const { width, height } = image.getSize()
+  const scale = MAX_CAPTURE_SIDE / Math.max(width, height)
+  return scale < 1 ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale) }) : image
+}
+
+async function describe(contents: WebContents, captureDir: string, ref: number): Promise<PickedElement> {
+  const { object } = await cdp<{ object: { objectId: string } }>(contents, 'DOM.resolveNode', { backendNodeId: ref })
+  const { result } = await cdp<{ result: { value: { selector: string; text: string } } }>(contents, 'Runtime.callFunctionOn', {
+    objectId: object.objectId,
+    functionDeclaration: DESCRIBE_ELEMENT,
+    arguments: [{ value: MAX_ELEMENT_TEXT }, { value: MAX_SELECTOR }],
+    returnByValue: true,
+  })
+  await cdp(contents, 'Runtime.releaseObject', { objectId: object.objectId })
+  const image = await captureElement(contents, ref)
+  // Un fichier par sélection : une note encore en file ne doit pas pointer sur la capture suivante.
+  const capture = await writeCapture(captureDir, randomUUID(), image)
+  return { ref, url: contents.getURL(), ...result.value, capture }
+}
+
+async function pickElement(contents: WebContents, captureDir: string, signal: AbortSignal) {
+  await cdp(contents, 'DOM.enable')
+  await cdp(contents, 'Overlay.enable')
+  const picked = pickedNode(contents, signal)
+  await cdp(contents, 'Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
+  const ref = await picked
+  // Désactiver Overlay quitte l'inspection et retire le surlignage avant la capture.
+  if (!contents.isDestroyed() && contents.debugger.isAttached()) await cdp(contents, 'Overlay.disable')
+  return ref === null ? null : describe(contents, captureDir, ref)
+}
+
+// `focusApp` : le clic de sélection a donné le clavier à la page, la note se saisit dans l'appli.
+export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void): void {
+  const picking = new Map<string, AbortController>()
+
+  handle('browser:pick', async (ref) => {
+    const contents = tabs.tab(ref)?.view.webContents
+    if (!contents) return null
+    picking.get(ref.tabId)?.abort()
+    const controller = new AbortController()
+    picking.set(ref.tabId, controller)
+    const element = await pickElement(contents, captureDir, controller.signal)
+    if (element) focusApp()
+    return element
+  })
+
+  handle('browser:cancelPick', (ref) => {
+    if (tabs.tab(ref)) picking.get(ref.tabId)?.abort()
+    return null
+  })
+}
