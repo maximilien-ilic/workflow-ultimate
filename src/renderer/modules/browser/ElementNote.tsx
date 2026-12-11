@@ -3,6 +3,7 @@ import type { PickedElement } from '../../../shared/ipc'
 import { agentStore } from '../agents/agent-store'
 import { Button } from '../shell/design-primitives'
 import type { BrowserTab } from './browser-store'
+import { browserStore } from './browser-store'
 import { elementNote, MAX_NOTE_LENGTH } from './element-note'
 
 const MESSAGE_NO_AGENT = 'Aucun agent ouvert dans ce worktree : lancez-en un pour lui envoyer la note.'
@@ -12,6 +13,8 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
   const [picking, setPicking] = useState<{ tabId: string; projectId: string } | null>(null)
   const [picked, setPicked] = useState<{ tabId: string; element: PickedElement } | null>(null)
   const [status, setStatus] = useState('')
+  useSyncExternalStore(browserStore.subscribe, browserStore.version)
+  const activePicked = picked && browserStore.has(picked.tabId) ? picked : null
   const cancel = () => picking && void window.wu.invoke('browser:cancelPick', picking)
 
   useEffect(() => {
@@ -31,7 +34,11 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
 
   function toggle() {
     if (picking) return cancel()
-    if (picked) return
+    if (activePicked) {
+      const owner = tab && browserStore.tabsOf(tab.cwd).find(({ id }) => id === activePicked.tabId)
+      setStatus(`Une note est en cours dans l’onglet ${owner?.title || owner?.url || 'fermé'} : envoyez-la ou annulez-la.`)
+      return
+    }
     if (!tab) return
     const ref = { tabId: tab.id, projectId: tab.projectId }
     setPicking(ref)
@@ -43,7 +50,8 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
 
   return {
     picking: Boolean(picking),
-    picked,
+    // shortcut: la capture du brouillon abandonné reste sur le disque jusqu'à #755.
+    picked: activePicked,
     status,
     toggle,
     close(message = '') {
