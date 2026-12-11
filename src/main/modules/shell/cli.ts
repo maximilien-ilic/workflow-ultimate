@@ -88,6 +88,7 @@ Commandes :
                                       plus), la question passe à l'humain : status escalated, reason timeout (sortie
                                       124), ou reason unreachable tout de suite si l'agent destinataire est fermé.
                                       La réponse arrivera ensuite comme un prompt.
+                                      Projet retiré pendant l'attente : invalid_request, question abandonnée.
     reply <question> <réponse>        Répond à une question reçue, par son numéro (id, status answered).
                                       Question et réponse : ${maxRunMessageLength} caractères au plus ; après -- si elles
                                       commencent par -.
