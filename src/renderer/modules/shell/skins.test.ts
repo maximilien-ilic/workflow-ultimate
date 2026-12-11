@@ -34,3 +34,13 @@ it('garde chaque ombre extérieure dans la marge peinte hors de la zone centrale
     expect(reach, shadow).toBeLessThanOrEqual(clipMargin)
   }
 })
+
+it('dessine le second pixel du tube sans agrandir les tuiles ni décaler les terminaux', () => {
+  const paneRule = /:root\[data-skin='tube'\] :is\(\.shell-tile, \.terminal-pane\)\s*\{([^}]*)\}/.exec(css)?.[1]
+  const tileRule = /:root\[data-skin='tube'\] \.shell-tile\s*\{([^}]*)\}/.exec(css)?.[1]
+  expect(paneRule).toBeDefined()
+  expect(paneRule).toMatch(/border:\s*2px solid/)
+  expect(tileRule).toBeDefined()
+  expect(tileRule).toMatch(/border:\s*1px solid/)
+  expect(tileRule).toMatch(/inset 0 0 0 1px/)
+})
