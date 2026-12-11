@@ -33,7 +33,8 @@ const browserTabs = {
   create: vi.fn(),
 }
 const browser = { tabs: browserTabs, captureDir: '/captures' }
-const handle = () => cliHandlers(db, { terminals, agents, queue, browser })
+const runs = { show: vi.fn(), ask: vi.fn(), reply: vi.fn() }
+const handle = () => cliHandlers(db, { terminals, agents, queue, browser, runs })
 const session = (cwd: string): AgentSession => ({
   id: 's1', agent: 'claude-code', cwd, state: 'working', terminalId: 't1', updatedAt: 1,
 })
@@ -189,7 +190,7 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
   const path = join(dir, 'wait.sock')
   const settled = vi.fn()
   const warn = vi.fn()
-  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue, browser })
+  const cli = cliHandlers(db, { terminals: { ...terminals, activity: () => ({ lastOutputAt: 0 }) }, agents, queue, browser, runs })
   const waiting = vi.fn<typeof cli>((request, signal) => cli(request, signal).finally(settled))
   const socket = await startCliSocket(path, waiting, warn)
   try {
@@ -295,7 +296,24 @@ it('livre au terminal de l’agent un message débarrassé de ses caractères de
   const writePrompt = vi.fn(async () => {})
   const real = createAgentQueue(db, { liveState, writePrompt, promptable: () => true }, vi.fn())
   const message = 'a\x1b[201~\rb\x1b[200~\x1b[31m\x03\x7f\u009bc\n\td'
-  await expect(cliHandlers(db, { terminals, agents, queue: real, browser })({ command: 'sessions.send', sessionId: 's1', message }))
+  await expect(cliHandlers(db, { terminals, agents, queue: real, browser, runs })({ command: 'sessions.send', sessionId: 's1', message }))
     .resolves.toEqual({ id: 's1', status: 'sent' })
   expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1', '\x1b[200~a[201~b[200~[31mc\n\td\x1b[201~\r')
+})
+
+it('passe les commandes de run au module runs avec la session de l’agent', async () => {
+  sessionByHook.mockReturnValue(session('/wt'))
+  runs.show.mockReturnValue({ id: 1 })
+  runs.ask.mockResolvedValue({ id: 3, status: 'answered', answer: 'R' })
+  runs.reply.mockReturnValue({ id: 3, status: 'answered' })
+  const gone = new AbortController()
+  await expect(handle()({ command: 'runs.show', sessionId: 'hook' })).resolves.toEqual({ id: 1 })
+  expect(runs.show).toHaveBeenCalledWith('s1')
+  await expect(handle()({ command: 'runs.ask', sessionId: 'hook', to: 'human', question: 'Q', timeoutSeconds: 5 }, gone.signal))
+    .resolves.toEqual({ id: 3, status: 'answered', answer: 'R' })
+  expect(runs.ask).toHaveBeenCalledWith('s1', { to: 'human', question: 'Q', timeoutSeconds: 5 }, gone.signal)
+  await handle()({ command: 'runs.reply', sessionId: 'hook', messageId: 3, answer: 'R' })
+  expect(runs.reply).toHaveBeenCalledWith('s1', { messageId: 3, answer: 'R' })
+  sessionByHook.mockReturnValue(undefined)
+  await expect(handle()({ command: 'runs.show', sessionId: 'hook' })).rejects.toThrow(CliNotFoundError)
 })

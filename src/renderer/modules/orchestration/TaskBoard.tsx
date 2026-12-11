@@ -6,6 +6,7 @@ import { TaskCardMetadata } from './TaskCardMetadata'
 import { TaskDispatchForm, type SendTask } from './TaskDispatchForm'
 import { RecipePanel, useRecipes } from './RecipePanel'
 import { WorkerPanel, useWorkers } from './WorkerPanel'
+import { RunPanel, useRuns } from './RunPanel'
 import { TaskPlanner } from './TaskPlanner'
 import { TaskQueuePanel } from './TaskQueuePanel'
 import './task-board.css'
@@ -137,6 +138,7 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
   const moveFocus = useRef<MoveFocus>(null)
   const recipes = useRecipes(projectId, active)
   const workers = useWorkers(projectId, active)
+  const runs = useRuns(projectId, active)
 
   const importPending = useRef(false)
   const [importing, setImporting] = useState(false)
@@ -314,6 +316,9 @@ export function TaskBoard({ active, onOpen, projectId, focusRequest }: {
       <RecipePanel runs={recipes.runs} tasks={tasks} setRuns={recipes.setRuns} setError={recipes.setError} />
       {workers.error && <p role="alert">{workers.error}</p>}
       <WorkerPanel workers={workers.workers} tasks={tasks} setWorkers={workers.setWorkers} setError={workers.setError} />
+      {runs.error && <p role="alert">{runs.error}</p>}
+      <RunPanel projectId={projectId} runs={runs.runs} workers={workers.workers} tasks={tasks}
+        setRuns={runs.setRuns} setError={runs.setError} />
       <div className="task-board-columns">
         {taskStatuses.map((status) => {
           const cards = tasks.filter((task) => task.status === status)

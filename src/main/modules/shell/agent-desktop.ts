@@ -153,6 +153,16 @@ export function presentReminder(window: BrowserWindow, reminder: Reminder): void
   })
 }
 
+// Question d'un run pour l'humain : le clic ramène la fenêtre, dont le tableau de tâches permet de répondre.
+export function presentRunQuestion(window: BrowserWindow, runTitle: string, text: string): void {
+  present(window, {
+    title: `Run « ${runTitle} » : une question vous attend`,
+    body: text,
+    icon: appIconPath,
+    onClick: () => showMainWindow(window),
+  })
+}
+
 let sound = false
 function soundEnabled(): boolean {
   try {

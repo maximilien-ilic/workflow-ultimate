@@ -1,25 +1,27 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
-import { maxAgentPromptLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
+import { maxAgentPromptLength, maxRunMessageLength, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
 import { runBrowserCommand } from '../browser/agent'
 import type { BrowserTabs } from '../browser/views'
 import { servePrivateSocket, type AgentSocket } from '../agents/socket'
 import type { createAgentQueue } from '../orchestration/agent-queue'
+import type { createRuns } from '../orchestration/runs'
 import { sendToSession } from '../orchestration/send-and-wait'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
 import { listWorktrees } from '../projects/worktrees'
 import { lastLines, waitForTerminal, type TerminalActivity } from '../terminals/inspect'
 import { MAX_BROWSER_INPUT, MAX_READ_LINES, MAX_WAIT_SECONDS } from './cli'
-import { CliForbiddenError, CliNotFoundError } from './cli-errors'
+import { CliForbiddenError, CliInvalidRequestError, CliNotFoundError } from './cli-errors'
 
 const MAX_ID_LENGTH = 4096
 const id = z.string().min(1).max(MAX_ID_LENGTH)
 const browserTab = { sessionId: id, tabId: id }
 const nodeRef = z.int().min(1)
 const browserInput = z.string().min(1).max(MAX_BROWSER_INPUT)
+const runText = z.string().trim().min(1).max(maxRunMessageLength)
 const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('projects.list') }),
   z.strictObject({ command: z.literal('terminals.list') }),
@@ -41,6 +43,15 @@ const cliRequestSchema = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
+  z.strictObject({ command: z.literal('runs.show'), sessionId: id }),
+  z.strictObject({
+    command: z.literal('runs.ask'),
+    sessionId: id,
+    to: z.union([z.literal('human'), z.int().min(1)]),
+    question: runText,
+    timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS),
+  }),
+  z.strictObject({ command: z.literal('runs.reply'), sessionId: id, messageId: z.int().min(1), answer: runText }),
   z.strictObject({ command: z.literal('browser.tabs'), sessionId: id }),
   z.strictObject({ command: z.literal('browser.open'), sessionId: id, url: id, tabId: id.optional() }),
   z.strictObject({ command: z.literal('browser.snapshot'), ...browserTab }),
@@ -70,12 +81,12 @@ type CliSources = {
   agents: Pick<AgentSessions, 'sessionByHook' | 'liveState'>
   queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list'>
   browser: { tabs: BrowserTabs; captureDir: string }
+  runs: Pick<ReturnType<typeof createRuns>, 'show' | 'ask' | 'reply'>
 }
 
 const INVALID_REQUEST = { ok: false, error: 'invalid_request' } as const
 
-export { CliNotFoundError }
-export class CliInvalidRequestError extends Error {}
+export { CliInvalidRequestError, CliNotFoundError }
 
 function errorCode(error: unknown): string {
   if (error instanceof CliNotFoundError) return 'not_found'
@@ -147,7 +158,7 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
-export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser }: CliSources): CliHandler {
+export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser, runs }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
     try {
@@ -205,6 +216,16 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browse
         return projectsOf(request.projectId).flatMap(({ id }) => tasks.list(id).map((task) => ({ projectId: id, ...task })))
       case 'context':
         return agentContext(db, knownSession(request.sessionId))
+      case 'runs.show':
+        return runs.show(knownSession(request.sessionId).id)
+      case 'runs.ask': {
+        const { sessionId, to, question, timeoutSeconds } = request
+        return runs.ask(knownSession(sessionId).id, { to, question, timeoutSeconds }, signal)
+      }
+      case 'runs.reply': {
+        const { messageId, answer } = request
+        return runs.reply(knownSession(request.sessionId).id, { messageId, answer })
+      }
       default:
         return runBrowserCommand(browser, await agentScope(request.sessionId), request)
     }

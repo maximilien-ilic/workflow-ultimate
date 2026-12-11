@@ -74,6 +74,12 @@ const api = {
     ipcRenderer.on('orchestration:changed', wrapped)
     return () => ipcRenderer.removeListener('orchestration:changed', wrapped)
   },
+  // Question, réponse ou escalade dans un run du projet donné.
+  onRunsChanged: (listener: (projectId: string) => void): (() => void) => {
+    const wrapped = (_: unknown, projectId: string) => listener(projectId)
+    ipcRenderer.on('runs:changed', wrapped)
+    return () => ipcRenderer.removeListener('runs:changed', wrapped)
+  },
   onTaskAgentStarted: (listener: (event: TaskAgentStarted) => void): (() => void) => {
     const wrapped = (_: unknown, event: TaskAgentStarted) => listener(event)
     ipcRenderer.on('tasks:agentStarted', wrapped)

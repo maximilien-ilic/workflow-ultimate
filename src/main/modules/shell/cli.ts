@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net'
 import { parseArgs } from 'node:util'
-import { maxAgentPromptLength } from '../../../shared/ipc'
+import { maxAgentPromptLength, maxRunMessageLength } from '../../../shared/ipc'
 import type { CliRequest, CliResponse } from './cli-server'
 import { parseAction } from './single-instance'
 
@@ -33,7 +33,7 @@ const listCommands = {
 } as const
 const projectScoped = new Set(['worktrees', 'tasks'])
 const notRunning = new Set(['ENOENT', 'ECONNREFUSED'])
-const NODE_REF = /^[1-9]\d{0,9}$/
+const POSITIVE_ID = /^[1-9]\d{0,9}$/
 // Arguments positionnels après browser <verbe>, hors open : le texte saisi ou le script restent tels quels.
 const browserArity = { tabs: 0, snapshot: 1, text: 1, screenshot: 1, click: 2, type: 3, eval: 2 } as const
 
@@ -78,6 +78,18 @@ Commandes :
     eval <tab> <script>               Évalue une expression JavaScript dans la page, ${EVAL_TIMEOUT_SECONDS} s au plus
                                       (value en JSON, ${MAX_PAGE_TEXT} caractères au plus).
                                       Texte et script : ${MAX_BROWSER_INPUT} caractères au plus.
+  runs …                              Run de l'agent courant (lit WU_SESSION_ID) :
+    show                              Le run (id, title), le worker de l'agent (workerId), les workers
+                                      (id, taskId, title, agent, branch) et l'historique des questions (messages).
+    ask <worker|human> <question> --timeout <secondes>
+                                      Pose une question à un worker du run (son id) ou à l'humain et attend la
+                                      réponse (id, status answered, answer). Sans réponse au délai (${MAX_WAIT_SECONDS} s au
+                                      plus), la question passe à l'humain : status escalated, reason timeout (sortie
+                                      124), ou reason unreachable tout de suite si l'agent destinataire est fermé.
+                                      La réponse arrivera ensuite comme un prompt.
+    reply <question> <réponse>        Répond à une question reçue, par son numéro (id, status answered).
+                                      Question et réponse : ${maxRunMessageLength} caractères au plus ; après -- si elles
+                                      commencent par -.
   help, --help, -h                    Cette aide.
 
 Actions sans sortie (raccourcis KDE) : workflow-ultimate --action <id>
@@ -141,7 +153,7 @@ function browserTarget(sessionId: string, verb: keyof typeof browserArity, args:
   const scope = { sessionId, tabId }
   if (verb === 'snapshot' || verb === 'text' || verb === 'screenshot') return { request: { command: `browser.${verb}`, ...scope } }
   if (verb === 'eval') return inputWithin(ref) ? { request: { command: 'browser.eval', ...scope, script: ref } } : INPUT_ERROR
-  if (!NODE_REF.test(ref)) return { error: 'ref attend un entier lu par browser snapshot' }
+  if (!POSITIVE_ID.test(ref)) return { error: 'ref attend un entier lu par browser snapshot' }
   if (verb === 'click') return { request: { command: 'browser.click', ...scope, ref: Number(ref) } }
   return inputWithin(text) ? { request: { command: 'browser.type', ...scope, ref: Number(ref), text } } : INPUT_ERROR
 }
@@ -153,6 +165,33 @@ function browserRequest(verb: string | undefined, args: string[], env: NodeJS.Pr
   if (verb === 'open') return browserOpen(sessionId, args)
   if (verb === undefined || !(verb in browserArity)) return { error: 'Sous-commande attendue : browser tabs|open|snapshot|text|click|type|screenshot|eval' }
   return browserTarget(sessionId, verb as keyof typeof browserArity, args)
+}
+
+const RUNS_USAGE = 'Attendu : runs show, runs ask <worker|human> <question> --timeout <secondes> ou runs reply <question> <réponse>'
+const runText = (text: string) => text.trim().length >= 1 && text.length <= maxRunMessageLength
+
+function runsAsk(sessionId: string, [to = '', question = '', ...extra]: string[], timeout = ''): CliInvocation {
+  if (extra.length || !runText(question) || (to !== 'human' && !POSITIVE_ID.test(to))) return { error: RUNS_USAGE }
+  const timeoutSeconds = integerWithin(timeout, MAX_WAIT_SECONDS)
+  if (timeoutSeconds === null) return { error: `--timeout obligatoire : un entier de 1 à ${MAX_WAIT_SECONDS} secondes` }
+  return { request: { command: 'runs.ask', sessionId, to: to === 'human' ? to : Number(to), question, timeoutSeconds } }
+}
+
+function runsRequest(verb: string | undefined, args: string[], env: NodeJS.ProcessEnv): CliInvocation {
+  if (verb !== undefined && HELP_WORDS.has(verb)) return { help: true }
+  const sessionId = env['WU_SESSION_ID']
+  if (!sessionId) return { error: NO_SESSION }
+  try {
+    const { values, positionals } = parseArgs({ args, options: { timeout: { type: 'string' } }, allowPositionals: true })
+    if (verb === 'ask') return runsAsk(sessionId, positionals, values.timeout)
+    if (values.timeout !== undefined) return { error: RUNS_USAGE }
+    if (verb === 'show' && !positionals.length) return { request: { command: 'runs.show', sessionId } }
+    const [messageId = '', answer = '', ...extra] = positionals
+    if (verb !== 'reply' || extra.length || !POSITIVE_ID.test(messageId) || !runText(answer)) return { error: RUNS_USAGE }
+    return { request: { command: 'runs.reply', sessionId, messageId: Number(messageId), answer } }
+  } catch {
+    return { error: 'Option inconnue ou sans valeur pour runs (voir --help)' }
+  }
 }
 
 function integerWithin(value: string, max: number): number | null {
@@ -221,6 +260,8 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   const [name = '', verb, ...options] = args.slice(start)
   if (name === 'help') return { help: true }
   if (name === 'browser') return browserRequest(verb, options, env)
+  // La question ou la réponse peut être « help » : runs lit elle-même son aide.
+  if (name === 'runs') return runsRequest(verb, options, env)
   if (name !== 'context' && !(name in listCommands)) return null
   const rest = verb === undefined ? options : [verb, ...options]
   // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
