@@ -294,7 +294,9 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   // La question ou la réponse peut être « help » : runs lit elle-même son aide.
   if (name === 'runs') return runsRequest(verb, options, env)
   if (name === 'gate') return gateRequest(verb === undefined ? options : [verb, ...options], env)
-  if (name !== 'context' && !(name in listCommands)) return null
+  if (name !== 'context' && !(name in listCommands)) {
+    return verb === undefined && name.startsWith('/') ? null : { error: `Commande inconnue : ${name}` }
+  }
   const rest = verb === undefined ? options : [verb, ...options]
   // Le message de sessions send peut être « help » : cette commande lit elle-même --help.
   if (name === 'sessions' && verb === 'send') return sendRequest(options, env['WU_SESSION_ID'])

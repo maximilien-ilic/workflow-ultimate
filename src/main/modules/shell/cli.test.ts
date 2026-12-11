@@ -148,6 +148,10 @@ describe('parseCli', () => {
     (args) => expect(packaged(...args)).toBeNull(),
   )
 
+  it('refuse une commande inconnue comme un usage invalide', () => {
+    expect(packaged('projets', 'list')).toEqual({ error: expect.stringContaining('Commande inconnue') })
+  })
+
   it.each([
     [['projects']],
     [['projects', 'remove']],

@@ -44,6 +44,9 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
     expect(JSON.parse(worktrees.stdout)).toEqual([{ projectId: project.id, path: repo, branch: 'main', main: true }])
     expect(JSON.parse((await cli('tasks', 'list')).stdout)).toEqual([])
     expect((await cli('--help')).stdout).toContain('Usage : workflow-ultimate <commande>')
+    await expect(cli('projets', 'list')).rejects.toMatchObject({
+      code: 2, stdout: '', stderr: /\{"error":"Commande inconnue : projets"\}/,
+    })
     await expect(cli('tasks', 'list', '--project', 'inconnu')).rejects.toMatchObject({ code: 1, stderr: /not_found/ })
     await expect(cli('context')).rejects.toMatchObject({ code: 2, stderr: /WU_SESSION_ID/ })
 
@@ -71,6 +74,9 @@ test('la CLI interroge l’instance unique en JSON, et donne son contexte à un 
     await app.close()
   }
 
+  await expect(cli('projets', 'list')).rejects.toMatchObject({
+    code: 2, stdout: '', stderr: /\{"error":"Commande inconnue : projets"\}/,
+  })
   await expect(cli('projects', 'list')).rejects.toMatchObject({ code: 1, stderr: /pas lancé/ })
 })
 
