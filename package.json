@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "sh -c 'if command -v flock >/dev/null 2>&1; then flock \"${XDG_CACHE_HOME:-$HOME/.cache}/workflow-ultimate-tests.lock\" playwright test \"$@\"; else playwright test \"$@\"; fi' --",
+    "test:e2e": "sh -c 'if command -v flock >/dev/null 2>&1; then mkdir -p \"${XDG_CACHE_HOME:-$HOME/.cache}\" && flock \"${XDG_CACHE_HOME:-$HOME/.cache}/workflow-ultimate-tests.lock\" playwright test \"$@\"; else playwright test \"$@\"; fi' --",
     "dist": "npm run build && electron-builder --linux --publish never",
     "bench:startup": "npm run build && node scripts/bench-startup.mjs"
   },
