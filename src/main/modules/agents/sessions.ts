@@ -113,6 +113,7 @@ export function registerAgentHandlers(
   opts: {
     notify: NotifyTarget
     socketPath: string
+    cliSocketPath?: string
     bins: Record<AgentKind, string>
     memory?: ReturnType<typeof import('../memory/ipc').registerMemory>
     captureCheckpoint?: (sessionId: string) => Promise<void>
@@ -398,6 +399,7 @@ export function registerAgentHandlers(
           ...(memory && { WU_MEMORY_PROPOSALS: '1' }),
           WU_SESSION_ID: hookId,
           WU_AGENT_SOCKET: opts.socketPath,
+          ...(opts.cliSocketPath && { WU_CLI_SOCKET: opts.cliSocketPath }),
         },
         cols: req.cols,
         rows: req.rows,

@@ -8,3 +8,10 @@ export async function profileSocketPath(role?: 'cli'): Promise<string> {
   const profile = createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 8)
   return agentSocketPath({ profile: role ? `${profile}-${role}` : profile })
 }
+
+// Le socket CLI visé par une commande : le profil nommé par --user-data-dir, sinon, depuis un agent,
+// celui de l'instance qui l'a lancé (WU_CLI_SOCKET), sinon le profil par défaut.
+export async function cliTargetSocketPath(env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  const inherited = app.commandLine.hasSwitch('user-data-dir') ? undefined : env['WU_CLI_SOCKET']
+  return inherited || profileSocketPath('cli')
+}
