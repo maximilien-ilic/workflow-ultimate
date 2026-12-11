@@ -162,24 +162,24 @@ test('transmet les constats et les commentaires utilisateur ensemble sur demande
   const dir = realpathSync(profile.path)
   const repo = join(dir, 'projet')
   const capture = join(dir, 'message')
-  const reviewer = join(dir, 'codex')
+  const fakeCodex = join(dir, 'fake-codex')
   execFileSync('git', ['init', '-qb', 'main', repo])
   execFileSync('git', [
     '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-qm', 'Base',
   ])
   writeFileSync(join(repo, 'a.txt'), 'nouvelle ligne\n')
   writeFileSync(join(repo, 'volumineux.txt'), 'ligne de remplissage\n'.repeat(150_000))
-  writeFileSync(reviewer, `#!/bin/sh
+  writeFileSync(fakeCodex, `#!/bin/sh
 [ "$1" = exec ] || exit 1
 [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
-[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = 'config-factice' ] || exit 3
+[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = '${join(dir, 'codex')}' ] || exit 3
 cat >/dev/null
 printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression simulée","blocking":true},{"path":"a.txt","line":4,"side":"after","body":"Hors du diff","blocking":false}]'
 `, { mode: 0o700 })
   const app = await _electron.launch(electronOptions(dir, {
-    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_CODEX_BIN: reviewer,
+    WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_CODEX_BIN: fakeCodex,
     WU_FAKE_AGENT_SCENARIO: 'review', WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
-    WU_DEPLOY_TOKEN: 'factice', CODEX_HOME: 'config-factice',
+    WU_DEPLOY_TOKEN: 'factice',
   }))
   try {
     const page = await app.firstWindow()

@@ -20,7 +20,7 @@ import { createInitialPrompts, PROMPT_HOOKS_DISABLED, PROMPT_SESSION_START_OFF }
 import type { AgentKind, AgentSocketEvent } from './socket'
 import { transitionAgent, type AgentEvent as StateEvent } from './state'
 
-type Identity = { id: string; agent: AgentKind; cwd: string; external_id: string | null }
+type Identity = { id: string; agent: AgentKind; cwd: string; external_id: string | null; account: string | null }
 type Row = Identity & { state: AgentState; updated_at: number; model: string | null; effort: string | null }
 type Live = {
   terminalId: string
@@ -80,6 +80,8 @@ export type AgentSessions = {
   sendPrompt(sessionId: string, text: string, allowed: AgentState[], unchangedSince?: number): Promise<void>
   // Écrit dans le PTY seulement si l'agent a fini son tour (jamais pendant une demande d'autorisation).
   writePrompt(sessionId: string, message: string): Promise<void>
+  // Vrai quand un processus d'agent de cette exécution tourne avec ce compte.
+  usesAccount(account: string): boolean
   // État d'une session dont le processus vit dans cette exécution, sinon undefined.
   liveState(sessionId: string): AgentState | undefined
   // Vrai quand writePrompt est accepté maintenant : tour fini et rien n'a encore été écrit dans ce tour.
@@ -112,6 +114,8 @@ export function registerAgentHandlers(
     captureCheckpoint?: (sessionId: string) => Promise<void>
     // Hooks que l'utilisateur a désactivés pour le projet de ce dossier.
     disabledHooks?: (cwd: string) => Promise<readonly AgentHookId[]>
+    // Dossier de config d'un compte déclaré (CLAUDE_CONFIG_DIR ou CODEX_HOME) ; lève une erreur pour un compte inconnu.
+    accountEnv?: (agent: AgentKind, account: string) => Record<string, string>
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
@@ -141,6 +145,7 @@ export function registerAgentHandlers(
     state: r.state,
     ...(r.model && { model: r.model }),
     ...(r.effort && { effort: r.effort }),
+    ...(r.account && { account: r.account }),
     terminalId: live.get(r.id)?.terminalId ?? null,
     updatedAt: r.updated_at,
   })
@@ -306,17 +311,17 @@ export function registerAgentHandlers(
   })
 
   // Notre barre d'état (qui lit le quota) seulement si l'utilisateur n'en a pas ; sinon la sienne reste intacte.
-  function ownStatusLine(cwd: string): boolean {
+  function ownStatusLine(cwd: string, env: NodeJS.ProcessEnv): boolean {
     if (!opts.credits) return false
-    if (!userHasStatusLine({ cwd, managed: opts.managedSettings })) return true
+    if (!userHasStatusLine({ cwd, env, managed: opts.managedSettings })) return true
     opts.credits.claudeStatusLineIsUsers()
     return false
   }
 
   // Seul Claude Code a besoin d'un hook pour recevoir le prompt initial.
-  function neverReady(agent: AgentKind, cwd: string, disabledHooks: readonly AgentHookId[]) {
+  function neverReady(agent: AgentKind, cwd: string, disabledHooks: readonly AgentHookId[], env: NodeJS.ProcessEnv) {
     if (agent !== 'claude-code') return undefined
-    if (userDisablesHooks({ cwd, managed: opts.managedSettings })) return PROMPT_HOOKS_DISABLED
+    if (userDisablesHooks({ cwd, env, managed: opts.managedSettings })) return PROMPT_HOOKS_DISABLED
     return disabledHooks.includes('SessionStart') ? PROMPT_SESSION_START_OFF : undefined
   }
 
@@ -326,8 +331,11 @@ export function registerAgentHandlers(
     req: Pick<IpcRequest<'agents:start'>, 'terminalId' | 'prompt' | 'cols' | 'rows' | 'model' | 'effort' | 'size'>,
     owner: WebContents,
   ): Promise<AgentSession> {
-    const { id, agent, cwd, external_id: externalId } = session
+    const { id, agent, cwd, external_id: externalId, account } = session
     assertNotRestoring(cwd)
+    const accountEnv = account ? opts.accountEnv?.(agent, account) ?? {} : {}
+    // Les réglages que lira le CLI : ceux du dossier du compte quand il y en a un.
+    const cliEnv = { ...process.env, ...accountEnv }
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
     const memory = !resume && req.prompt && opts.memory
       ? await opts.memory(cwd, req.prompt).catch(() => {
@@ -353,7 +361,7 @@ export function registerAgentHandlers(
           })
         : claudeArgs({
             sessionId: id, resume, notify: opts.notify, model: req.model, effort: req.effort, disabledHooks,
-            statusLine: ownStatusLine(cwd),
+            statusLine: ownStatusLine(cwd, cliEnv),
           })
     const now = Date.now()
     const before = resume ? row(id) : undefined // dernier état durable, restauré si le PTY refuse la reprise
@@ -361,15 +369,15 @@ export function registerAgentHandlers(
       db.prepare("UPDATE agent_sessions SET state = 'starting', updated_at = ? WHERE id = ?").run(now, id)
     else
       db.prepare(
-        `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model, effort, size)
-         VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
-      ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null)
+        `INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, model, effort, size, account)
+         VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`,
+      ).run(id, agent, cwd, now, now, req.model ?? null, req.effort ?? null, req.size ?? null, account)
     // Codex peut encore signaler la fin d'un tour du PTY précédent après une reprise.
     const hookId = agent === 'codex' && resume ? randomUUID() : id
     if (agent === 'codex' && !externalId) pendingCodexIds.add(hookId)
     live.set(id, { terminalId: req.terminalId, hookId, owner, propose: memory?.propose, paste: { open: false, tail: '' }, checkpointsPending: 0 })
     if (prompt) {
-      initialPrompts.register(id, prompt, neverReady(agent, cwd, disabledHooks))
+      initialPrompts.register(id, prompt, neverReady(agent, cwd, disabledHooks, cliEnv))
     }
     byHook.set(hookId, session)
     byTerminal.set(req.terminalId, id)
@@ -382,6 +390,7 @@ export function registerAgentHandlers(
         args,
         env: {
           ...agentEnv(agent, process.env, !app.isPackaged && process.env['WU_E2E'] === '1'),
+          ...accountEnv,
           ...(memory && { WU_MEMORY_PROPOSALS: '1' }),
           WU_SESSION_ID: hookId,
           WU_AGENT_SOCKET: opts.socketPath,
@@ -413,8 +422,8 @@ export function registerAgentHandlers(
     return toSession(row(id)!)
   }
 
-  function start({ cwd, agent, ...req }: IpcRequest<'agents:start'>, owner: WebContents) {
-    return launch({ id: randomUUID(), cwd, agent, external_id: null }, false, req, owner)
+  function start({ cwd, agent, account, ...req }: IpcRequest<'agents:start'>, owner: WebContents) {
+    return launch({ id: randomUUID(), cwd, agent, external_id: null, account: account ?? null }, false, req, owner)
   }
 
   handle('agents:start', async (request, event) => {
@@ -535,6 +544,7 @@ export function registerAgentHandlers(
     writePrompt,
     promptable,
     liveState: (id) => (live.has(id) ? row(id)?.state : undefined),
+    usesAccount: (account) => [...live.keys()].some((id) => row(id)?.account === account),
     sessionByHook: (hookId) => {
       const id = byHook.get(hookId)?.id
       const saved = id ? row(id) : undefined

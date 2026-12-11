@@ -8,7 +8,7 @@ import { efforts, type CodexModel } from './model-routing'
 import { agentHookId, type AgentHookId } from './agent-hooks'
 import { remindersSchema, type RemindersSettings } from './reminders'
 import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouting } from './routing-settings'
-import { agentConcurrency, ntfySettingsSchema, settingsSchema, type Settings } from './settings'
+import { accountName, agentConcurrency, ntfySettingsSchema, settingsSchema, type AgentAccounts, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 
@@ -270,10 +270,15 @@ export const ipcRequestSchemas = {
       agent: agentKind,
       prompt: z.string().max(maxAgentPromptLength).optional(),
       ...launchChoice,
+      // Compte déclaré pour cet agent ; absent : compte par défaut du CLI.
+      account: z.uuid().optional(),
       cols: dimension,
       rows: dimension,
     })
     .strict(),
+  'agents:accounts': z.strictObject({}),
+  'agents:addAccount': z.strictObject({ agent: agentKind, name: accountName }),
+  'agents:removeAccount': z.strictObject({ agent: agentKind, id: z.uuid() }),
   'agents:availableCli': z.object({}).strict(),
   'agents:launchCli': z.object({ terminalId: z.uuid(), cwd: absolutePath, agent: z.enum(otherAgentCliIds), cols: dimension, rows: dimension }).strict(),
   'agents:resume': z
@@ -524,6 +529,7 @@ export type AgentSession = {
   state: AgentState
   model?: string // modèle choisi au lancement, absent quand il n'est pas connu
   effort?: string
+  account?: string // compte choisi au lancement, absent pour le compte par défaut du CLI
   terminalId: string | null // null : pas de terminal ouvert dans cette exécution de l'appli
   updatedAt: number
 }
@@ -694,6 +700,9 @@ interface IpcResponses {
   'browser:pick': PickedElement | null
   'browser:cancelPick': null
   'agents:start': AgentSession
+  'agents:accounts': AgentAccounts
+  'agents:addAccount': AgentAccounts
+  'agents:removeAccount': AgentAccounts
   'agents:availableCli': { id: (typeof otherAgentCliIds)[number]; command: string }[]
   'agents:launchCli': { pid: number; command: string }
   'agents:resume': AgentSession
