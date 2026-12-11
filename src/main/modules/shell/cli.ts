@@ -44,6 +44,7 @@ Interroge l'instance de Workflow Ultimate déjà lancée et imprime du JSON sur 
 Commandes :
   projects list                       Projets enregistrés (id, path, name, addedAt).
   worktrees list [--project <id>]     Worktrees git de chaque projet (projectId, path, branch, main).
+  worktrees find <url>                Worktrees liés à cette URL de PR ou d'issue GitHub (…, url).
   terminals list                      Terminaux ouverts (id, cwd, pid ; pid null si le processus est terminé).
   terminals read <id> [--lines <n>]   Dernières lignes d'un terminal, sans couleurs (id, lines).
                                       100 lignes par défaut, ${MAX_READ_LINES} au plus.
@@ -130,6 +131,12 @@ function listRequest(name: keyof typeof listCommands, options: readonly string[]
 }
 
 const NO_SESSION = "WU_SESSION_ID absent : lancez la commande depuis un agent de l'appli"
+
+function findRequest(options: readonly string[]): CliInvocation {
+  const [url, ...extra] = options
+  if (!url || extra.length) return { error: 'Une seule URL attendue : worktrees find <url>' }
+  return { request: { command: 'worktrees.find', url } }
+}
 
 function contextRequest(options: readonly string[], env: NodeJS.ProcessEnv): CliInvocation {
   if (options.length) return { error: "context n'accepte aucune option" }
@@ -294,6 +301,7 @@ export function parseCli(argv: readonly string[], env: NodeJS.ProcessEnv, defaul
   if (rest.some((arg) => HELP_WORDS.has(arg))) return { help: true }
   if (name === 'context') return contextRequest(rest, env)
   if (name === 'terminals' && (verb === 'read' || verb === 'wait')) return terminalRequest(verb, options)
+  if (name === 'worktrees' && verb === 'find') return findRequest(options)
   if (verb !== 'list') return { error: `Sous-commande attendue : ${name} list (voir --help)` }
   return listRequest(name as keyof typeof listCommands, options)
 }

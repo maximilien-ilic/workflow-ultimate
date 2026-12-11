@@ -12,7 +12,9 @@ import type { createRuns } from '../orchestration/runs'
 import { sendToSession } from '../orchestration/send-and-wait'
 import { createTasks, parseTaskRow, taskColumns } from '../orchestration/tasks'
 import { getProject, listProjects, repoInfo } from '../projects/registry'
+import { linkedPaths } from '../projects/workspace-links'
 import { listWorktrees } from '../projects/worktrees'
+import { LINK_URL_ERROR, parseGithubLink } from '../../../shared/workspace-link'
 import { lastLines, waitForTerminal, type TerminalActivity } from '../terminals/inspect'
 import { MAX_BROWSER_INPUT, MAX_READ_LINES, MAX_WAIT_SECONDS } from './cli'
 import { CliForbiddenError, CliInvalidRequestError, CliNotFoundError } from './cli-errors'
@@ -42,6 +44,7 @@ const cliRequestSchema = z.discriminatedUnion('command', [
     timeoutSeconds: z.int().min(1).max(MAX_WAIT_SECONDS).optional(),
   }),
   z.strictObject({ command: z.literal('worktrees.list'), projectId: id.optional() }),
+  z.strictObject({ command: z.literal('worktrees.find'), url: id }),
   z.strictObject({ command: z.literal('tasks.list'), projectId: id.optional() }),
   z.strictObject({ command: z.literal('context'), sessionId: id }),
   z.strictObject({ command: z.literal('runs.show'), sessionId: id }),
@@ -167,6 +170,14 @@ async function worktreesOf(projects: Project[], strict: boolean) {
   return listed.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
 }
 
+async function linkedWorktrees(db: DatabaseSync, input: string) {
+  const url = parseGithubLink(input)
+  if (!url) throw new CliInvalidRequestError(LINK_URL_ERROR)
+  const paths = linkedPaths(db, url)
+  const worktrees = await worktreesOf(listProjects(db), false)
+  return worktrees.filter(({ path }) => paths.has(path)).map((worktree) => ({ ...worktree, url }))
+}
+
 export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser, runs, gates }: CliSources): CliHandler {
   const tasks = createTasks(db)
   const knownProject = (projectId: string) => {
@@ -221,6 +232,8 @@ export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browse
       }
       case 'worktrees.list':
         return worktreesOf(projectsOf(request.projectId), request.projectId !== undefined)
+      case 'worktrees.find':
+        return linkedWorktrees(db, request.url)
       case 'tasks.list':
         return projectsOf(request.projectId).flatMap(({ id }) => tasks.list(id).map((task) => ({ projectId: id, ...task })))
       case 'context':

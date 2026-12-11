@@ -7,6 +7,7 @@ import { startAgentTab } from '../agents/agent-store'
 import { LaunchSizeSelect, resolveLaunchChoice, type LaunchSize } from '../prompts/launch-size'
 import { terminalStore } from '../terminals/terminal-store'
 import { ProjectActionsMenu } from './ProjectActionsMenu'
+import { WorkspaceLinks } from './WorkspaceLinks'
 import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import type { useProjectPicker } from './use-project-picker'
 import './project-sidebar.css'
@@ -330,6 +331,7 @@ export function ProjectSidebar({ workspace, picker }: {
             <Boxes size={iconSize.medium} aria-hidden="true" />
           </button>
           <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
+          <WorkspaceLinks key={selected.worktree.path} projectId={selected.project.id} path={selected.worktree.path} />
           {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>

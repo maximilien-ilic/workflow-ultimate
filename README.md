@@ -145,7 +145,7 @@ le projet actif) si Plasma a attribué le raccourci. Avec le paquet pacman,
 
 ### CLI pour les agents
 
-`workflow-ultimate projects list` (ou `worktrees list`, `terminals list`, `terminals read <id>`, `terminals wait <id>`,
+`workflow-ultimate projects list` (ou `worktrees list`, `worktrees find <url>`, `terminals list`, `terminals read <id>`, `terminals wait <id>`,
 `tasks list`, `sessions list`, `context`)
 interroge l'appli lancée et imprime du JSON. `sessions send <id> <message> --wait --timeout 600` envoie un message
 à un autre agent et attend la fin de son tour. Depuis un agent lancé par l'appli, `context` donne sa
