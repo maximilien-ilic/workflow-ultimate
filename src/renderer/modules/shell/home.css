@@ -18,6 +18,8 @@
   padding: calc(28px - var(--gap)) 22px;
 }
 
+:root[data-density='comfortable'] .home-hero { padding-block: calc(27px - var(--gap)); }
+
 .home-hero h2 {
   margin: 0;
   font-size: clamp(28px, 3vw, 42px);
