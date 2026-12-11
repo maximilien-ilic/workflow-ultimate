@@ -21,6 +21,13 @@ it('ajoute les portes de décision des workers, supprimées avec leur worker', (
     VALUES (1, 'Q ?', '["A","B"]', 'open', 1)`).run()
   expect(db.prepare('SELECT status, choice FROM decision_gates').get()).toEqual({ status: 'open', choice: null })
   expect(() => db.prepare("UPDATE decision_gates SET status = 'perdue'").run()).toThrow()
+  // Une seule porte ouverte ou en cours d'envoi par worker ; les portes tranchées s'accumulent.
+  const add = (status: string) => db.prepare(`INSERT INTO decision_gates (worker_id, question, options, status, created_at)
+    VALUES (1, 'Q ?', '["A","B"]', ?, 1)`).run(status)
+  db.prepare("UPDATE decision_gates SET status = 'sending'").run()
+  expect(() => add('open')).toThrow()
+  add('decided')
+  add('decided')
   db.prepare('DELETE FROM workers WHERE id = 1').run()
   expect(db.prepare('SELECT COUNT(*) AS n FROM decision_gates').get()).toEqual({ n: 0 })
 })

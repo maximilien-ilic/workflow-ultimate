@@ -84,6 +84,26 @@ it('garde la porte ouverte si l’agent ne peut pas recevoir le choix', async ()
   await expect(gates.decide({ id: 1, option: 0 })).resolves.toEqual([])
 })
 
+it('compte une porte en cours d’envoi comme ouverte, et la rouvre sans doublon si l’envoi échoue', async () => {
+  const gates = create()
+  gates.open('s1', opened)
+  let fail!: (result: { status: string; message?: string }) => void
+  send.mockReturnValueOnce(new Promise((resolve) => { fail = resolve }))
+  const deciding = gates.decide({ id: 1, option: 0 })
+  expect(() => gates.open('s1', opened)).toThrow(/attend déjà/)
+  await expect(gates.decide({ id: 1, option: 1 })).rejects.toThrow(/déjà tranchée/)
+  fail({ status: 'refused', message: 'Session fermée.' })
+  await expect(deciding).rejects.toThrow(/Session fermée/)
+  expect(gates.list().map(({ id }) => id)).toEqual([1])
+  expect(db.prepare("SELECT COUNT(*) AS n FROM decision_gates WHERE status = 'open'").get()).toEqual({ n: 1 })
+})
+
+it('rouvre au démarrage une porte restée en cours d’envoi', async () => {
+  create().open('s1', opened)
+  db.prepare("UPDATE decision_gates SET status = 'sending', choice = 'SQLite'").run()
+  expect(create().list()).toHaveLength(1)
+})
+
 it('refuse une option ou une porte inconnue', async () => {
   const gates = create()
   gates.open('s1', opened)
