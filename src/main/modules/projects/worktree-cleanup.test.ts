@@ -27,6 +27,17 @@ async function worktree(branch: string, date?: string) {
   return path
 }
 
+async function linkedDefaultBranch(branch: string) {
+  git(repo, 'branch', '-m', branch)
+  git(repo, 'update-ref', `refs/remotes/origin/${branch}`, 'HEAD')
+  git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${branch}`)
+  git(repo, 'switch', '-q', '-c', 'checkout')
+  const path = join(workspaces, 'base')
+  mkdirSync(workspaces, { recursive: true })
+  git(repo, 'worktree', 'add', '-q', path, branch)
+  return path
+}
+
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'wu-cleanup-')))
   repo = join(dir, 'app')
@@ -69,6 +80,24 @@ describe('previewCleanup', () => {
   it('sans aucune règle, ne propose rien', async () => {
     await worktree('feat/ancienne', OLD_DATE)
     expect(await previewCleanup(repo, { merged: false, inactiveDays: null })).toEqual([])
+  })
+
+  it.each(['main', 'trunk'])('exclut le worktree lié de la branche de base %s même s’il est inactif', async (branch) => {
+    const path = await linkedDefaultBranch(branch)
+    expect(await previewCleanup(repo, { merged: false, inactiveDays: 30 }, Date.now() + 40 * DAY_MS)).toEqual([])
+    const report = await runCleanup(repo, { merged: false, inactiveDays: 30 }, [path], idle)
+    expect(report.removed).toEqual([])
+    expect(report.skipped.map(({ path: skipped }) => skipped)).toEqual([path])
+    expect(existsSync(path)).toBe(true)
+  })
+
+  it('utilise la référence distante pour détecter les branches fusionnées', async () => {
+    await linkedDefaultBranch('main')
+    const merged = await worktree('feat/fusionnee')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', git(merged, 'rev-parse', 'HEAD').trim())
+    expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toMatchObject([
+      { path: merged, branch: 'feat/fusionnee', reasons: ['merged'] },
+    ])
   })
 })
 
