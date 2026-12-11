@@ -2,7 +2,9 @@ import { useState, type SubmitEvent } from 'react'
 import type { ScheduledPrompt } from '../../../shared/schedule'
 import { maxAgentPromptLength } from '../../../shared/ipc'
 import type { AgentInfo } from './agent-store'
-import { automationErrorMessage, formatTime, parseLocalDateTime, scheduledStateLabel } from './automation-format'
+import { commandRegistry } from '../palette/commands'
+import { automationErrorMessage, executionLabel, formatTime, isRunning, parseLocalDateTime } from './automation-format'
+import { historyCommand } from './ScheduleHistory'
 
 const SHOWN_ITEMS = 8
 
@@ -29,11 +31,13 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
   const runAt = parseLocalDateTime(when)
   const titles = new Map(sessions.map(([, info]) => [info.sessionId, info.title]))
   const prompts = scheduled.filter(({ kind }) => kind === 'prompt')
+  // En attente ou en cours : toujours affichés, pour pouvoir les annuler ou les interrompre.
+  const active = (item: ScheduledPrompt) => item.state === 'pending' || isRunning(item)
   // Le plafond ne vaut que pour les résultats terminés : il ne dépend pas du nombre d'envois en attente.
-  const results = prompts.filter(({ state }) => state !== 'pending')
+  const results = prompts.filter((item) => !active(item))
     .sort((a, b) => Number(b.state === 'missed') - Number(a.state === 'missed'))
   const items = [
-    ...prompts.filter(({ state }) => state === 'pending'),
+    ...prompts.filter(active),
     ...results.slice(0, SHOWN_ITEMS),
   ]
 
@@ -55,6 +59,7 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
   return (
     <section aria-labelledby="home-scheduled">
       <h3 id="home-scheduled">Prompts programmés</h3>
+      <button type="button" onClick={() => commandRegistry.getCommands().find(({ id }) => id === historyCommand)?.run()}>Historique</button>
       <p className="home-empty">Envoyés seulement si l’appli est ouverte à l’heure prévue ; une heure manquée est signalée, pas rattrapée.</p>
       {(available.length > 0 || sessionId !== null) && (
         <form className="automation-form" onSubmit={(event) => void submit(event)}>
@@ -78,10 +83,11 @@ export function ScheduledPrompts({ scheduled, sessions, onAdd, onCancel }: Props
         <ul>
           {items.map((item) => (
             <li key={item.id} className="automation-item" role={item.state === 'missed' || item.state === 'failed' ? 'alert' : undefined}>
-              <strong>{scheduledStateLabel[item.state]}</strong>
+              <strong>{executionLabel(item)}</strong>
               <span>{titles.get(item.sessionId) ?? 'Session fermée'} · {formatTime(item.runAt)} · {item.prompt}</span>
               {item.detail && <em>{item.detail}</em>}
               {item.state === 'pending' && <button type="button" onClick={() => onCancel(item.id)}>Annuler</button>}
+              {isRunning(item) && <button type="button" onClick={() => onCancel(item.id)}>Interrompre</button>}
             </li>
           ))}
         </ul>

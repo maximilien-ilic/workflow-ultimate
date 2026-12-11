@@ -42,6 +42,7 @@ const agents = {
   reviewAuthor: vi.fn(),
   writePrompt: vi.fn(),
   sendPrompt: vi.fn(),
+  interrupt: vi.fn(),
   liveState: vi.fn(),
   promptable: vi.fn(),
 }

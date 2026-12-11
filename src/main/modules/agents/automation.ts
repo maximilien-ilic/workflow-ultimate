@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
 import { exhaustedUntil } from '../../../shared/credits'
 import type { AutomationChanged, ScheduledKind } from '../../../shared/schedule'
-import type { AgentState } from '../../../shared/ipc'
+import type { AgentSession, AgentState } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
 import { createActivityLog } from './activity-log'
 import { CODEX_REFRESH_INTERVAL_MS, createCredits } from './credits'
@@ -36,11 +36,12 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
   const activity = createActivityLog(db)
 
   // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
-  function start(agents: Pick<AgentSessions, 'sendPrompt'>) {
+  function start(agents: Pick<AgentSessions, 'sendPrompt' | 'interrupt'>) {
     const scheduler = createScheduler(db, {
       // Une reprise ne part que si la session n'a pas bougé depuis sa programmation (sinon elle a repris ailleurs).
       send: (sessionId, text, kind, armedAt) =>
         agents.sendPrompt(sessionId, text, AVAILABLE_STATES[kind], kind === 'resume' ? armedAt : undefined),
+      interrupt: agents.interrupt,
       onChange: () => notify('schedule'),
     })
     scheduler.start()
@@ -73,8 +74,8 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
       scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS })
       return scheduler.list()
     })
-    handle('schedule:cancel', ({ id }) => {
-      scheduler.cancel(id)
+    handle('schedule:cancel', async ({ id }) => {
+      await scheduler.cancel(id)
       return scheduler.list()
     })
     handle('away:summary', ({ since }) => activity.summary(since))
@@ -83,6 +84,10 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
     return {
       suspend: scheduler.suspend,
       resume: scheduler.resume,
+      // Une session « terminée » ou « en erreur » a fini son tour : son exécution programmée en cours est close.
+      onSessionState({ id, state }: Pick<AgentSession, 'id' | 'state'>) {
+        if (state === 'done' || state === 'error') scheduler.finish(id, state)
+      },
       async stop() {
         clearInterval(timer)
         scheduler.close()

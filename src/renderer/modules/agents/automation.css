@@ -4,6 +4,11 @@
 .automation-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
 .automation-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .automation-item em { color: var(--warn); flex-basis: 100%; }
+dialog.schedule-history { width: min(76rem, calc(100% - 24px)); }
+.schedule-history-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.schedule-history-table th { text-align: start; font-size: 12px; color: var(--muted); }
+.schedule-history-table :is(th, td) { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+.schedule-history-table em { display: block; color: var(--warn); }
 
 .away-summary {
   position: fixed;

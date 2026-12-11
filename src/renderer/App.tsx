@@ -13,6 +13,7 @@ import { linkChoices, useWorkspace, workspaceChoices } from './modules/projects/
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
+import { ScheduleHistory } from './modules/agents/ScheduleHistory'
 import { BrowserView } from './modules/browser/BrowserView'
 import { browserStore } from './modules/browser/browser-store'
 import { AgentSidebar } from './modules/agents/AgentSidebar'
@@ -228,6 +229,7 @@ export function App() {
       <ThemeWorkspace active={page === 'themes'} onOpen={showThemes} appearance={shellSettings.appearance}
         onAppearanceChange={shellSettings.updateAppearance} />
       <AgentOverview />
+      <ScheduleHistory />
       <KnowledgeMap projectId={selection?.project.id} />
       <ProjectAudit project={selection?.project} select={workspace.select} refresh={workspace.refresh} />
       <ProjectCleanup project={selection?.project} refresh={workspace.refresh} />

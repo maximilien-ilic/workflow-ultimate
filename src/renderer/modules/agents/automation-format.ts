@@ -1,8 +1,10 @@
 import type { QuotaWindow } from '../../../shared/credits'
-import type { AwayItem, AwaySummary, ScheduledPrompt } from '../../../shared/schedule'
+import type { AwayItem, AwaySummary, ScheduledPrompt, ScheduledResult } from '../../../shared/schedule'
 
 const MINUTES_PER_HOUR = 60
 const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
+const MS_PER_SECOND = 1000
+const SECONDS_PER_MINUTE = 60
 
 export function windowLabel({ windowMinutes }: QuotaWindow): string {
   if (!windowMinutes) return 'Fenêtre'
@@ -20,6 +22,26 @@ export const scheduledStateLabel: Record<ScheduledPrompt['state'], string> = {
   missed: 'Manqué',
   failed: 'Échec',
   cancelled: 'Annulé',
+}
+
+const resultLabel: Record<ScheduledResult, string> = {
+  done: 'Terminé',
+  error: 'Erreur',
+  interrupted: 'Interrompu',
+}
+
+// Prompt parti, tour de l'agent pas encore fini (un envoi antérieur à l'historique n'a pas de début).
+export const isRunning = ({ state, startedAt, endedAt }: ScheduledPrompt): boolean =>
+  state === 'sent' && startedAt !== null && endedAt === null
+
+export function executionLabel(item: ScheduledPrompt): string {
+  if (isRunning(item)) return 'En cours'
+  return item.result ? resultLabel[item.result] : scheduledStateLabel[item.state]
+}
+
+export function durationLabel(startedAt: number, endedAt: number): string {
+  const seconds = Math.round((endedAt - startedAt) / MS_PER_SECOND)
+  return seconds < SECONDS_PER_MINUTE ? `${seconds} s` : `${Math.round(seconds / SECONDS_PER_MINUTE)} min`
 }
 
 export const awayKindLabel: Record<AwayItem['kind'], string> = {
