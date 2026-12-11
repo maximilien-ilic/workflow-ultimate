@@ -14,6 +14,9 @@ import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
 // Ajouter un canal = un schéma de requête + un type de réponse.
 const absolutePath = z.string().startsWith('/', 'chemin absolu attendu').max(4096)
 export const maxAgentPromptLength = 20_000
+// Question ou réponse d'un run : assez court pour tenir, avec son en-tête, dans un prompt.
+export const maxRunMessageLength = 4_000
+export const maxRunTitleLength = 200
 export const maxWorktreeBranchLength = 200
 // Points du bilan de structure d'un projet (#470).
 export const structureCheckIds = ['agents', 'claude', 'nested-agents', 'hard-rules', 'spec', 'task-specs', 'adr'] as const
@@ -377,6 +380,17 @@ export const ipcRequestSchemas = {
   'workers:retry': z.strictObject({ id: z.number().int().positive() }),
   // Fin lisible de la sortie d'un essai (séquences de terminal retirées).
   'workers:output': z.strictObject({ attemptId: z.number().int().positive() }),
+  // Runs : workers regroupés ; les agents s'y posent des questions par la CLI, l'humain répond ici.
+  'runs:list': z.strictObject({ projectId: z.uuid() }),
+  'runs:create': z.strictObject({
+    projectId: z.uuid(),
+    title: z.string().trim().min(1, 'titre vide').max(maxRunTitleLength),
+    workerIds: z.array(z.number().int().positive()).min(1),
+  }),
+  'runs:reply': z.strictObject({
+    messageId: z.number().int().positive(),
+    answer: z.string().trim().min(1, 'réponse vide').max(maxRunMessageLength),
+  }),
   'tasks:queue': z.strictObject({}),
   'tasks:dispatchFailures': z.object({ projectId: z.uuid() }).strict(),
   'tasks:reorderQueue': z.strictObject({ id: taskId, direction: z.union([z.literal(-1), z.literal(1)]) }),
@@ -522,6 +536,19 @@ export type Worker = {
   status: WorkerStatus
   attempts: WorkerAttempt[]
 }
+export type RunMessageStatus = 'pending' | 'answered' | 'escalated'
+// Question d'un worker à un autre (toWorkerId) ou à l'humain (null) ; escalated : sans réponse au délai.
+export type RunMessage = {
+  id: number
+  fromWorkerId: number
+  toWorkerId: number | null
+  question: string
+  status: RunMessageStatus
+  answer: string | null
+  answeredBy: 'agent' | 'human' | null
+  createdAt: number
+}
+export type Run = { id: number; title: string; workerIds: number[]; messages: RunMessage[] }
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
 export type TaskQueueItem = { id: number; projectId: string; title: string; agent: AgentSession['agent'] }
@@ -686,6 +713,9 @@ interface IpcResponses {
   'workers:stop': Worker[]
   'workers:retry': Worker[]
   'workers:output': string
+  'runs:list': Run[]
+  'runs:create': Run[]
+  'runs:reply': Run[]
   'tasks:queue': TaskQueue
   'tasks:dispatchFailures': { id: number; message: string }[]
   'tasks:reorderQueue': TaskQueue

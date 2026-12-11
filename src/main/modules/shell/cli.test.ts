@@ -69,6 +69,37 @@ describe('parseCli', () => {
     expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
   })
 
+  it.each([
+    [['runs', 'show'], { command: 'runs.show', sessionId: 's1' }],
+    [['runs', 'ask', 'human', 'On fusionne ?', '--timeout', '60'], { command: 'runs.ask', sessionId: 's1', to: 'human', question: 'On fusionne ?', timeoutSeconds: 60 }],
+    [['runs', 'ask', '2', '--timeout=5', '--', '-h'], { command: 'runs.ask', sessionId: 's1', to: 2, question: '-h', timeoutSeconds: 5 }],
+    [['runs', 'reply', '7', 'help'], { command: 'runs.reply', sessionId: 's1', messageId: 7, answer: 'help' }],
+  ])('lit la commande de run %j avec la session de l’agent', (args, request) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ request })
+  })
+
+  it.each([
+    [['runs']],
+    [['runs', 'show', 'extra']],
+    [['runs', 'ask', 'human', 'Q ?']],
+    [['runs', 'ask', 'human', 'Q ?', '--timeout', '601']],
+    [['runs', 'ask', 'toi', 'Q ?', '--timeout', '5']],
+    [['runs', 'ask', '0', 'Q ?', '--timeout', '5']],
+    [['runs', 'ask', 'human', ' ', '--timeout', '5']],
+    [['runs', 'ask', 'human', 'x'.repeat(4_001), '--timeout', '5']],
+    [['runs', 'reply', '7']],
+    [['runs', 'reply', 'x', 'R']],
+    [['runs', 'reply', '7', 'R', '--timeout', '5']],
+    [['runs', 'reply', '7', 'deux', 'mots']],
+  ])('refuse un usage invalide des runs (%j)', (args) => {
+    expect(parseCli(['/opt/wu/workflow-ultimate', ...args], { WU_SESSION_ID: 's1' }, false)).toEqual({ error: expect.any(String) })
+  })
+
+  it('exige WU_SESSION_ID pour les runs, et garde l’aide', () => {
+    expect(packaged('runs', 'show')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
+    expect(packaged('runs', '--help')).toEqual({ help: true })
+  })
+
   it('exige WU_SESSION_ID pour le navigateur, et garde l’aide', () => {
     expect(packaged('browser', 'tabs')).toEqual({ error: expect.stringContaining('WU_SESSION_ID') })
     expect(packaged('browser', '--help')).toEqual({ help: true })

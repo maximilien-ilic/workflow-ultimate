@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { createNtfyPublisher } from './modules/shell/ntfy'
 import { repoInfo, repoRoot } from './modules/projects/registry'
 import { installAppImageDesktop } from './modules/shell/appimage-desktop'
-import { presentReminder, registerAgentDesktop, type ProjectIdentity } from './modules/shell/agent-desktop'
+import { presentReminder, presentRunQuestion, registerAgentDesktop, type ProjectIdentity } from './modules/shell/agent-desktop'
 import { createReminders, startReminders } from './modules/shell/reminders'
 import { dataDir, openDatabase } from './modules/shell/db'
 import { buildDiagnosticsReport } from './modules/shell/diagnostics'
@@ -31,6 +31,7 @@ import { registerAgentQueue } from './modules/orchestration/agent-queue-ipc'
 import { registerPlannerHandlers } from './modules/orchestration/planner-ipc'
 import { registerTaskHandlers } from './modules/orchestration/ipc'
 import { registerRecipes } from './modules/orchestration/recipes-ipc'
+import { registerRuns } from './modules/orchestration/runs-ipc'
 import { registerWorkers } from './modules/orchestration/workers-ipc'
 import { registerPromptHandlers } from './modules/prompts/ipc'
 import { registerTerminalHandlers } from './modules/terminals/ipc'
@@ -179,6 +180,7 @@ async function startWhenReady(): Promise<void> {
   const agentQueue = registerAgentQueue(db, agents)
   const recipes = registerRecipes(db, agents, tasks)
   const workers = registerWorkers(db, agents, terminals, tasks)
+  const runs = registerRuns(db, agentQueue, (title, text) => presentRunQuestion(window, title, text))
   const scheduling = automation.start(agents)
   powerMonitor.on('suspend', scheduling.suspend)
   powerMonitor.on('resume', scheduling.resume)
@@ -198,7 +200,7 @@ async function startWhenReady(): Promise<void> {
   const window = createMainWindow()
   const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
   const cliSocket = profileSocketPath('cli')
-    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser }), console.warn))
+    .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser, runs }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))
 
   // Electron ne rend pas la main pendant qu'on attend : on diffère la sortie jusqu'à la fin du serveur Codex de quota.

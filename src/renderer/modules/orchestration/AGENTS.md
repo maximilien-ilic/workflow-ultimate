@@ -5,3 +5,4 @@
 - Après le build, lancez `npm run test:e2e -- task-board.spec.ts task-planner.spec.ts`.
 - `Mission.tsx` affiche le fichier du projet en texte brut et les tâches « En cours » comme quêtes. Après le build, lancez `npm run test:e2e -- mission.spec.ts`.
 - `WorkerPanel.tsx` relit les workers à chaque événement d’agent. Après le build, lancez `npm run test:e2e -- workers.spec.ts`.
+- `RunPanel.tsx` relit les runs à chaque événement `runs:changed` et garde la réponse saisie après un refus. Après le build, lancez `npm run test:e2e -- runs.spec.ts`.
