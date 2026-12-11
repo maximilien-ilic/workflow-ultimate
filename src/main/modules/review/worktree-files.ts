@@ -4,8 +4,9 @@ import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './changes'
 
 const MAX_BYTES = MAX_FILE_MIB * 1024 * 1024
-const BINARY_SAMPLE_BYTES = 8000
 const CHANGED_ON_DISK = 'Le fichier a changé sur le disque, rechargez-le (fermez puis rouvrez l’onglet).'
+const INVALID_ENCODING = 'Fichier binaire ou encodage UTF-8 invalide : édition refusée.'
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 const TOO_BIG = `Fichier trop gros (plus de ${MAX_FILE_MIB} Mio).`
 
@@ -34,8 +35,12 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
     try {
       const buffer = await readWithinLimit(file)
       const fingerprint = sha256(buffer)
-      if (buffer.subarray(0, BINARY_SAMPLE_BYTES).includes(0)) return { binary: true, content: '', fingerprint }
-      return { binary: false, content: buffer.toString('utf8'), fingerprint }
+      try {
+        if (buffer.includes(0)) throw new Error(INVALID_ENCODING)
+        return { binary: false, content: utf8Decoder.decode(buffer), fingerprint }
+      } catch {
+        return { binary: true, content: '', fingerprint }
+      }
     } finally {
       await file.close()
     }
@@ -53,7 +58,14 @@ export async function writeWorktreeFile(
     const file = await openRegular(fullPath, constants.O_RDONLY)
     let tempPath: string | undefined
     try {
-      if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
+      const current = await readWithinLimit(file)
+      if (sha256(current) !== fingerprint) throw new Error(CHANGED_ON_DISK)
+      try {
+        if (current.includes(0)) throw new Error(INVALID_ENCODING)
+        utf8Decoder.decode(current)
+      } catch {
+        throw new Error(INVALID_ENCODING)
+      }
       const mode = (await file.stat()).mode & 0o7777
       tempPath = `${fullPath}.${randomUUID()}.tmp`
       const temp = await open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode)
