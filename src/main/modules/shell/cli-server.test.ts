@@ -7,10 +7,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentSession, PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
+import { addLink } from '../projects/workspace-links'
 import { createTasks } from '../orchestration/tasks'
 import { CliForbiddenError } from './cli-errors'
 import { CliInvalidRequestError, CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
 import { migrate } from './db'
+import { MAX_LINK_URL_LENGTH } from '../../../shared/workspace-link'
 import { migrations } from './migrations'
 import { createAgentQueue } from '../orchestration/agent-queue'
 
@@ -209,6 +211,34 @@ it('abandonne l’attente quand le client se déconnecte', async () => {
 const send = (timeoutSeconds?: number, signal?: AbortSignal) =>
   handle()({ command: 'sessions.send', sessionId: 's1', message: 'suite', ...(timeoutSeconds && { timeoutSeconds }) }, signal)
 const sent = (status: PromptSendResult['status']) => queue.sendMany.mockResolvedValue([{ sessionId: 's1', status }])
+
+it('retrouve les worktrees liés à une URL de PR, et refuse une URL hors GitHub', async () => {
+  const { id: projectId } = await addProject(db, repo)
+  const url = 'https://github.com/o/r/pull/12'
+  await addLink(db, { projectId, path: repo, url })
+  await expect(handle()({ command: 'worktrees.find', url: `${url}/files` }))
+    .resolves.toEqual([{ projectId, path: repo, branch: 'main', main: true, url }])
+  await expect(handle()({ command: 'worktrees.find', url: 'https://github.com/o/r/pull/13' })).resolves.toEqual([])
+  await expect(handle()({ command: 'worktrees.find', url: 'https://example.com/o/r/pull/12' }))
+    .rejects.toThrow(CliInvalidRequestError)
+})
+
+it('refuse une URL plus longue que la limite des liens', async () => {
+  const url = `https://github.com/o/r/pull/12/${'a'.repeat(MAX_LINK_URL_LENGTH)}`
+  await expect(handle()({ command: 'worktrees.find', url })).rejects.toThrow(CliInvalidRequestError)
+})
+
+it('retrouve tous les worktrees liés à la même URL', async () => {
+  const { id: projectId } = await addProject(db, repo)
+  const second = join(dir, 'essai')
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'essai', second], { cwd: repo })
+  const url = 'https://github.com/o/r/issues/3'
+  for (const path of [repo, second]) await addLink(db, { projectId, path, url })
+  await expect(handle()({ command: 'worktrees.find', url })).resolves.toEqual([
+    expect.objectContaining({ path: repo, url }),
+    expect.objectContaining({ path: second, url }),
+  ])
+})
 
 it('liste les seules sessions d’agent ouvertes', async () => {
   const insert = db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/wt', 'done', 1, 1)")

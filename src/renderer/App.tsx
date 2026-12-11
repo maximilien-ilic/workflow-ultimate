@@ -9,7 +9,7 @@ import { ProjectAudit } from './modules/projects/ProjectAudit'
 import { ProjectInit } from './modules/projects/ProjectInit'
 import { ProjectNew } from './modules/projects/ProjectNew'
 import { ProjectTemplate } from './modules/projects/ProjectTemplate'
-import { useWorkspace, workspaceChoices } from './modules/projects/workspace'
+import { linkChoices, useWorkspace, workspaceChoices } from './modules/projects/workspace'
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
@@ -116,8 +116,9 @@ export function App() {
     showBrowser()
   }, [groups, select, showBrowser])
   const discoverCommands = useCallback(async () => {
-    const targets = workspaceChoices(groups).map(({ key, path, projectId, title }) => ({
-      id: encodeURIComponent(key),
+    const links = await window.wu.invoke('worktrees:links', {})
+    const targets = [...workspaceChoices(groups), ...linkChoices(groups, links)].map(({ id, key, path, projectId, title }) => ({
+      id: encodeURIComponent(id ?? key),
       title,
       run() {
         expand(projectId, true)
