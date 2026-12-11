@@ -55,6 +55,7 @@ export const browserStore = {
   },
   version: () => revision,
   tabsOf: (cwd: string) => tabs.filter((tab) => tab.cwd === cwd),
+  has: (tabId: string) => tabs.some((tab) => tab.id === tabId),
   activeOf: (cwd: string) => tabs.find((tab) => tab.id === active.get(cwd)),
   newTab: (cwd: string, projectId: string) => addTab(cwd, projectId, ''),
   open(cwd: string, projectId: string, url: string) {
