@@ -247,3 +247,25 @@ it('libère la porte en envoi même si son entrée a déjà quitté la file avan
   await expect(gates.decide({ id: 1, option: 0 })).rejects.toThrow()
   expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('retiré') as string })])
 })
+
+it('au démarrage, garde un prompt de même texte mis en file pour une autre session', async () => {
+  const { states, queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  const [entry] = queue.list()
+  states.set('libre', 'working')
+  queue.add('libre', entry!.body)
+  const restarted = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  expect(queue.list()).toEqual([expect.objectContaining({ sessionId: 'libre', body: entry!.body })])
+  expect(restarted.list()).toHaveLength(1)
+})
+
+it('au démarrage, ne retire que l’entrée du choix quand la même session a un prompt indépendant de même texte', async () => {
+  const { queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  const [entry] = queue.list()
+  queue.add('s1', entry!.body)
+  const restarted = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  expect(queue.list()).toEqual([expect.objectContaining({ sessionId: 's1', body: entry!.body })])
+  expect(queue.list()[0]!.id).not.toBe(entry!.id)
+  expect(restarted.list()).toHaveLength(1)
+})

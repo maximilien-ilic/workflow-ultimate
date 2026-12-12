@@ -37,10 +37,13 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
   // Un envoi interrompu par l'arrêt de l'appli rend la porte à l'humain.
   // shortcut: livraison au moins une fois ; si l'appli s'arrête entre la remise du prompt et l'état decided, la porte se rouvre et le choix peut être renvoyé une seconde fois. À revoir si les sessions survivent aux redémarrages.
   // Leur entrée persistée quitte la file : sinon la reprise de la session la collerait en plus du nouveau choix.
-  const interrupted = db.prepare("SELECT id, question, choice FROM decision_gates WHERE status = 'sending'")
-    .all() as { id: number; question: string; choice: string }[]
-  for (const { id, question, choice } of interrupted)
-    db.prepare('DELETE FROM agent_prompt_queue WHERE body = ?').run(promptFor(id, question, choice))
+  // Sans lien persisté vers l'entrée, on en retire une seule de ce texte, dans une session du worker : un prompt
+  // indépendant identique survit, et retirer l'un ou l'autre de deux textes identiques revient au même.
+  const interrupted = db.prepare("SELECT id, worker_id AS workerId, question, choice FROM decision_gates WHERE status = 'sending'")
+    .all() as { id: number; workerId: number; question: string; choice: string }[]
+  for (const { id, workerId, question, choice } of interrupted)
+    db.prepare(`DELETE FROM agent_prompt_queue WHERE id = (SELECT MIN(id) FROM agent_prompt_queue WHERE body = ?
+      AND session_id IN (SELECT session_id FROM worker_attempts WHERE worker_id = ?))`).run(promptFor(id, question, choice), workerId)
   db.prepare("UPDATE decision_gates SET status = 'open', choice = NULL WHERE status = 'sending'").run()
   // Motif de la reprise d'une porte dont le choix mis en file n'a pas été remis ; perdu au redémarrage.
   const reasons = new Map<number, string>()
