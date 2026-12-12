@@ -1136,6 +1136,17 @@ describe('hooks désactivés par projet', () => {
     expect(appendNotice).toHaveBeenLastCalledWith(expect.any(String), expect.stringContaining('SessionStart'))
     expect(writeConfirmed).not.toHaveBeenCalled()
   })
+
+  it('suit les tours après un collage manuel quand seul SessionStart est désactivé', async () => {
+    disabledHooks.mockResolvedValue(['SessionStart'])
+    const session = (await start('claude-code', 'Corriger le bug')) as { id: string; state: string }
+    expect(session.state).toBe('starting')
+    const hook = { agent: 'claude-code' as const, sessionId: session.id, ts: Date.now() }
+    agents.onSocketEvent({ ...hook, event: { type: 'prompt-submitted' } })
+    expect(db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(session.id)).toEqual({ state: 'working' })
+    agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+    expect(db.prepare('SELECT state FROM agent_sessions WHERE id = ?').get(session.id)).toEqual({ state: 'done' })
+  })
 })
 
 describe('compte choisi au lancement', () => {

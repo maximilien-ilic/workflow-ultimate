@@ -251,7 +251,8 @@ export function registerAgentHandlers(
 
   function reportUnsentPrompt(sessionId: string, text: string, reason: string) {
     if (!live.has(sessionId)) return
-    apply(sessionId, { type: 'error' })
+    // Sans SessionStart, les autres hooks suivent le collage manuel : la session reste « starting ».
+    if (reason !== PROMPT_SESSION_START_OFF) apply(sessionId, { type: 'error' })
     showUnsentPrompt(sessionId, text, reason)
   }
 
