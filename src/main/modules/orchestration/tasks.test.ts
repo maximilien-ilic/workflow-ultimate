@@ -118,3 +118,23 @@ it('préserve l’erreur d’insertion si SQLite a déjà annulé la transaction
     { title: 'Annulée', body: '', size: 'small' },
   ])).toThrow('insertion annulée')
 })
+
+function addGate(taskId: number, status: string): void {
+  db.prepare("INSERT INTO workers (id, project_id, task_id, agent, branch, worktree_path, created_at) VALUES (?, ?, ?, 'codex', 'b', '/w', 0)")
+    .run(taskId, PROJECT, taskId)
+  db.prepare("INSERT INTO decision_gates (worker_id, question, options, status, created_at) VALUES (?, 'Q', '[]', ?, 0)").run(taskId, status)
+}
+
+it.each(['open', 'sending'])('refuse revue et terminé tant qu’une porte est %s, sans bloquer une autre tâche', (gate) => {
+  const tasks = createTasks(db)
+  const blocked = tasks.create(PROJECT, { title: 'Bloquée', body: '' })
+  const free = tasks.create(PROJECT, { title: 'Libre', body: '' })
+  addGate(blocked.id, gate)
+  expect(() => tasks.move(PROJECT, blocked.id, 'done')).toThrow(/porte/)
+  expect(() => tasks.move(PROJECT, blocked.id, 'review')).toThrow(/porte/)
+  tasks.move(PROJECT, blocked.id, 'doing')
+  tasks.move(PROJECT, free.id, 'done')
+  db.prepare("UPDATE decision_gates SET status = 'decided'").run()
+  tasks.move(PROJECT, blocked.id, 'done')
+  expect(tasks.list(PROJECT).map((t) => t.status)).toEqual(['done', 'done'])
+})
