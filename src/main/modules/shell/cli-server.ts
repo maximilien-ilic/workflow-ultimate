@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Socket } from 'node:net'
+import { access } from 'node:fs/promises'
 import { z } from 'zod'
 import { maxAgentPromptLength, maxGateOptionLength, maxGateOptions, maxRunMessageLength, minGateOptions, type AgentSession, type Project, type Task } from '../../../shared/ipc'
 import type { AgentSessions } from '../agents/sessions'
@@ -175,7 +176,10 @@ async function linkedWorktrees(db: DatabaseSync, input: string) {
   if (!url) throw new CliInvalidRequestError(LINK_URL_ERROR)
   const paths = linkedPaths(db, url)
   const worktrees = await worktreesOf(listProjects(db), false)
-  return worktrees.filter(({ path }) => paths.has(path)).map((worktree) => ({ ...worktree, url }))
+  // Git garde un worktree déplacé en `prunable` jusqu'au nettoyage : le lien reste, mais le chemin n'est pas rendu.
+  const present = await Promise.all(worktrees.filter(({ path }) => paths.has(path)).map(async (worktree) =>
+    (await access(worktree.path).then(() => true, () => false)) ? [{ ...worktree, url }] : []))
+  return present.flat()
 }
 
 export function cliHandlers(db: DatabaseSync, { terminals, agents, queue, browser, runs, gates }: CliSources): CliHandler {
