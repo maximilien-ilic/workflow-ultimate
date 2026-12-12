@@ -15,7 +15,8 @@ const MESSAGE_EMPTY = 'Saisissez une adresse : les serveurs locaux et les adress
 const MESSAGE_PICKING = 'Cliquez un élément de la page (Échap pour annuler).'
 const MESSAGE_INVALID = 'Adresse invalide : seules les adresses http et https s’ouvrent ici.'
 
-const tabLabel = (tab: BrowserTab) => tab.title || tab.url || 'Nouvel onglet'
+const tabAddress = (tab: BrowserTab) => tab.failure?.url || tab.pageUrl || tab.url
+const tabLabel = (tab: BrowserTab) => tab.title || tabAddress(tab) || 'Nouvel onglet'
 
 // La vue web est une vue native posée par le main sur cette zone : on lui envoie ses bornes.
 function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: string | null, projectId: string | null) {
@@ -73,7 +74,8 @@ export function BrowserView({ active, onOpen, selection, groups }: {
   const projectId = selection?.project.id
   const tabs = cwd && projectId ? browserStore.tabsOf(cwd, projectId) : []
   const tab = cwd && projectId ? browserStore.activeOf(cwd, projectId) : undefined
-  const shown = active && !overlayOpen && tab?.url ? tab : undefined
+  const address = tab ? tabAddress(tab) : undefined
+  const shown = active && !overlayOpen && tab?.pageUrl ? tab : undefined
   usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
   const pick = useElementPick(tab, shown?.id)
   const command = (name: (typeof browserCommands)[number]) =>
@@ -93,7 +95,7 @@ export function BrowserView({ active, onOpen, selection, groups }: {
       {!selection || !cwd ? <p className="browser-message">{MESSAGE_NO_WORKTREE}</p> : <>
         <nav className="browser-tabs" aria-label="Onglets du navigateur">
           {tabs.map((each) => (
-            <Button key={each.id} title={each.url} aria-pressed={each.id === tab?.id}
+            <Button key={each.id} title={tabAddress(each)} aria-pressed={each.id === tab?.id}
               onClick={() => browserStore.select(cwd, each.id)}>{tabLabel(each)}</Button>
           ))}
           <Button aria-label="Nouvel onglet" title="Nouvel onglet"
@@ -101,7 +103,7 @@ export function BrowserView({ active, onOpen, selection, groups }: {
             <Plus aria-hidden="true" size={iconSize.small} />
           </Button>
         </nav>
-        <form key={`${tab?.id}:${tab?.url}`} className="browser-toolbar" onSubmit={submit}>
+        <form key={`${tab?.id}:${tab?.url}:${address}`} className="browser-toolbar" onSubmit={submit}>
           <Button aria-label="Page précédente" disabled={!tab?.canGoBack}
             onClick={() => command('back')}>
             <ArrowLeft aria-hidden="true" size={iconSize.small} />
@@ -110,15 +112,15 @@ export function BrowserView({ active, onOpen, selection, groups }: {
             onClick={() => command('forward')}>
             <ArrowRight aria-hidden="true" size={iconSize.small} />
           </Button>
-          <Button aria-label="Recharger" disabled={!tab?.url}
+          <Button aria-label="Recharger" disabled={!tab?.pageUrl}
             onClick={() => command('reload')}>
             <RotateCw aria-hidden="true" size={iconSize.small} />
           </Button>
-          <Input name="address" aria-label="Adresse" defaultValue={tab?.url} placeholder="localhost:5173"
+          <Input name="address" aria-label="Adresse" defaultValue={address} placeholder="localhost:5173"
             spellCheck={false} autoComplete="off" />
           <Button type="submit">Ouvrir</Button>
           <Button aria-label="Annoter un élément" title="Annoter un élément de la page" aria-pressed={pick.picking}
-            disabled={!tab?.url} onClick={pick.toggle}>
+            disabled={!tab?.pageUrl} onClick={pick.toggle}>
             <MessageSquarePlus aria-hidden="true" size={iconSize.small} />
           </Button>
           <Button aria-label="Fermer l’onglet" disabled={!tab} onClick={() => tab && browserStore.close(tab.id)}>
@@ -131,6 +133,12 @@ export function BrowserView({ active, onOpen, selection, groups }: {
             <span>Navigation bloquée vers <strong>{tab.blocked}</strong></span>
             <Button onClick={() => browserStore.navigate(tab.id, tab.blocked!)}>Ouvrir ici</Button>
           </p>
+        )}
+        {tab?.failure && (
+          <div className="browser-failure shell-error" role="alert">
+            <span>Impossible de charger <strong>{tab.failure.url}</strong>{tab.failure.code && ` (${tab.failure.code})`}</span>
+            <Button onClick={() => browserStore.navigate(tab.id, tab.failure!.url)}>Réessayer</Button>
+          </div>
         )}
         {(pick.picking || pick.status) && (
           <p className="browser-message" role="status">{pick.picking ? MESSAGE_PICKING : pick.status}</p>

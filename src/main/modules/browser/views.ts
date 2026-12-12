@@ -18,6 +18,8 @@ export type BrowserTabs = {
 // pour la mise en page, les clics et les captures.
 const HIDDEN_VIEWPORT = { x: 0, y: 0, width: 1280, height: 800 }
 
+const ERR_ABORTED = -3
+
 const lockedPartitions = new Set<string>()
 
 // Une session persistante par projet : cookies et stockage ne passent pas d'un projet à l'autre.
@@ -55,14 +57,19 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     }
     contents.on('will-frame-navigate', guard)
     contents.on('will-redirect', guard)
-    const report = () => send({
-      type: 'page',
-      tabId,
-      url: contents.getURL(),
-      title: contents.getTitle(),
+    const history = () => ({
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
     })
+    let failed = false
+    const report = () => {
+      if (failed) return
+      send({ type: 'page', tabId, url: contents.getURL(), title: contents.getTitle(), ...history() })
+    }
+    const committed = () => {
+      failed = false
+      report()
+    }
     // Une page web qui a le focus garde le clavier : les raccourcis de l'appli sont rejoués dans le renderer.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !relaysToApp(input)) return
@@ -71,8 +78,16 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
       const { key, code, control, alt, shift, meta } = input
       send({ type: 'key', tabId, key, code, control, alt, shift, meta })
     })
-    contents.on('did-navigate', report)
-    contents.on('did-navigate-in-page', report)
+    contents.on('did-navigate', committed)
+    contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+      if (isMainFrame) committed()
+    })
+    contents.on('did-fail-load', (_event, errorCode, code, url, isMainFrame) => {
+      // Chromium annule les navigations remplacées avec ERR_ABORTED.
+      if (!isMainFrame || errorCode === ERR_ABORTED) return
+      failed = true
+      send({ type: 'failed', tabId, url, code, ...history() })
+    })
     contents.on('page-title-updated', report)
     view.setVisible(false)
     view.setBounds(HIDDEN_VIEWPORT)
@@ -105,7 +120,7 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     const tab = tabs.has(tabId) ? owned({ tabId, projectId }) : createTab(tabId, projectId)
     if (!tab) return null
     tab.openedOrigins.add(new URL(url).origin)
-    // shortcut: un échec de chargement laisse la page vide, afficher l'erreur si le cas gêne.
+    // Les échecs de navigation sont signalés par did-fail-load.
     tab.view.webContents.loadURL(url).catch(() => {})
     return null
   })

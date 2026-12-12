@@ -112,6 +112,76 @@ test('le navigateur intégré ouvre les serveurs locaux dans des vues sandboxée
   }
 })
 
+test('un serveur arrêté affiche son erreur et peut être rouvert dans le même onglet', async ({ profileDir }) => {
+  let slowStarted = false
+  let disconnect = false
+  const server = createServer((request, response) => {
+    if (request.url === '/lent') {
+      slowStarted = true
+      return
+    }
+    if (request.url === '/coupure' && disconnect) {
+      response.destroy()
+      return
+    }
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    response.end('<title>Serveur local</title>')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  const origin = `http://127.0.0.1:${port}`
+  await new Promise<void>((done) => server.close(() => done()))
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await openFromTerminal(page, repo, `${origin}/`)
+    const browser = page.getByRole('region', { name: 'Navigateur' })
+    const address = browser.getByRole('textbox', { name: 'Adresse' })
+    const alert = browser.getByRole('alert')
+    const back = browser.getByRole('button', { name: 'Page précédente' })
+    await expect(alert).toContainText(`Impossible de charger ${origin}/`)
+    await expect(alert).toContainText('ERR_CONNECTION_REFUSED')
+    await expect(address).toHaveValue(`${origin}/`)
+    await expect(back).toBeDisabled()
+    await expect(browser.getByRole('button', { name: 'Recharger' })).toBeDisabled()
+    await expect.poll(() => visibleViews(app)).toBe(0)
+
+    await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))
+    await browser.getByRole('button', { name: 'Réessayer' }).click()
+    await expect(browser.getByRole('button', { name: 'Serveur local' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(alert).toHaveCount(0)
+    await expect.poll(() => visibleViews(app)).toBe(1)
+
+    const submit = async (path: string) => {
+      await address.fill(`${origin}${path}`)
+      await browser.getByRole('button', { name: 'Ouvrir', exact: true }).click()
+    }
+    await submit('/lent')
+    await expect.poll(() => slowStarted).toBe(true)
+    await expect(address).toHaveValue(`${origin}/`)
+    await submit('/rapide')
+    await expect(address).toHaveValue(`${origin}/rapide`)
+    await expect(alert).toHaveCount(0)
+
+    disconnect = true
+    await submit('/coupure')
+    await expect(alert).toContainText(`Impossible de charger ${origin}/coupure`)
+    await expect(address).toHaveValue(`${origin}/coupure`)
+    await expect(browser.getByRole('button', { name: 'Serveur local' })).toHaveCount(0)
+    await back.click()
+    await expect(address).toHaveValue(`${origin}/rapide`)
+    await expect(alert).toHaveCount(0)
+  } finally {
+    await app.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('supprimer puis réajouter un projet ferme ses onglets et utilise une nouvelle session', async ({ profileDir }) => {
   const projectPath = join(profileDir, 'readded')
   execFileSync('git', ['init', '-q', projectPath])
