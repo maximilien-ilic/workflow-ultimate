@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { app, type WebContents } from 'electron'
 import type { AgentHookId } from '../../../shared/agent-hooks'
 import type { QuotaWindow } from '../../../shared/credits'
+import type { AgentAccounts } from '../../../shared/settings'
 import type { AgentActivity, AgentEvent, AgentSession, AgentState, IpcRequest } from '../../../shared/ipc'
 import { readVisionContext } from '../projects/mission-file'
 import { assertNotRestoring, canonicalPath, isRestoring } from '../projects/worktree-busy'
@@ -40,6 +41,7 @@ type Live = {
 
 const NOT_AVAILABLE = 'Le message doit être envoyé à un agent disponible dans ce worktree.'
 const CODEX_NOTIFY_GRACE_MS = 2500
+const ACCOUNT_REMOVED = 'Le compte de cette session a été supprimé : reprise impossible.'
 
 const activityTimeout: Record<AgentActivity, number> = {
   code: 60_000,
@@ -121,6 +123,8 @@ export function registerAgentHandlers(
     disabledHooks?: (cwd: string) => Promise<readonly AgentHookId[]>
     // Dossier de config d'un compte déclaré (CLAUDE_CONFIG_DIR ou CODEX_HOME) ; lève une erreur pour un compte inconnu.
     accountEnv?: (agent: AgentKind, account: string) => Record<string, string>
+    // Comptes déclarés : les sessions d'un compte supprimé ne sont plus reprenables. Absent : aucun filtre.
+    accounts?: () => AgentAccounts
     onStateChange?: (session: AgentSession) => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
@@ -451,6 +455,7 @@ export function registerAgentHandlers(
   const resume: AgentSessions['resume'] = (sessionId, request, owner) => {
     const saved = row(sessionId)
     if (!saved) throw new Error(`Session ${sessionId} inconnue`)
+    if (!accountDeclared(saved)) throw new Error(ACCOUNT_REMOVED)
     return launch(saved, true, request, owner)
   }
 
@@ -462,12 +467,27 @@ export function registerAgentHandlers(
     ),
   )
 
+  function accountDeclared({ agent, account }: Identity): boolean {
+    const accounts = opts.accounts?.()
+    return !account || !accounts || accounts[agent].some(({ id }) => id === account)
+  }
+
+  // Paires [agent, compte] déclarées, filtrées en SQL avant la limite ; null quand aucun filtre n'est fourni.
+  function declaredPairs(): string | null {
+    const accounts = opts.accounts?.()
+    if (!accounts) return null
+    return JSON.stringify(Object.entries(accounts).flatMap(([agent, list]) => list.map(({ id }) => [agent, id])))
+  }
+
   handle('agents:resumable', ({ sessionId }) =>
     (db.prepare(`
       SELECT * FROM agent_sessions
       WHERE (agent = 'claude-code' OR external_id IS NOT NULL) AND (?1 IS NULL OR id = ?1)
+        AND (account IS NULL OR ?2 IS NULL OR EXISTS (
+          SELECT 1 FROM json_each(?2) WHERE value ->> 0 = agent AND value ->> 1 = account
+        ))
       ORDER BY updated_at DESC LIMIT 200
-    `).all(sessionId ?? null) as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
+    `).all(sessionId ?? null, declaredPairs()) as Row[]).filter(({ id }) => !live.has(id)).map(toSession),
   )
 
   function reviewRecipient(sessionId: string, cwd: string, owner: WebContents) {

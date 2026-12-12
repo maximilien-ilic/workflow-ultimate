@@ -42,7 +42,7 @@ import { registerTerminalHandlers } from './modules/terminals/ipc'
 import { registerTerminalHistory } from './modules/terminals/history'
 import { registerSessionSearch } from './modules/palette/ipc'
 import { startPtyHost } from './modules/terminals/pty-host'
-import { readNtfySettings, readReminders, registerSettings } from './modules/shell/settings'
+import { readAgentAccounts, readNtfySettings, readReminders, registerSettings } from './modules/shell/settings'
 import { registerKdePalette } from './modules/shell/kde-palette'
 import { registerSingleInstance, runStartupAction } from './modules/shell/single-instance'
 import { parseCli, runCli, type CliInvocation } from './modules/shell/cli'
@@ -151,6 +151,7 @@ async function startWhenReady(): Promise<void> {
     memory: registerMemory(db),
     disabledHooks: projectHooks(db),
     accountEnv,
+    accounts: readAgentAccounts,
     captureCheckpoint: async (sessionId) => {
       const worktreePath = await checkpointAfterTurn(db, sessionId)
       if (worktreePath && !window.isDestroyed()) window.webContents.send('checkpoints:changed', worktreePath)
