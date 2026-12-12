@@ -146,6 +146,25 @@ describe('vues du navigateur intégré', () => {
     })
   })
 
+  it('signale seulement les échecs de navigation principale qui ne sont pas des annulations', async () => {
+    await open('http://localhost:3000/')
+    const failure = views[0]!.webContents.listeners.get('did-fail-load')!
+    const url = 'http://localhost:3001/'
+    failure({} as never, -102 as never, 'ERR_CONNECTION_REFUSED' as never, url as never, false as never)
+    failure({} as never, -3 as never, 'ERR_ABORTED' as never, url as never, true as never)
+    expect(send).not.toHaveBeenCalled()
+    failure({} as never, -102 as never, 'ERR_CONNECTION_REFUSED' as never, url as never, true as never)
+    expect(send).toHaveBeenLastCalledWith('browser:event', {
+      type: 'failed', tabId, url, code: 'ERR_CONNECTION_REFUSED', canGoBack: false, canGoForward: false,
+    })
+    send.mockClear()
+    const { listeners } = views[0]!.webContents
+    listeners.get('page-title-updated')!()
+    expect(send).not.toHaveBeenCalled()
+    listeners.get('did-navigate')!()
+    expect(send).toHaveBeenLastCalledWith('browser:event', expect.objectContaining({ type: 'page', tabId }))
+  })
+
   it('ferme la vue de l’onglet', async () => {
     await open('http://localhost:3000/')
     await invoke('browser:close', { tabId, projectId })

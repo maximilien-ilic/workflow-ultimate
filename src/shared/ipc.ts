@@ -820,6 +820,7 @@ export type PickedElement = { ref: number; url: string; selector: string; text: 
 export type BrowserEvent =
   | { type: 'page'; tabId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean }
   | { type: 'blocked'; tabId: string; url: string }
+  | { type: 'failed'; tabId: string; url: string; code: string; canGoBack: boolean; canGoForward: boolean }
   // Onglet ouvert par un agent (CLI browser open) dans son worktree.
   | { type: 'opened'; tabId: string; projectId: string; cwd: string; url: string }
   // Raccourci de l'appli tapé dans la page web, rejoué dans le renderer.

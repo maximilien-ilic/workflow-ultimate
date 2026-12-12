@@ -7,7 +7,7 @@
   padding: 10px;
 }
 .browser-view[hidden] { display: none; }
-.browser-tabs, .browser-toolbar, .browser-blocked {
+.browser-tabs, .browser-toolbar, .browser-blocked, .browser-failure {
   display: flex;
   flex: none;
   gap: 4px;
@@ -23,8 +23,9 @@
 }
 .browser-tabs > [aria-pressed='true'] { border-color: var(--accent); }
 .browser-toolbar input { flex: 1; min-width: 0; }
-.browser-blocked { justify-content: space-between; color: var(--warn); }
-.browser-blocked strong { overflow-wrap: anywhere; }
+.browser-blocked, .browser-failure { justify-content: space-between; }
+.browser-blocked { color: var(--warn); }
+.browser-blocked strong, .browser-failure strong { overflow-wrap: anywhere; }
 .browser-toolbar > [aria-pressed='true'] { border-color: var(--accent); }
 .browser-note { display: flex; flex: none; flex-direction: column; gap: 4px; }
 .browser-note code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

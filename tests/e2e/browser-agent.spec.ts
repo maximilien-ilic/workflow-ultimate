@@ -55,7 +55,7 @@ async function startAgent(profileDir: string) {
     await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
     await expect.poll(() => (existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8') : ''), { timeout: 30_000 }).not.toBe('')
     sessionId = readFileSync(sessionFile, 'utf8')
-    return { app, page, origin, cli, json, alpha: alpha!, beta: beta!, close }
+    return { app, page, origin, cli, json, alpha: alpha!, beta: beta!, close, server }
   } catch (error) {
     await close()
     throw error
@@ -146,6 +146,22 @@ test('browser eval n’ouvre aucune fenêtre avec window.open', async ({ profile
     expect(await contentsCount()).toBe(before)
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
     expect(await json('tabs')).toEqual([{ tabId, url: `${origin}/`, title: 'Formulaire' }])
+  } finally {
+    await close()
+  }
+})
+
+
+test('un échec de browser open est visible dans l’onglet créé par la CLI', async ({ profileDir }) => {
+  const { page, origin, json, close, server } = await startAgent(profileDir)
+  try {
+    await new Promise<void>((done) => server.close(() => done()))
+    const url = `${origin}/indisponible`
+    const browser = await showAgentBrowser(page, join(profileDir, 'alpha'))
+    expect(await json('open', url)).toMatchObject({ tabId: expect.any(String), loaded: false })
+    await expect(browser.getByRole('button', { name: url })).toHaveAttribute('aria-pressed', 'true')
+    await expect(browser.getByRole('alert')).toContainText(`Impossible de charger ${url}`)
+    await expect(browser.getByRole('button', { name: 'Réessayer' })).toBeVisible()
   } finally {
     await close()
   }
