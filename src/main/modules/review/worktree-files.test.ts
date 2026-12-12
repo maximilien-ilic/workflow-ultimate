@@ -135,6 +135,15 @@ it('préserve le mode et renvoie l’empreinte des octets enregistrés', async (
   expect((await import('node:fs')).statSync(path).mode & 0o777).toBe(mode)
 })
 
+it('refuse d’enregistrer un fichier en lecture seule, sans le toucher', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  chmodSync(path, 0o444)
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', sha256('const a = 1\n'))).rejects.toThrow('lecture seule')
+  expect(readFileSync(path, 'utf8')).toBe('const a = 1\n')
+  expect((await import('node:fs')).statSync(path).mode & 0o777).toBe(0o444)
+  expect(readdirSync(join(repo, 'src'))).toEqual(['a.ts'])
+})
+
 it('refuse un contenu trop gros', async () => {
   await expect(writeWorktreeFile(repo, 'src/a.ts', 'x'.repeat(2 * 1024 * 1024 + 1), sha256('const a = 1\n'))).rejects.toThrow('trop gros')
 })

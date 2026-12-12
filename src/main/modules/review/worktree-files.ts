@@ -9,6 +9,7 @@ const INVALID_ENCODING = 'Fichier binaire ou encodage UTF-8 invalide : édition 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 const TOO_BIG = `Fichier trop gros (plus de ${MAX_FILE_MIB} Mio).`
+const READ_ONLY = 'Fichier en lecture seule : enregistrement refusé.'
 
 // Ouvre sans suivre de lien symbolique et refuse tout ce qui n'est pas un fichier ordinaire ou trop gros.
 // La taille est lue sur le descripteur ouvert : le fichier a pu grossir depuis son affichage.
@@ -67,7 +68,10 @@ export async function writeWorktreeFile(
 ): Promise<{ fingerprint: string }> {
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`Contenu trop gros (plus de ${MAX_FILE_MIB} Mio).`)
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
-    const file = await openRegular(fullPath, constants.O_RDONLY)
+    // O_RDWR fait refuser par le noyau un fichier que l'utilisateur ne peut pas écrire, que rename remplacerait sinon.
+    const file = await openRegular(fullPath, constants.O_RDWR).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === 'EACCES' || error.code === 'EPERM' ? new Error(READ_ONLY) : error
+    })
     let tempPath: string | undefined
     try {
       const current = await readWithinLimit(file)
