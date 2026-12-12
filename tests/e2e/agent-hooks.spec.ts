@@ -77,3 +77,35 @@ test('un hook désactivé pour un projet n’est plus injecté, sans toucher à 
     await app.close()
   }
 })
+
+test('les projets homonymes sont identifiables par leur chemin et gardent leurs hooks séparés', async ({ profileDir }) => {
+  const repos = ['/clients/alpha', '/perso/alpha'].map((path) => {
+    const repo = join(profileDir, path)
+    mkdirSync(repo, { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    return repo
+  })
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    for (const path of repos) await page.evaluate((path) => window.wu.invoke('projects:add', { path }), path)
+    await page.reload()
+
+    const dialog = await openHooks(page)
+    const project = dialog.getByLabel('Projet')
+    const firstLabel = `alpha — ${repos[0]}`
+    const secondLabel = `alpha — ${repos[1]}`
+    await project.selectOption({ label: firstLabel })
+    const stop = dialog.getByRole('checkbox', { name: 'Claude Code · Stop' })
+    await expect(stop).toBeChecked()
+    await stop.click()
+    await expect(stop).not.toBeChecked()
+
+    await project.selectOption({ label: secondLabel })
+    await expect(dialog.getByRole('checkbox', { name: 'Claude Code · Stop' })).toBeChecked()
+    await project.selectOption({ label: firstLabel })
+    await expect(dialog.getByRole('checkbox', { name: 'Claude Code · Stop' })).not.toBeChecked()
+  } finally {
+    await app.close()
+  }
+})
