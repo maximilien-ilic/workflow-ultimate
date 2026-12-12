@@ -4,7 +4,7 @@ import type { AgentSession } from '../../../shared/ipc'
 import { ACCOUNT_NAME_MAX_LENGTH } from '../../../shared/settings'
 import { registerCommand } from '../palette/commands'
 import { Button, Input } from '../shell/design-primitives'
-import { accountChoice, setAccounts, useAccounts } from './account-store'
+import { accountChoice, saveAccounts, useAccounts } from './account-store'
 
 const agents: AgentSession['agent'][] = ['claude-code', 'codex']
 type Removal = { agent: AgentSession['agent']; id: string; name: string }
@@ -29,11 +29,7 @@ export function AccountSettings() {
 
   async function save(request: Promise<typeof accounts>) {
     setError('')
-    try {
-      setAccounts(await request)
-    } catch (cause) {
-      setError((cause as Error).message || 'Enregistrement impossible.')
-    }
+    setError(await saveAccounts(request))
   }
 
   function remove({ agent, id }: Removal) {

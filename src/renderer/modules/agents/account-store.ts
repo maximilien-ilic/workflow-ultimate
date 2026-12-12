@@ -12,9 +12,22 @@ export function setAccounts(next: AgentAccounts): void {
   listeners.forEach((listener) => listener())
 }
 
+export const currentAccounts = () => accounts
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+// Un rejet peut venir après une écriture déjà faite (dossier non effacé) : on relit la liste du processus principal.
+export async function saveAccounts(request: Promise<AgentAccounts>): Promise<string> {
+  try {
+    setAccounts(await request)
+    return ''
+  } catch (cause) {
+    await window.wu.invoke('agents:accounts', {}).then(setAccounts, () => {})
+    return (cause as Error).message || 'Enregistrement impossible.'
+  }
 }
 
 export function useAccounts(): AgentAccounts {
