@@ -580,6 +580,8 @@ export type RunMessage = {
   status: RunMessageStatus
   answer: string | null
   answeredBy: 'agent' | 'human' | null
+  // Réponse tardive enregistrée mais refusée par la file de prompts (worker demandeur arrêté).
+  undelivered?: true
   createdAt: number
 }
 export type Run = { id: number; title: string; workerIds: number[]; messages: RunMessage[] }

@@ -126,6 +126,28 @@ it('livre la réponse tardive par la file de prompts, nettoyée et encadrée com
     '\x1b[200~Réponse de l’humain à ta question n°1 : a[201~b[200~[31mc\x1b[201~\r')
 })
 
+it('signale une réponse tardive enregistrée mais refusée par la file, worker demandeur arrêté', async () => {
+  deps.queue = createAgentQueue(db, { liveState: () => undefined, promptable: () => true, writePrompt: vi.fn(async () => {}) }, vi.fn())
+  const runs = withRun()
+  const asked = runs.ask('s1', { to: 'human', question: 'Q ?', timeoutSeconds: 5 })
+  await vi.advanceTimersByTimeAsync(5_000)
+  await asked
+  runs.answer({ messageId: 1, answer: 'tard' })
+  await vi.advanceTimersByTimeAsync(0)
+  const message = runs.list(PROJECT)[0]!.messages[0]!
+  expect(message).toMatchObject({ status: 'answered', answer: 'tard', undelivered: true })
+})
+
+it('ne signale pas de non-livraison quand la file accepte la réponse tardive', async () => {
+  const runs = withRun()
+  const asked = runs.ask('s1', { to: 'human', question: 'Q ?', timeoutSeconds: 5 })
+  await vi.advanceTimersByTimeAsync(5_000)
+  await asked
+  runs.answer({ messageId: 1, answer: 'ok' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(runs.list(PROJECT)[0]!.messages[0]!.undelivered).toBeUndefined()
+})
+
 it('termine l’attente au délai même si l’envoi de la question ne répond jamais', async () => {
   send.mockReturnValueOnce(new Promise(() => {}))
   const runs = withRun()
