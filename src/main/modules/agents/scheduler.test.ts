@@ -57,6 +57,21 @@ it('liste tous les envois en attente au-delà du plafond de l’historique', () 
   expect(scheduler.list()).toEqual([...pending, { ...recent, state: 'cancelled' }])
 })
 
+it('garde visible une exécution active ancienne puis la traite comme close', async () => {
+  const scheduler = make()
+  const active = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Long', runAt: START + 1 })
+  await advance(1)
+  for (let index = 0; index < 50; index++) {
+    scheduler.cancel(scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'Clos', runAt: START + 1000 }).id)
+  }
+
+  expect(scheduler.list()).toHaveLength(51)
+  expect(scheduler.list().some((item) => item.id === active.id)).toBe(true)
+  scheduler.finish(session, 'done')
+  expect(scheduler.list()).toHaveLength(50)
+  expect(scheduler.list().some((item) => item.id === active.id)).toBe(false)
+})
+
 it('note l’échec sans réessayer', async () => {
   send.mockRejectedValue(new Error('agent occupé'))
   const scheduler = make()
