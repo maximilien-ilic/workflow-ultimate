@@ -116,8 +116,9 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     const open = deps.isOpen(attempt.sessionId)
     // Un agent qui a fini son tour reste ouvert : l'arrêter permet de le relancer.
     if (attempt.status !== 'running' && !open) throw new Error('Ce worker ne tourne pas.')
+    const terminalId = open ? terminalOf(attempt.id) : null
     changing.add(id)
-    const closed = open ? closeTerminal(terminalOf(attempt.id)) : Promise.resolve()
+    const closed = terminalId ? closeTerminal(terminalId) : Promise.resolve()
     return closed.then(() => {
       saveAttempt(attempt.id, { status: 'stopped' })
       return list(worker.projectId)

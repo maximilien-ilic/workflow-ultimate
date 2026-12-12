@@ -334,3 +334,11 @@ it('signale l’échec si le terminal lancé pour rien survit à l’arrêt forc
   await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS + WORKER_FORCE_KILL_TIMEOUT_MS)
   await retried
 })
+
+it('ne verrouille pas le worker si le terminal de l’essai est introuvable à l’arrêt', async () => {
+  const { workers, id } = await finishedAndOpen()
+  workers.onExit(terminals[0]!)
+
+  expect(() => workers.stop(id)).toThrow(/introuvable/)
+  expect(() => workers.stop(id)).toThrow(/introuvable/)
+})
