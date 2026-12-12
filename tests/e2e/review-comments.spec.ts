@@ -172,12 +172,13 @@ test('transmet les constats et les commentaires utilisateur ensemble sur demande
   writeFileSync(fakeCodex, `#!/bin/sh
 [ "$1" = exec ] || exit 1
 [ "$2" = --sandbox ] && [ "$3" = read-only ] || exit 2
-[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = '${join(dir, 'codex')}' ] || exit 3
+[ -z "$WU_DEPLOY_TOKEN" ] && [ "$CODEX_HOME" = "$CODEX_EXPECTED_HOME" ] || exit 3
 cat >/dev/null
 printf '%s\\n' '[{"path":"a.txt","line":1,"side":"after","body":"Régression simulée","blocking":true},{"path":"a.txt","line":4,"side":"after","body":"Hors du diff","blocking":false}]'
 `, { mode: 0o700 })
   const app = await _electron.launch(electronOptions(dir, {
     WU_CLAUDE_BIN: resolve('tests/fixtures/fake-agent'), WU_CODEX_BIN: fakeCodex,
+    CODEX_EXPECTED_HOME: join(dir, 'codex'),
     WU_FAKE_AGENT_SCENARIO: 'review', WU_FAKE_AGENT_REVIEW_CAPTURE: capture,
     WU_DEPLOY_TOKEN: 'factice',
   }))
