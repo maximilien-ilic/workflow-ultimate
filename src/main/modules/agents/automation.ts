@@ -73,6 +73,8 @@ export function createAutomation(db: DatabaseSync, { codexBin, accountEnv }: { c
       return scheduler.list()
     })
     handle('schedule:armResume', async ({ sessionId }) => {
+      // Seuil d'activité : pris avant la lecture du quota, sinon une saisie faite pendant l'attente passerait pour antérieure.
+      const createdAt = Date.now()
       const session = db.prepare('SELECT agent, state, account FROM agent_sessions WHERE id = ?').get(sessionId) as
         { agent: CreditsAgent; state: AgentState; account: string | null } | undefined
       if (!session) throw new Error('Session inconnue.')
@@ -85,7 +87,7 @@ export function createAutomation(db: DatabaseSync, { codexBin, accountEnv }: { c
         throw new Error('Aucune heure de renouvellement annoncée : le quota n’est pas épuisé ou reste inconnu.')
       if (until + RESUME_MARGIN_MS <= Date.now())
         throw new Error('Le renouvellement annoncé est déjà passé : actualisez le quota.')
-      scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS })
+      scheduler.add({ sessionId, kind: 'resume', prompt: RESUME_PROMPT, runAt: until + RESUME_MARGIN_MS, createdAt })
       return scheduler.list()
     })
     handle('schedule:cancel', ({ id }) => {
