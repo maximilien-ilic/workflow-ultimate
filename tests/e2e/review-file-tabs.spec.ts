@@ -35,6 +35,9 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
   await page.keyboard.press('Control+Shift+G')
   const review = page.getByRole('region', { name: 'Diff du worktree' })
   await expect(review.getByRole('list', { name: 'Fichiers modifiés' }).getByRole('listitem')).toHaveCount(2)
+  const excludedFile = review.getByRole('checkbox', { name: 'Inclure zeta.ts dans le commit' })
+  await expect(excludedFile).toBeChecked()
+  await excludedFile.uncheck()
 
   await review.getByRole('button', { name: 'Ouvrir calc.ts dans un onglet' }).click()
   const tab = review.getByRole('tab', { name: 'calc.ts' })
@@ -61,6 +64,13 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
 
   await review.getByRole('button', { name: 'Voir le diff' }).click()
   await expect(review.getByRole('tab', { name: 'Diff' })).toHaveAttribute('aria-selected', 'true')
+  await expect(excludedFile).not.toBeChecked()
+  await review.getByRole('textbox', { name: 'Message de commit' }).fill('feat: mettre à jour calc')
+  await review.getByRole('button', { name: 'Commiter', exact: true }).click()
+  await expect(review.getByText(/^Commit [0-9a-f]{7} créé\.$/)).toBeVisible()
+  expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).toContain('// edité deux fois')
+  expect(readFileSync(join(repo, 'zeta.ts'), 'utf8')).toContain('zeta = 2')
+  expect(execFileSync('git', ['status', '--short'], { cwd: repo, encoding: 'utf8' })).toContain('zeta.ts')
   await expect(review.locator('.editor.modified')).toContainText('// edité')
 
   await review.getByRole('button', { name: 'Ouvrir tous les fichiers modifiés' }).click()
