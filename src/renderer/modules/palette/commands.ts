@@ -1,4 +1,5 @@
 import { paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
+import { parseGithubLink } from '../../../shared/workspace-link'
 
 export type Command = {
   id: string
@@ -72,7 +73,7 @@ export function findCommands<T extends Pick<Command, 'title'>>(
   commands: readonly T[],
   query: string,
 ): readonly T[] {
-  const search = normalize(query.trim())
+  const search = normalize(parseGithubLink(query) ?? query.trim())
   if (!search) return commands
   return commands
     .map((command) => ({ command, score: fuzzyScore(normalize(command.title), search) }))
