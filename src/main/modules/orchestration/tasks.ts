@@ -16,6 +16,11 @@ export function parseTaskRow<T extends { labels?: unknown }>({ labels, ...row }:
   return { ...row, ...(parsed.length > 0 && { labels: parsed }) }
 }
 
+// Une porte ouverte ou en cours d'envoi attend l'humain : la tâche ne peut ni passer en revue ni finir.
+export const NO_PENDING_GATE = `NOT EXISTS (SELECT 1 FROM decision_gates JOIN workers ON workers.id = decision_gates.worker_id
+  WHERE workers.task_id = tasks.id AND decision_gates.status IN ('open', 'sending'))`
+const GATED_STATUSES: readonly TaskStatus[] = ['review', 'done']
+
 // Le renderer désigne une tâche par son id : on refuse celle d'un autre projet comme une inconnue.
 function expectOneTask({ changes }: StatementResultingChanges, id: number): void {
   if (changes === 0) throw new Error(`Tâche inconnue (${id})`)
@@ -31,6 +36,7 @@ export function createTasks(db: DatabaseSync) {
   )
   const edit = db.prepare('UPDATE tasks SET title = ?, body = ? WHERE id = ? AND project_id = ?')
   const setStatus = db.prepare('UPDATE tasks SET status = ? WHERE id = ? AND project_id = ?')
+  const hasPendingGate = db.prepare(`SELECT 1 FROM tasks WHERE id = ? AND project_id = ? AND NOT ${NO_PENDING_GATE}`)
   // Une issue fermée termine la tâche ; sinon la réimportation garde la colonne choisie dans l'appli.
   // Un champ ne suit GitHub que s'il correspond encore à la dernière version reçue.
   // Les lignes sans référence (créées avant la migration) gardent leur texte au premier import.
@@ -71,6 +77,8 @@ export function createTasks(db: DatabaseSync) {
       expectOneTask(edit.run(title, body, id, projectId), id)
     },
     move(projectId: string, id: number, status: TaskStatus) {
+      if (GATED_STATUSES.includes(status) && hasPendingGate.get(id, projectId))
+        throw new Error('Une porte attend la décision de l’humain : la tâche ne peut pas avancer.')
       expectOneTask(setStatus.run(status, id, projectId), id)
     },
     saveIssue(projectId: string, { title, body, status, issueNumber, issueUrl, labels = [] }: IssueTask) {

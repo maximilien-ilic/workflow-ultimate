@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { TaskPullRequest } from '../../../shared/ipc'
+import { NO_PENDING_GATE } from './tasks'
 import { checkedProjectPath } from '../projects/registry'
 import { readBranchPullRequest, resolveBranchPullRequestRepository } from '../review/pull-request'
 
@@ -38,6 +39,7 @@ function moveTask(db: DatabaseSync, task: Candidate, status: 'review' | 'done', 
     UPDATE tasks SET status = ?, pr_number = ?, pr_ci = ?
     WHERE id = ? AND project_id = ? AND status = ? AND agent_session_id = ? AND agent_branch = ?
       AND EXISTS (SELECT 1 FROM agent_sessions WHERE id = tasks.agent_session_id AND state = 'done')
+      AND ${NO_PENDING_GATE}
   `,
       )
       .run(status, ...storedPullRequest(status, pr), task.id, task.projectId, task.status, task.sessionId, task.branch).changes,

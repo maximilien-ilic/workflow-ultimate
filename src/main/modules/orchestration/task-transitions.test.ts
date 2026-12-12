@@ -153,3 +153,20 @@ it('enregistre la PR fusionnée et sa CI sur la tâche clôturée', async () => 
   expect(db.prepare('SELECT status, pr_number, pr_ci FROM tasks WHERE id = 1').get())
     .toEqual({ status: 'done', pr_number: 11, pr_ci: 'fail' })
 })
+
+it('ne passe pas la tâche en revue tant qu’une porte s’ouvre pendant la lecture de la PR, puis reprend après décision', async () => {
+  db.exec("UPDATE agent_sessions SET state = 'done'")
+  db.exec("INSERT INTO workers (id, project_id, task_id, agent, branch, worktree_path, created_at) VALUES (1, 'p', 1, 'codex', 'b', '/w', 0)")
+  vi.mocked(readBranchPullRequest).mockImplementationOnce(async () => {
+    db.exec("INSERT INTO decision_gates (worker_id, question, options, status, created_at) VALUES (1, 'Q', '[]', 'open', 0)")
+    return { number: 11, state: 'OPEN', ci: 'pending' }
+  })
+  vi.mocked(readBranchPullRequest).mockResolvedValue({ number: 11, state: 'OPEN', ci: 'pending' })
+  const transitions = createTaskTransitions(db, notify)
+  await transitions.refresh()
+  expect(status()).toBe('doing')
+
+  db.exec("UPDATE decision_gates SET status = 'decided'")
+  await transitions.refresh()
+  expect(status()).toBe('review')
+})
