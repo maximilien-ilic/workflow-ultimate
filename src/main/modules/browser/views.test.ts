@@ -29,6 +29,7 @@ function fakeSession() {
   const listeners = new Map<string, Listener>()
   return {
     listeners,
+    clearStorageData: vi.fn(async () => {}),
     setPermissionRequestHandler: vi.fn(),
     setPermissionCheckHandler: vi.fn(),
     on: vi.fn((name: string, listener: Listener) => listeners.set(name, listener)),
@@ -225,4 +226,12 @@ describe('vues du navigateur intégré', () => {
     windowListeners.get('did-navigate')!()
     expect(views[0]!.webContents.close).toHaveBeenCalled()
   })
+})
+
+it('efface uniquement le stockage du projet retiré', async () => {
+  await open('http://localhost:3000/')
+  await open('http://localhost:3000/', '623e4567-e89b-42d3-a456-426614174000', otherProject)
+  await tabs.closeProject?.(projectId)
+  expect(sessions.get(`persist:browser-${projectId}`)!.clearStorageData).toHaveBeenCalledOnce()
+  expect(sessions.get(`persist:browser-${otherProject}`)!.clearStorageData).not.toHaveBeenCalled()
 })

@@ -53,12 +53,18 @@ export function BrowserView({ active, onOpen, selection, groups }: {
   useSyncExternalStore(browserStore.subscribe, browserStore.version)
   useEffect(() => window.wu.onBrowserEvent((event) => (event.type === 'key' ? replayKey(event) : browserStore.apply(event))), [])
   const overlayOpen = useAppOverlayOpen()
-  const previousProjectIds = useRef(new Set(groups.map(({ project }) => project.id)))
+  const knownWorktrees = useRef(new Map<string, Set<string>>())
   useEffect(() => {
-    const projectIds = new Set(groups.map(({ project }) => project.id))
-    const previous = previousProjectIds.current
-    for (const id of previous) if (!projectIds.has(id)) browserStore.removeProject(id)
-    previousProjectIds.current = projectIds
+    const previous = knownWorktrees.current
+    const next = new Map<string, Set<string>>()
+    for (const { project, worktrees, error } of groups) {
+      const known = previous.get(project.id) ?? new Set<string>()
+      const paths = error ? known : new Set(worktrees.map(({ path }) => path))
+      for (const path of known) if (!paths.has(path)) browserStore.removeWorktree(project.id, path)
+      next.set(project.id, paths)
+    }
+    for (const id of previous.keys()) if (!next.has(id)) browserStore.removeProject(id)
+    knownWorktrees.current = next
   }, [groups])
   useEffect(() => registerCommand({ id: 'browser.open', title: 'Ouvrir le navigateur', run: onOpen }), [onOpen])
   const [invalid, setInvalid] = useState(false)

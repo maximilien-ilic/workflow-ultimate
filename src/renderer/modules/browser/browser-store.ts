@@ -92,6 +92,9 @@ export const browserStore = {
     commit(tabs.filter(({ id }) => id !== tabId), nextActive)
     void window.wu.invoke('browser:close', { tabId, projectId: tab.projectId })
   },
+  removeWorktree(projectId: string, cwd: string) {
+    for (const tab of browserStore.tabsOf(cwd, projectId)) browserStore.close(tab.id)
+  },
   removeProject(projectId: string) {
     const removed = tabs.filter((tab) => tab.projectId === projectId)
     const removedIds = new Set(removed.map(({ id }) => id))
