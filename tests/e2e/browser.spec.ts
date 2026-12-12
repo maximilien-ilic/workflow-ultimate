@@ -182,6 +182,41 @@ test('un serveur arrêté affiche son erreur et peut être rouvert dans le même
   }
 })
 
+test('la saisie dans la barre d’adresse survit à la fin d’un chargement lent', async ({ profileDir }) => {
+  let release: (() => void) | undefined
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    if (request.url !== '/lent') return response.end('<title>Serveur local</title>')
+    release = () => response.end('<title>Page lente</title>')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await openFromTerminal(page, repo, `${origin}/`)
+    const browser = page.getByRole('region', { name: 'Navigateur' })
+    const address = browser.getByRole('textbox', { name: 'Adresse' })
+    await expect(browser.getByRole('button', { name: 'Serveur local' })).toBeVisible()
+    await address.fill(`${origin}/lent`)
+    await browser.getByRole('button', { name: 'Ouvrir', exact: true }).click()
+    await expect.poll(() => release !== undefined).toBe(true)
+    await address.fill(`${origin}/brouillon`)
+    release?.()
+    await expect(browser.getByRole('button', { name: 'Page lente' })).toBeVisible()
+    await expect(address).toHaveValue(`${origin}/brouillon`)
+    await expect(address).toBeFocused()
+  } finally {
+    await app.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('supprimer puis réajouter un projet ferme ses onglets et utilise une nouvelle session', async ({ profileDir }) => {
   const projectPath = join(profileDir, 'readded')
   execFileSync('git', ['init', '-q', projectPath])
