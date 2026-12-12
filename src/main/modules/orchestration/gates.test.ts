@@ -236,3 +236,14 @@ it('ne laisse aucun intervalle où une porte en envoi n’est ni en cours d’en
   await gates.decide({ id: 1, option: 0 })
   expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'sending' })
 })
+
+it('libère la porte en envoi même si son entrée a déjà quitté la file avant l’inscription', async () => {
+  const queue = {
+    sendMany: async ([sessionId]: string[]) => [{ sessionId: sessionId!, status: 'queued' }],
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+  }
+  const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  gates.open('s1', opened)
+  await expect(gates.decide({ id: 1, option: 0 })).rejects.toThrow()
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('retiré') as string })])
+})

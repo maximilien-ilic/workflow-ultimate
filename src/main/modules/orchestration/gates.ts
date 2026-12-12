@@ -123,8 +123,11 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
       ([result]) => result!,
       (error: unknown) => ({ status: 'refused' as const, message: error instanceof Error ? error.message : String(error) }),
     )
-    if (sent.status === 'queued') enroll(id, sessionId, prompt)
-    delivering.delete(id)
+    try {
+      if (sent.status === 'queued') enroll(id, sessionId, prompt)
+    } finally {
+      delivering.delete(id)
+    }
     if (sent.status === 'refused') {
       move(id, 'sending', 'open', null)
       // Les vues qui ont relu les portes pendant l'envoi n'ont pas celle-ci : elles la retrouvent.
