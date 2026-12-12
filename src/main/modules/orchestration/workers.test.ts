@@ -262,3 +262,37 @@ it('n’enregistre aucun worker si le lancement échoue', async () => {
   await expect(workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)).rejects.toThrow(/prise en charge/)
   expect(workers.list(PROJECT)).toEqual([])
 })
+
+const relink = (sessionId: string) => db.prepare('UPDATE tasks SET agent_session_id = ? WHERE id = 1').run(sessionId)
+const linkedSession = () => (db.prepare('SELECT agent_session_id AS id FROM tasks WHERE id = 1').get() as { id: string }).id
+
+it('refuse la relance avant tout lancement si la tâche est liée à une autre session', async () => {
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
+  workers.onSessionState(state('s1', 'error'))
+  addSession('s3', 'codex')
+  relink('s3')
+
+  await expect(workers.retry(worker!.id, owner)).rejects.toThrow(/autre session/)
+  expect(deps.resume).not.toHaveBeenCalled()
+  expect(deps.start).not.toHaveBeenCalled()
+  expect(linkedSession()).toBe('s3')
+})
+
+it('garde le lien concurrent et ferme l’agent lancé si la tâche change de session pendant la relance', async () => {
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, owner)
+  workers.onSessionState(state('s1', 'error'))
+  addSession('s3', 'codex')
+  deps.start.mockImplementationOnce(async ({ terminalId }: { terminalId: string }) => {
+    terminals.push(terminalId)
+    relink('s3')
+    return addSession('s2', 'codex')
+  })
+
+  await expect(workers.retry(worker!.id, owner)).rejects.toThrow(/autre session/)
+  expect(deps.kill).toHaveBeenCalledWith(terminals[1])
+  expect(deps.announce).not.toHaveBeenCalled()
+  expect(linkedSession()).toBe('s3')
+  expect(workers.list(PROJECT)[0]!.attempts).toHaveLength(1)
+})
