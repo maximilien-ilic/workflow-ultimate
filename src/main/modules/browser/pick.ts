@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 import type { WebContents } from 'electron'
 import type { PickedElement } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
@@ -120,8 +121,19 @@ async function pickElement(contents: WebContents, captureDir: string, controller
 }
 
 // `focusApp` : le clic de sélection a donné le clavier à la page, la note se saisit dans l'appli.
-export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void): void {
+// Rend `keepSent` : à appeler avec le corps d'une note acceptée par la file, qui garde alors sa capture.
+// shortcut: un brouillon annulé dans le formulaire garde sa capture jusqu'à la prochaine sélection ou la fermeture
+// de l'onglet (aucun canal IPC pour l'annulation) ; à ajouter si ce délai gêne.
+export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void): (body: string) => void {
   const picking = new Map<string, AbortController>()
+  // Une capture par onglet qu'aucune note envoyée ne référence encore.
+  const drafts = new Map<string, string>()
+  const discard = (tabId: string) => {
+    const path = drafts.get(tabId)
+    drafts.delete(tabId)
+    if (path) void rm(path, { force: true })
+  }
+  tabs.onClose?.(discard)
 
   handle('browser:pick', async (ref) => {
     const contents = tabs.tab(ref)?.view.webContents
@@ -131,7 +143,11 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
     picking.set(ref.tabId, controller)
     try {
       const element = await pickElement(contents, captureDir, controller, () => picking.get(ref.tabId) === controller)
-      if (element) focusApp()
+      if (element) {
+        discard(ref.tabId)
+        drafts.set(ref.tabId, element.capture)
+        focusApp()
+      }
       return element
     } finally {
       if (picking.get(ref.tabId) === controller) picking.delete(ref.tabId)
@@ -142,4 +158,7 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
     if (tabs.tab(ref)) picking.get(ref.tabId)?.abort()
     return null
   })
+  return (body) => {
+    for (const [tabId, path] of drafts) if (body.includes(path)) drafts.delete(tabId)
+  }
 }

@@ -186,7 +186,8 @@ async function startWhenReady(): Promise<void> {
   const tasks = registerTaskHandlers(db, agents,
     (projectId) => void knowledge.rebuildIfBuilt(projectId), automation.activity.recordPullRequest,
   )
-  const agentQueue = registerAgentQueue(db, agents)
+  let keepSentCaptures: (body: string) => void = () => {}
+  const agentQueue = registerAgentQueue(db, agents, (body) => keepSentCaptures(body))
   const recipes = registerRecipes(db, agents, tasks)
   const workers = registerWorkers(db, agents, terminals, tasks)
   const runs = registerRuns(db, agentQueue, (title, text) => presentRunQuestion(window, title, text))
@@ -210,7 +211,7 @@ async function startWhenReady(): Promise<void> {
   const window = createMainWindow()
   const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
   setProjectBrowserCleanup((id) => browser.tabs.closeProject?.(id))
-  registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
+  keepSentCaptures = registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
   const cliSocket = profileSocketPath('cli')
     .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser, runs, gates }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))

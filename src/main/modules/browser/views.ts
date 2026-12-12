@@ -12,6 +12,7 @@ export type BrowserTabs = {
   tab(ref: TabRef): Tab | undefined
   create(projectId: string, cwd: string, url: string): Tab
   closeProject?(projectId: string): Promise<void>
+  onClose?(listener: (tabId: string) => void): void
 }
 
 // Un onglet ouvert par un agent reste caché tant que l'utilisateur ne l'affiche pas : il lui faut une taille
@@ -38,6 +39,7 @@ function lockSession(partition: string): void {
 export function registerBrowser(window: BrowserWindow): BrowserTabs {
   const tabs = new Map<string, Tab>()
   let shortcuts = new Set<string>()
+  const closeListeners: ((tabId: string) => void)[] = []
   const send = (event: BrowserEvent) => {
     if (!window.isDestroyed()) window.webContents.send('browser:event', event)
   }
@@ -110,6 +112,7 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     window.contentView.removeChildView(tab.view)
     if (tab.view.webContents.debugger.isAttached()) tab.view.webContents.debugger.detach()
     tab.view.webContents.close()
+    for (const listener of closeListeners) listener(tabId)
   }
 
   async function closeProject(projectId: string): Promise<void> {
@@ -171,5 +174,6 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
       return tab
     },
     closeProject,
+    onClose: (listener) => void closeListeners.push(listener),
   }
 }

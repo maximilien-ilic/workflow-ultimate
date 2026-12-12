@@ -50,7 +50,6 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
 
   return {
     picking: Boolean(picking),
-    // shortcut: la capture du brouillon abandonné reste sur le disque jusqu'à #755.
     picked: activePicked,
     status,
     toggle,

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -53,7 +53,10 @@ function fakeContents() {
 let contents: ReturnType<typeof fakeContents>
 let dir: string
 const focusApp = vi.fn()
+let closeTab: (id: string) => void
+let keepSent: (body: string) => void
 const tabs = {
+  onClose: (listener: (id: string) => void) => { closeTab = listener },
   tab: (ref: { tabId: string; projectId: string }) =>
     ref.tabId === tabId && ref.projectId === projectId ? ({ view: { webContents: contents } } as unknown as Tab) : undefined,
 } as BrowserTabs
@@ -66,7 +69,7 @@ const click = () => contents.debugger.emit('message', {}, 'Overlay.inspectNodeRe
 beforeEach(() => {
   contents = fakeContents()
   dir = mkdtempSync(join(tmpdir(), 'wu-pick-'))
-  registerElementPick(tabs, join(dir, 'captures'), focusApp)
+  keepSent = registerElementPick(tabs, join(dir, 'captures'), focusApp)
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -184,5 +187,31 @@ describe('sélection d’un élément de page', () => {
     expect(contents.debugger.listenerCount('message')).toBe(0)
     expect(contents.debugger.listenerCount('detach')).toBe(0)
     expect(contents.listenerCount('did-navigate')).toBe(0)
+  })
+
+  describe('captures abandonnées', () => {
+    it('supprime la capture quand une nouvelle sélection la remplace', async () => {
+      const first = await pick()
+      contents.sent.length = 0
+      const second = await pick()
+      await vi.waitFor(() => expect(existsSync(first.capture)).toBe(false))
+      expect(existsSync(second.capture)).toBe(true)
+    })
+
+    it('supprime la capture à la fermeture de l’onglet', async () => {
+      const { capture } = await pick()
+      closeTab(tabId)
+      await vi.waitFor(() => expect(existsSync(capture)).toBe(false))
+    })
+
+    it('garde la capture d’une note acceptée, même si la sélection suivante est abandonnée', async () => {
+      const sent = await pick()
+      keepSent(`- capture : ${sent.capture}`)
+      contents.sent.length = 0
+      const abandoned = await pick()
+      closeTab(tabId)
+      await vi.waitFor(() => expect(existsSync(abandoned.capture)).toBe(false))
+      expect(readFileSync(sent.capture, 'utf8')).toBe('png')
+    })
   })
 })
