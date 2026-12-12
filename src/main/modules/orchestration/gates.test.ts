@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { migrate } from '../shell/db'
 import { migrations } from '../shell/migrations'
+import type { AgentState } from '../../../shared/ipc'
+import { createAgentQueue } from './agent-queue'
 import { createGates, type GateDeps } from './gates'
 
 const PROJECT = '00000000-0000-4000-8000-000000000001'
@@ -26,8 +28,11 @@ beforeEach(() => {
   db.prepare("INSERT INTO projects (id, path, git_dir, name, added_at) VALUES (?, '/repo', '/repo/.git', 'Projet', 1)").run(PROJECT)
   addWorker(1)
   db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('libre', 'codex', '/w', 'working', 0, 0)`).run()
-  send = vi.fn(async () => ({ status: 'queued' }))
-  const queue = { sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, ...await send(sessionId!, body) }] }
+  send = vi.fn(async () => ({ status: 'sent' }))
+  const queue = {
+    sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, ...await send(sessionId!, body) }],
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, onChange: () => undefined,
+  }
   deps = { queue: queue as GateDeps['queue'], changed: vi.fn(), opened: vi.fn() }
 })
 
@@ -110,4 +115,62 @@ it('refuse une option ou une porte inconnue', async () => {
   await expect(gates.decide({ id: 1, option: 2 })).rejects.toThrow(/Option inconnue/)
   await expect(gates.decide({ id: 9, option: 0 })).rejects.toThrow(/Porte inconnue/)
   expect(send).not.toHaveBeenCalled()
+})
+
+// Vraie file de prompts : le worker travaille (s1) quand l'humain tranche, puis le collage échoue ou l'essai se ferme.
+function realQueue() {
+  const states = new Map<string, AgentState>([['s1', 'working']])
+  const writePrompt = vi.fn<(id: string, body: string) => Promise<void>>().mockResolvedValue()
+  const agents = { liveState: (id: string) => states.get(id), promptable: (id: string) => states.get(id) === 'done', writePrompt }
+  const queue = createAgentQueue(db, agents, () => undefined)
+  const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  gates.open('s1', opened)
+  return { states, writePrompt, queue, gates }
+}
+
+it('garde le choix mis en file en envoi, puis le tranche une fois collé', async () => {
+  const { states, writePrompt, queue, gates } = realQueue()
+  await expect(gates.decide({ id: 1, option: 0 })).resolves.toEqual([])
+  expect(queue.list()).toHaveLength(1)
+  expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'sending' })
+  states.set('s1', 'done')
+  await queue.flush()
+  expect(writePrompt.mock.calls[0]![1]).toContain('SQLite')
+  expect(gates.list()).toEqual([])
+  expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'decided' })
+})
+
+it('rouvre la porte avec le motif si le collage échoue, puis remet le choix au dernier essai sans second collage', async () => {
+  const { states, writePrompt, queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  states.set('s1', 'done')
+  writePrompt.mockRejectedValueOnce(new Error('Terminal perdu.'))
+  await queue.flush()
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: 'Terminal perdu.' })])
+  expect(queue.list()).toEqual([])
+  db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s1b', 'codex', '/w', 'done', 0, 0)`).run()
+  db.prepare("INSERT INTO worker_attempts (worker_id, session_id, status, started_at, updated_at) VALUES (1, 's1b', 'running', 0, 0)").run()
+  states.set('s1b', 'done')
+  await expect(gates.decide({ id: 1, option: 0 })).resolves.toEqual([])
+  expect(writePrompt.mock.calls.map(([id]) => id)).toEqual(['s1', 's1b'])
+  expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'decided' })
+})
+
+it('rouvre la porte quand l’essai est fermé ou relancé avant la remise, en retirant l’ancienne entrée', async () => {
+  const { states, writePrompt, queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 1 })
+  states.delete('s1')
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('fermé') as string })])
+  expect(queue.list()).toEqual([])
+  expect(writePrompt).not.toHaveBeenCalled()
+})
+
+it('rouvre la porte quand un nouvel essai a remplacé la session de l’entrée en file', async () => {
+  const { states, queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 1 })
+  db.prepare(`INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES ('s1b', 'codex', '/w', 'working', 0, 0)`).run()
+  db.prepare("INSERT INTO worker_attempts (worker_id, session_id, status, started_at, updated_at) VALUES (1, 's1b', 'running', 0, 0)").run()
+  states.set('s1b', 'working')
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('relancé') as string })])
+  expect(queue.list()).toEqual([])
 })

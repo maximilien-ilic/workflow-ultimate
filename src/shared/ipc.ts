@@ -594,6 +594,8 @@ export type DecisionGate = {
   question: string
   options: string[]
   createdAt: number
+  // Présent quand un choix déjà donné n'a pas été remis à l'agent : l'humain peut le redonner.
+  reason?: string
 }
 // Poussé sur `orchestration:changed` : le renderer relit le sujet concerné.
 export type OrchestrationChanged = { topic: 'agentQueue' | 'recipes'; error?: string }
