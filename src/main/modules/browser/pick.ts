@@ -95,15 +95,21 @@ async function describe(contents: WebContents, captureDir: string, ref: number):
   return { ref, url: contents.getURL(), ...result.value, capture }
 }
 
-async function pickElement(contents: WebContents, captureDir: string, signal: AbortSignal) {
+async function pickElement(contents: WebContents, captureDir: string, controller: AbortController, isCurrent: () => boolean) {
+  const { signal } = controller
   await cdp(contents, 'DOM.enable')
   await cdp(contents, 'Overlay.enable')
   const picked = pickedNode(contents, signal)
-  await cdp(contents, 'Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
-  const ref = await picked
-  // Désactiver Overlay quitte l'inspection et retire le surlignage avant la capture.
-  if (!contents.isDestroyed() && contents.debugger.isAttached()) await cdp(contents, 'Overlay.disable')
-  return ref === null ? null : describe(contents, captureDir, ref)
+  try {
+    await cdp(contents, 'Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
+    const ref = await picked
+    if (!isCurrent()) return null
+    // Désactiver Overlay quitte l'inspection et retire le surlignage avant la capture.
+    if (!contents.isDestroyed() && contents.debugger.isAttached()) await cdp(contents, 'Overlay.disable')
+    return ref === null ? null : describe(contents, captureDir, ref)
+  } finally {
+    controller.abort()
+  }
 }
 
 // `focusApp` : le clic de sélection a donné le clavier à la page, la note se saisit dans l'appli.
@@ -116,9 +122,13 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
     picking.get(ref.tabId)?.abort()
     const controller = new AbortController()
     picking.set(ref.tabId, controller)
-    const element = await pickElement(contents, captureDir, controller.signal)
-    if (element) focusApp()
-    return element
+    try {
+      const element = await pickElement(contents, captureDir, controller, () => picking.get(ref.tabId) === controller)
+      if (element) focusApp()
+      return element
+    } finally {
+      if (picking.get(ref.tabId) === controller) picking.delete(ref.tabId)
+    }
   })
 
   handle('browser:cancelPick', (ref) => {
