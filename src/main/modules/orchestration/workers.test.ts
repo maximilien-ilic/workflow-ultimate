@@ -289,10 +289,56 @@ it('garde le lien concurrent et ferme l’agent lancé si la tâche change de se
     relink('s3')
     return addSession('s2', 'codex')
   })
+  deps.kill.mockImplementation((terminalId: string) => workers.onExit(terminalId))
 
   await expect(workers.retry(worker!.id, owner)).rejects.toThrow(/autre session/)
   expect(deps.kill).toHaveBeenCalledWith(terminals[1])
   expect(deps.announce).not.toHaveBeenCalled()
   expect(linkedSession()).toBe('s3')
   expect(workers.list(PROJECT)[0]!.attempts).toHaveLength(1)
+})
+
+it('force l’arrêt du terminal lancé pour rien quand la tâche change de session et qu’il ignore le premier signal', async () => {
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, owner)
+  workers.onSessionState(state('s1', 'error'))
+  addSession('s3', 'codex')
+  deps.start.mockImplementationOnce(async ({ terminalId }: { terminalId: string }) => {
+    terminals.push(terminalId)
+    relink('s3')
+    return addSession('s2', 'codex')
+  })
+  vi.useFakeTimers()
+  const retried = expect(workers.retry(worker!.id, owner)).rejects.toThrow(/autre session/)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS)
+  expect(deps.forceKill).toHaveBeenCalledWith(terminals[1])
+  workers.onExit(terminals[1]!)
+  await retried
+  expect(deps.announce).not.toHaveBeenCalled()
+})
+
+it('signale l’échec si le terminal lancé pour rien survit à l’arrêt forcé', async () => {
+  const workers = create()
+  const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'codex' }, owner)
+  workers.onSessionState(state('s1', 'error'))
+  addSession('s3', 'codex')
+  deps.start.mockImplementationOnce(async ({ terminalId }: { terminalId: string }) => {
+    terminals.push(terminalId)
+    relink('s3')
+    return addSession('s2', 'codex')
+  })
+  vi.useFakeTimers()
+  const retried = expect(workers.retry(worker!.id, owner)).rejects.toThrow(/arrêt forcé/)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS + WORKER_FORCE_KILL_TIMEOUT_MS)
+  await retried
+})
+
+it('ne verrouille pas le worker si le terminal de l’essai est introuvable à l’arrêt', async () => {
+  const { workers, id } = await finishedAndOpen()
+  workers.onExit(terminals[0]!)
+
+  expect(() => workers.stop(id)).toThrow(/introuvable/)
+  expect(() => workers.stop(id)).toThrow(/introuvable/)
 })
