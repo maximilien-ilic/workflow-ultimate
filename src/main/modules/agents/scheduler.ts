@@ -140,13 +140,13 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
         end('id = ?', interrupting.delete(id) ? 'interrupted' : result, null, id)
       }
     },
-    // Les envois en attente d'abord, puis les derniers terminés (dont les manqués, à signaler).
+    // Les envois en attente et les exécutions en cours d'abord, puis les 50 derniers terminés (dont les manqués, à signaler).
     list(): ScheduledPrompt[] {
       return db
         .prepare(`
           SELECT ${COLUMNS} FROM scheduled_prompts
-          WHERE state = 'pending' OR id IN (
-            SELECT id FROM scheduled_prompts WHERE state <> 'pending' ORDER BY id DESC LIMIT ?
+          WHERE state = 'pending' OR (${RUNNING}) OR id IN (
+            SELECT id FROM scheduled_prompts WHERE state <> 'pending' AND NOT (${RUNNING}) ORDER BY id DESC LIMIT ?
           )
           ORDER BY state = 'pending' DESC, CASE WHEN state = 'pending' THEN run_at END, id DESC`)
         .all(RECENT_LIMIT) as Row[]
