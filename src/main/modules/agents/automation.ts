@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WebContents } from 'electron'
-import { exhaustedUntil } from '../../../shared/credits'
+import { exhaustedUntil, type AgentCredits, type CreditsAgent } from '../../../shared/credits'
 import type { AutomationChanged, ScheduledKind } from '../../../shared/schedule'
 import type { AgentSession, AgentState } from '../../../shared/ipc'
 import { handle } from '../shell/ipc'
@@ -9,6 +9,7 @@ import { CODEX_REFRESH_INTERVAL_MS, createCredits } from './credits'
 import { readCodexQuota } from './codex-quota'
 import { createScheduler } from './scheduler'
 import type { AgentSessions } from './sessions'
+import type { AgentKind } from './socket'
 
 // La reprise envoie seulement ce message : jamais d'achat de crédits ni de changement d'offre.
 export const RESUME_PROMPT = 'Continue la tâche en cours.'
@@ -18,9 +19,15 @@ export const RESUME_MARGIN_MS = 60_000
 // (arrêt sur limite). Sinon l'envoi est noté en échec avec la raison.
 const AVAILABLE_STATES: Record<ScheduledKind, AgentState[]> = { prompt: ['done'], resume: ['done', 'error'] }
 
+const unknownQuota = (credits: AgentCredits | undefined) =>
+  `Quota inconnu pour le compte de cette session${credits?.status === 'unknown' ? ` : ${credits.reason}` : '.'}`
+
 // Services indépendants : quota, journal d'activité, envois programmés. D'autres modules s'y branchent
 // par `credits`, `activity` et `scheduler`, sans passer par l'IPC.
-export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: string }) {
+// Dossier de config d'un compte déclaré (CODEX_HOME) : la lecture du quota d'un compte s'y fait.
+type AccountEnv = (agent: AgentKind, account: string) => Record<string, string>
+
+export function createAutomation(db: DatabaseSync, { codexBin, accountEnv }: { codexBin: string; accountEnv: AccountEnv }) {
   const observers = new Set<WebContents>()
   const notify = (kind: AutomationChanged['kind']) => {
     for (const owner of observers) if (!owner.isDestroyed()) owner.send('automation:changed', { kind } satisfies AutomationChanged)
@@ -32,7 +39,12 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
   }
   // Fermeture de l'appli : une lecture Codex en cours est interrompue avec son processus.
   const lifecycle = new AbortController()
-  const credits = createCredits({ readCodex: () => readCodexQuota({ bin: codexBin, signal: lifecycle.signal }), onChange: () => notify('credits') })
+  const readCodex = (account?: string) => readCodexQuota({
+    bin: codexBin,
+    signal: lifecycle.signal,
+    ...(account && { env: { ...process.env, ...accountEnv('codex', account) } }),
+  })
+  const credits = createCredits({ readCodex, onChange: () => notify('credits') })
   const activity = createActivityLog(db)
 
   // Les handlers existent après le lancement des agents : ils en ont besoin pour écrire dans leurs terminaux.
@@ -60,14 +72,16 @@ export function createAutomation(db: DatabaseSync, { codexBin }: { codexBin: str
       scheduler.add({ sessionId, kind: 'prompt', prompt, runAt })
       return scheduler.list()
     })
-    handle('schedule:armResume', ({ sessionId }) => {
-      const session = db.prepare('SELECT agent, state FROM agent_sessions WHERE id = ?').get(sessionId) as { agent: string; state: AgentState } | undefined
+    handle('schedule:armResume', async ({ sessionId }) => {
+      const session = db.prepare('SELECT agent, state, account FROM agent_sessions WHERE id = ?').get(sessionId) as
+        { agent: CreditsAgent; state: AgentState; account: string | null } | undefined
       if (!session) throw new Error('Session inconnue.')
       if (!AVAILABLE_STATES.resume.includes(session.state))
         throw new Error(`La session est dans l’état « ${session.state} » : elle ne s’est pas arrêtée sur la limite.`)
-      const known = credits.get().find(({ agent }) => agent === session.agent)
-      const until = known && exhaustedUntil(known)
-      if (until === null || until === undefined)
+      const known = await credits.forAccount(session.agent, session.account)
+      if (known?.status !== 'known') throw new Error(unknownQuota(known))
+      const until = exhaustedUntil(known)
+      if (until === null)
         throw new Error('Aucune heure de renouvellement annoncée : le quota n’est pas épuisé ou reste inconnu.')
       if (until + RESUME_MARGIN_MS <= Date.now())
         throw new Error('Le renouvellement annoncé est déjà passé : actualisez le quota.')

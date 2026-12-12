@@ -131,7 +131,7 @@ export function registerAgentHandlers(
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
     managedSettings?: string
-    credits?: { reportClaude: (windows: QuotaWindow[]) => void; claudeStatusLineIsUsers: () => void }
+    credits?: { reportClaude: (windows: QuotaWindow[], account?: string) => void; claudeStatusLineIsUsers: () => void }
   },
 ): AgentSessions {
   // Aucun PTY ne survit à l'appli : une session encore active en base est morte, la reprise reste possible.
@@ -606,7 +606,10 @@ export function registerAgentHandlers(
       }
       if (session && event.type !== 'rate-limits') session.lastEventAt = Date.now()
       if (event.type === 'rate-limits') {
-        if (agent === 'claude-code') opts.credits?.reportClaude(event.windows)
+        if (agent !== 'claude-code') return
+        const account = row(sessionId)?.account
+        if (account) opts.credits?.reportClaude(event.windows, account)
+        else opts.credits?.reportClaude(event.windows)
         return
       }
       if (event.type === 'turn-finished' && proposal) {

@@ -145,7 +145,7 @@ async function startWhenReady(): Promise<void> {
     'claude-code': process.env['WU_CLAUDE_BIN'] || 'claude',
     codex: process.env['WU_CODEX_BIN'] || 'codex',
   }
-  const automation = createAutomation(db, { codexBin: agentBins.codex })
+  const automation = createAutomation(db, { codexBin: agentBins.codex, accountEnv })
   registerBriefing(db, automation.activity)
   const agents = registerAgentHandlers(db, terminals, {
     memory: registerMemory(db),

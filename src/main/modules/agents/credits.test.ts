@@ -41,3 +41,27 @@ it('Claude : prend les limites reçues, et signale la barre d’état de l’uti
   credits.claudeStatusLineIsUsers()
   expect(find(credits, 'claude-code')).toEqual({ agent: 'claude-code', status: 'known', windows, checkedAt: 9 })
 })
+
+it('garde le quota Claude de chaque compte à part, compte par défaut compris', async () => {
+  const other: QuotaWindow[] = [{ usedPercent: 100, resetsAt: 9_000, windowMinutes: 300 }]
+  const credits = createCredits({ readCodex: vi.fn(), now: () => 9 })
+  credits.reportClaude(windows)
+  credits.reportClaude(other, 'compte-b')
+  expect(await credits.forAccount('claude-code', null)).toMatchObject({ windows })
+  expect(await credits.forAccount('claude-code', 'compte-b')).toMatchObject({ windows: other })
+  expect(await credits.forAccount('claude-code', 'compte-c')).toBeUndefined()
+})
+
+it('lit le quota Codex dans le dossier du compte de la session', async () => {
+  const readCodex = vi.fn(async (account?: string) => (account ? [{ ...windows[0]!, resetsAt: 8_000 }] : windows))
+  const credits = createCredits({ readCodex })
+  await credits.refresh()
+  expect(await credits.forAccount('codex', null)).toMatchObject({ status: 'known', windows })
+  expect(await credits.forAccount('codex', 'compte-b')).toMatchObject({ status: 'known', windows: [{ resetsAt: 8_000 }] })
+  expect(readCodex).toHaveBeenLastCalledWith('compte-b')
+})
+
+it('rend un quota inconnu quand le compte Codex ne répond pas', async () => {
+  const credits = createCredits({ readCodex: async () => { throw new Error('non connecté') } })
+  expect(await credits.forAccount('codex', 'compte-b')).toMatchObject({ status: 'unknown', reason: expect.stringContaining('non connecté') })
+})
