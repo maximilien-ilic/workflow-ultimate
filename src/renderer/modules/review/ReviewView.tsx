@@ -349,7 +349,11 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
           visible={tabs.current === path}
           changed={target.files.some((other) => other.path === path)}
           onShowDiff={() => showDiffOf(path)}
-          onSaved={() => void loadChanges(worktreeOf(target), ++opening.current, false, true)}
+          onSaved={() => {
+            if (activeKey.current === worktreeKey(target)) {
+              void loadChanges(worktreeOf(target), ++opening.current, false, true)
+            }
+          }}
         />
       ))}
       <div className="review-body" hidden={tabs.current !== null}>
