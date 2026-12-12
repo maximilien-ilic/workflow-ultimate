@@ -138,3 +138,17 @@ it.each(['open', 'sending'])('refuse revue et terminé tant qu’une porte est %
   tasks.move(PROJECT, blocked.id, 'done')
   expect(tasks.list(PROJECT).map((t) => t.status)).toEqual(['done', 'done'])
 })
+
+it.each(['open', 'sending'])('une issue fermée ne termine pas une tâche dont la porte est %s, mais met à jour le reste', (gate) => {
+  const tasks = createTasks(db)
+  const issue = { title: 'Issue', body: '', status: 'todo' as const, issueNumber: 7, issueUrl: 'https://github.com/a/b/issues/7' }
+  tasks.saveIssue(PROJECT, issue)
+  const { id } = tasks.list(PROJECT)[0]!
+  tasks.move(PROJECT, id, 'doing')
+  addGate(id, gate)
+  tasks.saveIssue(PROJECT, { ...issue, title: 'Nouveau titre', status: 'done' })
+  expect(tasks.list(PROJECT)).toMatchObject([{ title: 'Nouveau titre', status: 'doing' }])
+  db.prepare("UPDATE decision_gates SET status = 'decided'").run()
+  tasks.saveIssue(PROJECT, { ...issue, status: 'done' })
+  expect(tasks.list(PROJECT)).toMatchObject([{ status: 'done' }])
+})
