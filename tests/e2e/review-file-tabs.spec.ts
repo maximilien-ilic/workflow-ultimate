@@ -71,3 +71,70 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
   await expect(review.getByRole('tab')).toHaveText(['Diff', 'calc.ts'])
   await app.close()
 })
+
+test('garde non enregistrée la saisie faite pendant un enregistrement, sans écriture concurrente', async () => {
+  const repo = join(dir, 'proj')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(join(repo, 'calc.ts'), 'export const total = 1 + 1\n')
+  git('add', '.')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
+  git('commit', '-qm', 'base')
+  writeFileSync(join(repo, 'calc.ts'), 'export const total = 40 + 2\n')
+
+  const app = await _electron.launch(electronOptions(dir))
+  const page = await app.firstWindow()
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+  await page.reload()
+  await page.getByRole('button', { name: 'Terminal dans proj' }).click()
+  await page.locator('.terminal-host').first().click()
+  await page.keyboard.press('Control+Shift+G')
+  const review = page.getByRole('region', { name: 'Diff du worktree' })
+  await review.getByRole('button', { name: 'Ouvrir calc.ts dans un onglet' }).click()
+  await expect(review.locator('.review-file-editor')).toContainText('40 + 2')
+
+  // Chaque écriture attend le signal du test.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (...args: unknown[]) => unknown
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const write = handlers.get('review:writeFile')!
+    ipcMain.removeHandler('review:writeFile')
+    ipcMain.handle('review:writeFile', async (...args) => {
+      await new Promise<void>((resolve) => ipcMain.once('e2e:confirm-write', () => resolve()))
+      return write(...args)
+    })
+  })
+  const writesInFlight = () => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:confirm-write'))
+  const confirmWrite = () => app.evaluate(({ ipcMain }) => { ipcMain.emit('e2e:confirm-write') })
+  const save = review.getByRole('button', { name: 'Enregistrer' })
+  const unsaved = review.getByText('Modifié, non enregistré')
+  const fileEditor = review.getByRole('textbox', { name: 'Fichier calc.ts' })
+
+  await review.getByRole('button', { name: 'Modifier' }).click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('// envoyé')
+  await save.click()
+  await expect.poll(writesInFlight).toBe(1)
+
+  await fileEditor.focus()
+  await page.keyboard.type(' ajouté')
+  await page.keyboard.press('Control+s')
+  await expect(save).toBeDisabled()
+  expect(await writesInFlight()).toBe(1)
+
+  await confirmWrite()
+  await expect(save).toBeEnabled()
+  await expect(unsaved).toBeVisible()
+  expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).not.toContain('ajouté')
+
+  // La version suivante s'enregistre avec l'empreinte confirmée.
+  await fileEditor.focus()
+  await page.keyboard.press('Control+s')
+  await expect.poll(writesInFlight).toBe(1)
+  await confirmWrite()
+  await expect(unsaved).toHaveCount(0)
+  await expect(review.getByRole('alert')).toHaveCount(0)
+  expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).toContain('// envoyé ajouté')
+  await app.close()
+})

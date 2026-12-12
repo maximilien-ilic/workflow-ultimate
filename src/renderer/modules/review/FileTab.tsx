@@ -20,6 +20,7 @@ export function FileTab({ projectId, worktreePath, path, visible, changed, onSho
   const fingerprint = useRef('')
   const [editing, setEditing] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('Chargement…')
   const [error, setError] = useState('')
 
@@ -59,17 +60,22 @@ export function FileTab({ projectId, worktreePath, path, visible, changed, onSho
     setEditing(true)
   }
   const save = async () => {
-    if (!editing || !dirty || !editor.current) return
+    if (!editing || !dirty || saving || !editor.current) return
     setError('')
+    setSaving(true)
+    const content = editor.current.getValue()
     try {
       const saved = await window.wu.invoke('review:writeFile', {
-        projectId, worktreePath, path, content: editor.current.getValue(), fingerprint: fingerprint.current,
+        projectId, worktreePath, path, content, fingerprint: fingerprint.current,
       })
       fingerprint.current = saved.fingerprint
-      setDirty(false)
+      // La saisie continue pendant l'écriture : seul le texte envoyé est enregistré.
+      setDirty(editor.current?.getValue() !== content)
       onSaved()
     } catch (e) {
       setError(String(e))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -87,7 +93,7 @@ export function FileTab({ projectId, worktreePath, path, visible, changed, onSho
         <strong>{path}</strong>
         {changed && <button onClick={onShowDiff}>Voir le diff</button>}
         {editing
-          ? <button onClick={() => void save()} disabled={!dirty}>Enregistrer</button>
+          ? <button onClick={() => void save()} disabled={!dirty || saving}>Enregistrer</button>
           : <button onClick={startEditing} disabled={Boolean(message)}>Modifier</button>}
         {dirty && <span role="status">Modifié, non enregistré</span>}
       </div>
