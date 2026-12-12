@@ -103,6 +103,22 @@ it('compte une porte en cours d’envoi comme ouverte, et la rouvre sans doublon
   expect(db.prepare("SELECT COUNT(*) AS n FROM decision_gates WHERE status = 'open'").get()).toEqual({ n: 1 })
 })
 
+it('prévient les vues quand un envoi refusé rouvre la porte relue entre-temps', async () => {
+  addWorker(2)
+  const gates = create()
+  gates.open('s1', opened)
+  let fail!: (result: { status: string; message?: string }) => void
+  send.mockReturnValueOnce(new Promise((resolve) => { fail = resolve }))
+  const deciding = gates.decide({ id: 1, option: 0 })
+  gates.open('s2', opened)
+  expect(gates.list().map(({ id }) => id)).toEqual([2])
+  deps.changed.mockClear()
+  fail({ status: 'refused', message: 'Session fermée.' })
+  await expect(deciding).rejects.toThrow(/Session fermée/)
+  expect(deps.changed).toHaveBeenCalled()
+  expect(gates.list().map(({ id }) => id)).toEqual([1, 2])
+})
+
 it('rouvre au démarrage une porte restée en cours d’envoi', async () => {
   create().open('s1', opened)
   db.prepare("UPDATE decision_gates SET status = 'sending', choice = 'SQLite'").run()

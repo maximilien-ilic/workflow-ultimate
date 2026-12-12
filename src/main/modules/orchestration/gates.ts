@@ -118,6 +118,8 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     ).finally(() => delivering.delete(id))
     if (sent.status === 'refused') {
       move(id, 'sending', 'open', null)
+      // Les vues qui ont relu les portes pendant l'envoi n'ont pas celle-ci : elles la retrouvent.
+      deps.changed()
       throw new Error(`Choix non remis à l’agent, la porte reste ouverte : ${sent.message ?? 'session fermée'}`)
     }
     // Mis en file : la porte reste en envoi jusqu'à la remise (settle).
