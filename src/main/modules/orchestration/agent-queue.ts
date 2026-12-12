@@ -16,6 +16,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   // Prompts suivis par une porte, puis ceux d'entre eux qui ont été collés : distingue un prompt remis d'un prompt retiré.
   const watched = new Set<number>()
   const delivered = new Set<number>()
+  // Prompts dont l'écriture PTY attend son accusé : leur porte attend ce résultat.
+  const pasting = new Set<number>()
   const listeners = new Set<() => void>()
   const emit: Notify = (error) => {
     notify(error)
@@ -47,7 +49,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   function remove(id: number): QueuedPrompt[] {
     db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(id)
     failures.delete(id)
-    watched.delete(id)
+    // Retiré pendant son collage : l'accusé dira s'il a été remis.
+    if (!pasting.has(id)) watched.delete(id)
     emit()
     return list()
   }
@@ -76,8 +79,9 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
     const head = selectHead.get(sessionId) as QueuedPrompt | undefined
     if (!head) return
     sending.add(sessionId)
+    pasting.add(head.id)
     try {
-      await agents.writePrompt(sessionId, pastedPrompt(head.body))
+      await agents.writePrompt(sessionId, pastedPrompt(head.body)).finally(() => pasting.delete(head.id))
       db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(head.id)
       failures.delete(head.id)
       if (watched.delete(head.id)) delivered.add(head.id)
@@ -139,7 +143,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   const watch = (id: number) => void watched.add(id)
   // Lue une fois : la porte tranche aussitôt, l'id n'a plus d'usage.
   const wasDelivered = (id: number) => delivered.delete(id)
+  const isPasting = (id: number) => pasting.has(id)
   const onChange = (listener: () => void) => void listeners.add(listener)
 
-  return { list, add, update, remove, move, flush, sendMany, refusal, failure, watch, wasDelivered, onChange }
+  return { list, add, update, remove, move, flush, sendMany, refusal, failure, watch, wasDelivered, isPasting, onChange }
 }

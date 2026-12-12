@@ -31,7 +31,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({ status: 'sent' }))
   const queue = {
     sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, ...await send(sessionId!, body) }],
-    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, isPasting: () => false, watch: () => undefined, onChange: () => undefined,
   }
   deps = { queue: queue as GateDeps['queue'], changed: vi.fn(), opened: vi.fn() }
 })
@@ -229,7 +229,7 @@ it('ne laisse aucun intervalle où une porte en envoi n’est ni en cours d’en
     },
     // Lue pendant l'inscription de l'entrée : une relecture des portes à cet instant ne doit pas rouvrir la porte.
     list: () => { if (!reread++) gates.list(); return prompts },
-    remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+    remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, isPasting: () => false, watch: () => undefined, onChange: () => undefined,
   }
   const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
   gates.open('s1', opened)
@@ -240,7 +240,7 @@ it('ne laisse aucun intervalle où une porte en envoi n’est ni en cours d’en
 it('libère la porte en envoi même si son entrée a déjà quitté la file avant l’inscription', async () => {
   const queue = {
     sendMany: async ([sessionId]: string[]) => [{ sessionId: sessionId!, status: 'queued' }],
-    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, isPasting: () => false, watch: () => undefined, onChange: () => undefined,
   }
   const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
   gates.open('s1', opened)
@@ -268,4 +268,59 @@ it('au démarrage, ne retire que l’entrée du choix quand la même session a u
   expect(queue.list()).toEqual([expect.objectContaining({ sessionId: 's1', body: entry!.body })])
   expect(queue.list()[0]!.id).not.toBe(entry!.id)
   expect(restarted.list()).toHaveLength(1)
+})
+
+// Le collage du choix a commencé : l'accusé PTY est différé jusqu'à l'appel de `ack`.
+async function pastingChoice() {
+  const real = realQueue()
+  await real.gates.decide({ id: 1, option: 0 })
+  let ack!: (error?: Error) => void
+  real.writePrompt.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    ack = (error) => (error ? reject(error) : resolve())
+  }))
+  real.states.set('s1', 'done')
+  const flushed = real.queue.flush()
+  const status = () => (db.prepare('SELECT status FROM decision_gates').get() as { status: string }).status
+  return { ...real, flushed, status, ack: (error?: Error) => ack(error) }
+}
+
+it('ne rouvre pas la porte quand le choix est retiré pendant son collage, puis la tranche une fois l’écriture confirmée', async () => {
+  const { queue, gates, flushed, status, ack } = await pastingChoice()
+  queue.remove(queue.list()[0]!.id)
+  expect(gates.list()).toEqual([])
+  expect(status()).toBe('sending')
+  ack()
+  await flushed
+  expect(status()).toBe('decided')
+  expect(gates.list()).toEqual([])
+  expect(deps.opened).toHaveBeenCalledTimes(1)
+})
+
+it('ne rouvre pas la porte quand le choix est modifié pendant son collage, puis la tranche une fois l’écriture confirmée', async () => {
+  const { queue, gates, flushed, status, ack } = await pastingChoice()
+  queue.update(queue.list()[0]!.id, 'autre texte')
+  expect(gates.list()).toEqual([])
+  expect(status()).toBe('sending')
+  ack()
+  await flushed
+  expect(status()).toBe('decided')
+  expect(queue.list()).toEqual([])
+})
+
+it('rouvre la porte avec le motif de l’écriture refusée quand le choix a été retiré pendant son collage', async () => {
+  const { queue, gates, flushed, status, ack } = await pastingChoice()
+  queue.remove(queue.list()[0]!.id)
+  ack(new Error('Terminal perdu.'))
+  await flushed
+  expect(status()).toBe('open')
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: 'Terminal perdu.' })])
+})
+
+it('rouvre la porte avec le motif de l’écriture refusée quand le choix a été modifié pendant son collage', async () => {
+  const { queue, gates, flushed, ack } = await pastingChoice()
+  queue.update(queue.list()[0]!.id, 'autre texte')
+  ack(new Error('Terminal perdu.'))
+  await flushed
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: 'Terminal perdu.' })])
+  expect(queue.list()).toEqual([])
 })
