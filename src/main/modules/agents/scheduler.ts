@@ -43,6 +43,8 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
   const sending = new Set<number>()
   // Exécutions dont l'interruption a été envoyée : leur fin de tour sera notée interrompue.
   const interrupting = new Set<number>()
+  // Interruptions dont l'écriture n'est pas encore confirmée : le résultat d'une fin de tour arrivée entre-temps y est gardé.
+  const writing = new Map<number, Exclude<ScheduledResult, 'interrupted'> | null>()
   let suspendedAt: number | null = null
 
   async function fire(item: Row): Promise<void> {
@@ -130,14 +132,26 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
       const running = db.prepare(`SELECT session_id AS sessionId FROM scheduled_prompts WHERE id = ? AND state = 'sent' AND ${RUNNING}`)
         .get(id) as { sessionId: string } | undefined
       if (!running) throw new Error('Aucune exécution en cours à interrompre.')
-      await interrupt(running.sessionId)
-      interrupting.add(id)
+      writing.set(id, null)
+      try {
+        await interrupt(running.sessionId)
+      } catch (error) {
+        const early = writing.get(id)
+        writing.delete(id)
+        if (early) end('id = ?', early, null, id)
+        throw error
+      }
+      const early = writing.get(id)
+      writing.delete(id)
+      if (early) end('id = ?', 'interrupted', null, id)
+      else interrupting.add(id)
     },
     // Fin du tour de l'agent (état « terminé » ou « en erreur ») : clôt son exécution en cours.
     finish(sessionId: string, result: Exclude<ScheduledResult, 'interrupted'>): void {
       const ids = db.prepare(`SELECT id FROM scheduled_prompts WHERE session_id = ? AND ${RUNNING}`).all(sessionId) as { id: number }[]
       for (const { id } of ids) {
-        end('id = ?', interrupting.delete(id) ? 'interrupted' : result, null, id)
+        if (writing.has(id)) writing.set(id, result)
+        else end('id = ?', interrupting.delete(id) ? 'interrupted' : result, null, id)
       }
     },
     // Les envois en attente et les exécutions en cours d'abord, puis les 50 derniers terminés (dont les manqués, à signaler).

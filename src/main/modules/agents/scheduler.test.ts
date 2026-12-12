@@ -339,3 +339,33 @@ it('clôt l’exécution dont le tour finit avant la confirmation de l’envoi',
   await advance(0)
   expect(scheduler.list()[0]).toMatchObject({ state: 'sent', endedAt: START + 100, result: 'done' })
 })
+
+it('note interrompue une fin de tour arrivée avant l’accusé d’écriture réussi, sans suivi résiduel', async () => {
+  let confirm: () => void = () => {}
+  interrupt.mockReturnValueOnce(new Promise<void>((resolve) => { confirm = resolve }))
+  const scheduler = make()
+  const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
+  await advance(100)
+  const pending = scheduler.interrupt(id)
+  scheduler.finish(session, 'done')
+  expect(scheduler.list()[0]).toMatchObject({ endedAt: null, result: null })
+  confirm()
+  await pending
+  expect(scheduler.list()[0]).toMatchObject({ endedAt: START + 100, result: 'interrupted' })
+  scheduler.finish(session, 'error')
+  expect(scheduler.list()[0]).toMatchObject({ result: 'interrupted' })
+})
+
+it('garde le vrai résultat d’une fin de tour arrivée avant le refus d’écriture', async () => {
+  let refuse: (error: Error) => void = () => {}
+  interrupt.mockReturnValueOnce(new Promise<void>((_, reject) => { refuse = reject }))
+  const scheduler = make()
+  const { id } = scheduler.add({ sessionId: session, kind: 'prompt', prompt: 'long', runAt: START + 100 })
+  await advance(100)
+  const pending = scheduler.interrupt(id)
+  const rejected = expect(pending).rejects.toThrow('Session fermée')
+  scheduler.finish(session, 'error')
+  refuse(new Error('Session fermée'))
+  await rejected
+  expect(scheduler.list()[0]).toMatchObject({ result: 'error' })
+})
