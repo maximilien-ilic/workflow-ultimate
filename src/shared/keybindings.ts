@@ -17,3 +17,20 @@ export function normalizeKeybinding(raw: string): string | null {
   if (included.length !== parts.length || !included.some((modifier) => modifier !== 'Shift')) return null
   return [...included, key].join('+')
 }
+
+export function keybindingFromKey(event: {
+  key: string
+  code: string
+  ctrlKey: boolean
+  altKey: boolean
+  shiftKey: boolean
+  metaKey: boolean
+}): string | null {
+  if (!event.ctrlKey && !event.altKey && !event.metaKey) return null
+  const key = /^Digit[0-9]$/.test(event.code) ? event.code.at(-1) : event.key
+  return normalizeKeybinding(
+    [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Meta', key]
+      .filter(Boolean)
+      .join('+'),
+  )
+}

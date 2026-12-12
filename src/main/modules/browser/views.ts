@@ -37,6 +37,7 @@ function lockSession(partition: string): void {
 
 export function registerBrowser(window: BrowserWindow): BrowserTabs {
   const tabs = new Map<string, Tab>()
+  let shortcuts = new Set<string>()
   const send = (event: BrowserEvent) => {
     if (!window.isDestroyed()) window.webContents.send('browser:event', event)
   }
@@ -72,7 +73,7 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     }
     // Une page web qui a le focus garde le clavier : les raccourcis de l'appli sont rejoués dans le renderer.
     contents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || !relaysToApp(input)) return
+      if (input.type !== 'keyDown' || !relaysToApp(input, shortcuts)) return
       if (input.key !== 'Escape') event.preventDefault()
       window.webContents.focus()
       const { key, code, control, alt, shift, meta } = input
@@ -148,8 +149,16 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     return null
   })
 
+  handle('browser:shortcuts', ({ bindings }, event) => {
+    if (event.sender === window.webContents) shortcuts = new Set(bindings)
+    return null
+  })
+
   // Un renderer rechargé a perdu ses onglets : leurs vues ne doivent pas rester par-dessus.
-  window.webContents.on('did-navigate', () => [...tabs.keys()].forEach(close))
+  window.webContents.on('did-navigate', () => {
+    shortcuts.clear()
+    for (const id of tabs.keys()) close(id)
+  })
 
   return {
     list: (projectId) => [...tabs.values()]
