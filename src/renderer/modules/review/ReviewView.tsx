@@ -116,7 +116,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
 
   const [excluded, setExcluded] = useState<Set<string>>(new Set()) // fichiers décochés pour le commit
 
-  const loadChanges = useCallback(async (wt: Worktree, request: number, reset = false) => {
+  const loadChanges = useCallback(async (wt: Worktree, request: number, reset = false, preserveSelection = false) => {
     if (request !== opening.current) return
     if (reset) {
       setTarget(null)
@@ -133,7 +133,10 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         ? previous
         : [...previous, wt])
       setSelected(0)
-      setExcluded(new Set())
+      const changedPaths = new Set(changes.files.map(({ path }) => path))
+      setExcluded((previous) => preserveSelection
+        ? new Set([...previous].filter((path) => changedPaths.has(path)))
+        : new Set())
       setMessage(changes.files.length === 0 ? `Aucun changement par rapport à ${changes.base}.` : '')
     } catch (e) {
       if (request === opening.current) setError(String(e))
@@ -346,7 +349,7 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
           visible={tabs.current === path}
           changed={target.files.some((other) => other.path === path)}
           onShowDiff={() => showDiffOf(path)}
-          onSaved={() => void loadChanges(worktreeOf(target), ++opening.current)}
+          onSaved={() => void loadChanges(worktreeOf(target), ++opening.current, false, true)}
         />
       ))}
       <div className="review-body" hidden={tabs.current !== null}>
