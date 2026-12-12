@@ -29,9 +29,9 @@ describe('adresse saisie', () => {
 describe('onglets par worktree', () => {
   it('ouvre une URL dans un nouvel onglet actif du worktree', () => {
     const id = browserStore.open('/a', projectId, 'http://localhost:5173/')
-    expect(browserStore.tabsOf('/a')).toMatchObject([{ id, url: 'http://localhost:5173/', projectId }])
-    expect(browserStore.activeOf('/a')?.id).toBe(id)
-    expect(browserStore.tabsOf('/b')).toEqual([])
+    expect(browserStore.tabsOf('/a', projectId)).toMatchObject([{ id, url: 'http://localhost:5173/', projectId }])
+    expect(browserStore.activeOf('/a', projectId)?.id).toBe(id)
+    expect(browserStore.tabsOf('/b', projectId)).toEqual([])
     expect(invoke).toHaveBeenCalledWith('browser:open', { tabId: id, projectId, url: 'http://localhost:5173/' })
   })
 
@@ -42,10 +42,10 @@ describe('onglets par worktree', () => {
     const third = browserStore.open('/a', projectId, 'http://localhost:3/')
     browserStore.select('/a', second)
     browserStore.close(second)
-    expect(browserStore.tabsOf('/a').map(({ id }) => id)).toEqual([first, third])
-    expect(browserStore.activeOf('/a')?.id).toBe(third)
+    expect(browserStore.tabsOf('/a', projectId).map(({ id }) => id)).toEqual([first, third])
+    expect(browserStore.activeOf('/a', projectId)?.id).toBe(third)
     browserStore.close(third)
-    expect(browserStore.activeOf('/a')?.id).toBe(first)
+    expect(browserStore.activeOf('/a', projectId)?.id).toBe(first)
     expect(invoke).toHaveBeenCalledWith('browser:close', { tabId: second, projectId })
   })
 
@@ -53,24 +53,35 @@ describe('onglets par worktree', () => {
     const id = browserStore.newTab('/a', projectId)
     expect(invoke).not.toHaveBeenCalled()
     browserStore.navigate(id, 'http://localhost:3000/')
-    expect(browserStore.activeOf('/a')).toMatchObject({ id, url: 'http://localhost:3000/' })
+    expect(browserStore.activeOf('/a', projectId)).toMatchObject({ id, url: 'http://localhost:3000/' })
     expect(invoke).toHaveBeenCalledWith('browser:open', { tabId: id, projectId, url: 'http://localhost:3000/' })
   })
 
   it('applique les événements de page et de blocage', () => {
     const id = browserStore.open('/a', projectId, 'http://localhost:3000/')
     browserStore.apply({ type: 'blocked', tabId: id, url: 'https://tracker.test/' })
-    expect(browserStore.activeOf('/a')?.blocked).toBe('https://tracker.test/')
+    expect(browserStore.activeOf('/a', projectId)?.blocked).toBe('https://tracker.test/')
     browserStore.apply({ type: 'page', tabId: id, url: 'http://localhost:3000/x', title: 'X', canGoBack: true, canGoForward: false })
-    expect(browserStore.activeOf('/a')).toMatchObject({ url: 'http://localhost:3000/x', title: 'X', canGoBack: true })
+    expect(browserStore.activeOf('/a', projectId)).toMatchObject({ url: 'http://localhost:3000/x', title: 'X', canGoBack: true })
     browserStore.navigate(id, 'http://localhost:3000/y')
-    expect(browserStore.activeOf('/a')?.blocked).toBeNull()
+    expect(browserStore.activeOf('/a', projectId)?.blocked).toBeNull()
   })
 
   it('affiche l’onglet ouvert par un agent dans son worktree, sans le rouvrir', () => {
     const tabId = '323e4567-e89b-42d3-a456-426614174000'
     browserStore.apply({ type: 'opened', tabId, projectId, cwd: '/a', url: 'http://localhost:3000/' })
-    expect(browserStore.activeOf('/a')).toMatchObject({ id: tabId, projectId, url: 'http://localhost:3000/' })
+    expect(browserStore.activeOf('/a', projectId)).toMatchObject({ id: tabId, projectId, url: 'http://localhost:3000/' })
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('isole les onglets par projet quand deux projets partagent le même chemin', () => {
+    const other = '223e4567-e89b-42d3-a456-426614174000'
+    const oldTab = browserStore.open('/same', projectId, 'http://localhost:1/')
+    const newTab = browserStore.open('/same', other, 'http://localhost:2/')
+    expect(browserStore.activeOf('/same', projectId)?.id).toBe(oldTab)
+    expect(browserStore.activeOf('/same', other)?.id).toBe(newTab)
+    browserStore.removeProject(projectId)
+    expect(browserStore.tabsOf('/same', projectId)).toEqual([])
+    expect(browserStore.activeOf('/same', other)?.id).toBe(newTab)
   })
 })

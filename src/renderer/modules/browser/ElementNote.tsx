@@ -35,7 +35,7 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
   function toggle() {
     if (picking) return cancel()
     if (activePicked) {
-      const owner = tab && browserStore.tabsOf(tab.cwd).find(({ id }) => id === activePicked.tabId)
+      const owner = tab && browserStore.tabsOf(tab.cwd, tab.projectId).find(({ id }) => id === activePicked.tabId)
       setStatus(`Une note est en cours dans l’onglet ${owner?.title || owner?.url || 'fermé'} : envoyez-la ou annulez-la.`)
       return
     }

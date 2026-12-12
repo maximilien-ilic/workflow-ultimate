@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, MessageSquarePlus, Plus, RotateCw, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { registerCommand } from '../palette/commands'
-import type { WorktreeSelection } from '../projects/workspace'
+import type { ProjectGroup, WorktreeSelection } from '../projects/workspace'
 import { Button, Input } from '../shell/design-primitives'
 import { iconSize } from '../shell/icon-size'
 import type { browserCommands } from '../../../shared/ipc'
@@ -44,20 +44,29 @@ function usePlacement(viewport: React.RefObject<HTMLDivElement | null>, tabId: s
   }, [viewport, tabId, projectId])
 }
 
-export function BrowserView({ active, onOpen, selection }: {
+export function BrowserView({ active, onOpen, selection, groups }: {
   active: boolean
   onOpen: () => void
   selection: WorktreeSelection | undefined
+  groups: ProjectGroup[]
 }) {
   useSyncExternalStore(browserStore.subscribe, browserStore.version)
   useEffect(() => window.wu.onBrowserEvent((event) => (event.type === 'key' ? replayKey(event) : browserStore.apply(event))), [])
   const overlayOpen = useAppOverlayOpen()
+  const previousProjectIds = useRef(new Set(groups.map(({ project }) => project.id)))
+  useEffect(() => {
+    const projectIds = new Set(groups.map(({ project }) => project.id))
+    const previous = previousProjectIds.current
+    for (const id of previous) if (!projectIds.has(id)) browserStore.removeProject(id)
+    previousProjectIds.current = projectIds
+  }, [groups])
   useEffect(() => registerCommand({ id: 'browser.open', title: 'Ouvrir le navigateur', run: onOpen }), [onOpen])
   const [invalid, setInvalid] = useState(false)
   const viewport = useRef<HTMLDivElement>(null)
   const cwd = selection?.worktree.path
-  const tabs = cwd ? browserStore.tabsOf(cwd) : []
-  const tab = cwd ? browserStore.activeOf(cwd) : undefined
+  const projectId = selection?.project.id
+  const tabs = cwd && projectId ? browserStore.tabsOf(cwd, projectId) : []
+  const tab = cwd && projectId ? browserStore.activeOf(cwd, projectId) : undefined
   const shown = active && !overlayOpen && tab?.url ? tab : undefined
   usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
   const pick = useElementPick(tab, shown?.id)

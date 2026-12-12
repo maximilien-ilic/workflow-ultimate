@@ -21,6 +21,10 @@ function visibleViews(app: ElectronApplication) {
     BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length)
 }
 
+function nativeViews(app: ElectronApplication) {
+  return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.length)
+}
+
 // Touche tapée dans la vue web, comme au clavier.
 function typeInView(app: ElectronApplication, prefix: string, keyCode: string, modifiers: ('control' | 'shift')[] = []) {
   return app.evaluate(({ webContents }, { prefix, keyCode, modifiers }) => {
@@ -105,6 +109,42 @@ test('le navigateur intégré ouvre les serveurs locaux dans des vues sandboxée
   } finally {
     await app.close()
     server.close()
+  }
+})
+
+test('supprimer puis réajouter un projet ferme ses onglets et utilise une nouvelle session', async ({ profileDir }) => {
+  const projectPath = join(profileDir, 'readded')
+  execFileSync('git', ['init', '-q', projectPath])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    const oldProjectId = await page.evaluate(async (path) => {
+      await window.wu.invoke('projects:add', { path })
+      return (await window.wu.invoke('projects:list', {})).find((project) => project.path === path)!.id
+    }, projectPath)
+    const oldTabId = '123e4567-e89b-42d3-a456-426614174000'
+    await page.evaluate(({ projectId, tabId }) => window.wu.invoke('browser:open', {
+      projectId, tabId, url: 'http://localhost:3000/',
+    }), { projectId: oldProjectId, tabId: oldTabId })
+    await expect.poll(() => nativeViews(app)).toBe(1)
+    const oldProfile = await app.evaluate(({ BrowserWindow }) =>
+      (BrowserWindow.getAllWindows()[0]!.contentView.children[0] as Electron.WebContentsView).webContents.session.getStoragePath())
+    await page.evaluate((id) => window.wu.invoke('projects:remove', { id }), oldProjectId)
+    await expect.poll(() => nativeViews(app)).toBe(0)
+    const newProjectId = await page.evaluate(async (path) => {
+      await window.wu.invoke('projects:add', { path })
+      return (await window.wu.invoke('projects:list', {})).find((project) => project.path === path)!.id
+    }, projectPath)
+    expect(newProjectId).not.toBe(oldProjectId)
+    await page.evaluate(({ projectId, tabId }) => window.wu.invoke('browser:open', {
+      projectId, tabId, url: 'http://localhost:3000/',
+    }), { projectId: newProjectId, tabId: oldTabId })
+    await expect.poll(() => nativeViews(app)).toBe(1)
+    const newProfile = await app.evaluate(({ BrowserWindow }) =>
+      (BrowserWindow.getAllWindows()[0]!.contentView.children[0] as Electron.WebContentsView).webContents.session.getStoragePath())
+    expect(newProfile).not.toBe(oldProfile)
+  } finally {
+    await app.close()
   }
 })
 
