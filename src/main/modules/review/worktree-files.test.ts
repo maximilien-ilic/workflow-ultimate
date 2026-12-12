@@ -218,3 +218,12 @@ it('enregistre normalement après un refus pour modification externe', async () 
   expect(readFileSync(path, 'utf8')).toBe('b\n')
   expect(readdirSync(join(repo, 'src'))).toEqual(['a.ts'])
 })
+
+it('enregistre un fichier dont le nom fait 255 octets et ne laisse aucun temporaire', async () => {
+  const name = `${'a'.repeat(252)}.ts`
+  writeFileSync(join(repo, 'src', name), 'avant')
+  const result = await writeWorktreeFile(repo, `src/${name}`, 'après', sha256('avant'))
+  expect(readFileSync(join(repo, 'src', name), 'utf8')).toBe('après')
+  expect(result.fingerprint).toBe(sha256('après'))
+  expect(readdirSync(join(repo, 'src')).filter((entry) => entry !== 'a.ts')).toEqual([name])
+})
