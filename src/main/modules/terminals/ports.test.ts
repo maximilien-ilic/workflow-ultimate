@@ -43,3 +43,19 @@ it('retourne les ports en écoute des descendants du terminal, sans doublons', (
     ['ipv6', [9001]],
   ]))
 })
+
+it('continue après un descripteur illisible', () => {
+  const root = proc()
+  const dir = join(root, '10')
+  mkdirSync(join(dir, 'fd'), { recursive: true })
+  writeFileSync(join(dir, 'stat'), '10 (node) S 1 0 0')
+  writeFileSync(join(dir, 'fd', '0'), 'not a symbolic link')
+  symlinkSync('socket:[8080]', join(dir, 'fd', '3'))
+  mkdirSync(join(root, 'net'))
+  writeFileSync(join(root, 'net', 'tcp'), [
+    'header',
+    '0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 8080',
+  ].join('\n'))
+
+  expect(listeningPortsByPid(new Map([['root', 10]]), root)).toEqual(new Map([['root', [8080]]]))
+})

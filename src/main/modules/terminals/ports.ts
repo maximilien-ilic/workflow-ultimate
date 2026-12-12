@@ -59,16 +59,22 @@ export function listeningPortsByPid(roots: ReadonlyMap<string, number>, procRoot
 
   const idsByInode = new Map<string, Set<string>>()
   for (const [pid, ids] of ownersByPid) {
+    let fds: string[]
     try {
-      for (const fd of readdirSync(join(procRoot, String(pid), 'fd'))) {
+      fds = readdirSync(join(procRoot, String(pid), 'fd'))
+    } catch { /* Le processus peut se terminer pendant le scan de /proc. */
+      continue
+    }
+    for (const fd of fds) {
+      try {
         const target = readlinkSync(join(procRoot, String(pid), 'fd', fd)).match(/^socket:\[(\d+)\]$/)?.[1]
         if (target) {
           const owners = idsByInode.get(target) ?? new Set<string>()
           ids.forEach((id) => owners.add(id))
           idsByInode.set(target, owners)
         }
-      }
-    } catch { /* Le processus peut se terminer pendant le scan de /proc. */ }
+      } catch { /* Le descripteur peut disparaître pendant le scan de /proc. */ }
+    }
   }
 
   const portsById = new Map([...roots.keys()].map((id) => [id, new Set<number>()]))
