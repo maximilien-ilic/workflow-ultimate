@@ -338,9 +338,6 @@ export function registerAgentHandlers(
   ): Promise<AgentSession> {
     const { id, agent, cwd, external_id: externalId, account } = session
     assertNotRestoring(cwd)
-    const accountEnv = account ? opts.accountEnv?.(agent, account) ?? {} : {}
-    // Les réglages que lira le CLI : ceux du dossier du compte quand il y en a un.
-    const cliEnv = { ...process.env, ...accountEnv }
     if (resume && agent === 'codex' && !externalId) throw new Error('Identifiant de thread Codex inconnu')
     const memory = !resume && req.prompt && opts.memory
       ? await opts.memory(cwd, req.prompt).catch(() => {
@@ -351,6 +348,11 @@ export function registerAgentHandlers(
     const vision = !resume && req.prompt ? await readVisionContext(cwd) : ''
     const disabledHooks = (await opts.disabledHooks?.(cwd)) ?? []
     assertNotRestoring(cwd) // Une restauration a pu démarrer pendant la lecture du contexte.
+    // Résolu après les lectures asynchrones, sans await jusqu'à l'inscription dans `live` :
+    // un compte supprimé pendant la préparation fait échouer le lancement.
+    const accountEnv = account ? opts.accountEnv?.(agent, account) ?? {} : {}
+    // Les réglages que lira le CLI : ceux du dossier du compte quand il y en a un.
+    const cliEnv = { ...process.env, ...accountEnv }
     if (live.has(id)) throw new Error(`Session ${id} déjà ouverte`)
     if (byTerminal.has(req.terminalId))
       throw new Error(`Terminal ${req.terminalId} déjà utilisé par un agent`)
