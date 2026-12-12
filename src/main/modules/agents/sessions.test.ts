@@ -1249,3 +1249,45 @@ describe('compte retiré pendant la préparation d’une reprise', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 })
+
+describe('reprises d’un compte supprimé', () => {
+  const kept = '3b241101-e2bb-4255-8caf-4136c566a962'
+  const removed = '9f0c2a4e-1d3b-4c5a-8e7f-6a5b4c3d2e1f'
+  const accounts = { 'claude-code': [{ id: kept, name: 'Pro' }], codex: [] }
+  const insert = (id: string, at: number, account: string | null) =>
+    db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, account) VALUES (?, 'claude-code', ?, 'done', ?, ?, ?)")
+      .run(id, dir, at, at, account)
+  beforeEach(() => {
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onOutput: () => {}, onExit: () => {}, onUserInput: () => {}, holdInput, appendNotice },
+      {
+        notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', managedSettings: managedSettings(),
+        bins: { 'claude-code': 'claude', codex: 'codex' }, accounts: () => accounts,
+      },
+    )
+  })
+
+  it('retire ses sessions avant la limite et garde le compte par défaut et les comptes déclarés', async () => {
+    insert('défaut', 0, null)
+    insert('déclaré', 1, kept)
+    for (let at = 2; at < 202; at++) insert(`supprimé-${at}`, at, removed)
+    const ids = ((await call('agents:resumable', {})) as { id: string }[]).map(({ id }) => id)
+    expect(ids).toEqual(['déclaré', 'défaut'])
+    await expect(call('agents:resumable', { sessionId: 'supprimé-2' })).resolves.toEqual([])
+  })
+
+  it('ne garde pas un compte déclaré pour un autre agent', async () => {
+    db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, external_id, account) VALUES ('codex', 'codex', ?, 'done', 0, 0, 't', ?)")
+      .run(dir, kept)
+    await expect(call('agents:resumable', { sessionId: 'codex' })).resolves.toEqual([])
+  })
+
+  it('refuse une reprise directe avec une erreur explicite', async () => {
+    const sessionId = crypto.randomUUID()
+    insert(sessionId, 0, removed)
+    await expect(call('agents:resume', { sessionId, terminalId: crypto.randomUUID(), ...size }))
+      .rejects.toThrow('Le compte de cette session a été supprimé')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+})
