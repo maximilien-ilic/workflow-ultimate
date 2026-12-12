@@ -22,7 +22,7 @@ async function isAncestor(repo: string, head: string, base: string): Promise<boo
 // shortcut: sans journal de références (core.logAllRefUpdates=false), rien n'est jugé fusionné ; à revoir si ce réglage se répand.
 async function hasOwnCommits(repo: string, branch: string): Promise<boolean> {
   const log = await runGit(repo, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`]).catch(() => '')
-  return log.split('\n').filter(Boolean).length > 1
+  return new Set(log.split('\n').filter(Boolean)).size > 1
 }
 
 async function lastCommitMs(repo: string, head: string): Promise<number> {

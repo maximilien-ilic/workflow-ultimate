@@ -62,6 +62,12 @@ describe('previewCleanup', () => {
     expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
   })
 
+  it('ignore une branche neuve renommée sans commit propre', async () => {
+    await createWorktree(repo, workspaces, { branch: 'feat/neuf' })
+    git(repo, 'branch', '-m', 'feat/neuf', 'feat/neuf-renommee')
+    expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
+  })
+
   it('propose les worktrees inactifs depuis N jours d’après leur dernier commit', async () => {
     const old = await worktree('feat/ancienne', OLD_DATE)
     await worktree('feat/recente')
