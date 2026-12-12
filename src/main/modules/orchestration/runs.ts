@@ -26,6 +26,8 @@ type Waiter = { resolve(result: AskResult): void; reject(error: Error): void }
 export function createRuns(db: DatabaseSync, deps: RunDeps) {
   const waiters = new Map<number, Waiter>() // question → agent qui attend sa réponse
   const timers = new Map<number, NodeJS.Timeout>()
+  // shortcut: en mémoire seulement (pas de colonne SQLite), le signal disparaît au redémarrage ; à persister si besoin.
+  const undelivered = new Set<number>()
   const send = async (sessionId: string, text: string) => (await deps.queue.sendMany([sessionId], text))[0]!.status
   // Les délais ne survivent pas à l'appli : une question encore en attente passe à l'humain.
   db.prepare("UPDATE run_messages SET status = 'escalated' WHERE status = 'pending'").run()
@@ -36,7 +38,8 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     (db.prepare('SELECT worker_id AS id FROM run_workers WHERE run_id = ? ORDER BY worker_id').all(runId) as { id: number }[])
       .map(({ id }) => id)
   const messages = (runId: number) =>
-    db.prepare(`SELECT ${messageFields} FROM run_messages WHERE run_id = ? ORDER BY id`).all(runId) as RunMessage[]
+    (db.prepare(`SELECT ${messageFields} FROM run_messages WHERE run_id = ? ORDER BY id`).all(runId) as unknown as RunMessage[])
+      .map((message) => (undelivered.has(message.id) ? { ...message, undelivered: true as const } : message))
   const messageRow = (id: number) =>
     db.prepare(`SELECT run_id AS runId, ${messageFields} FROM run_messages WHERE id = ?`).get(id) as MessageRow | undefined
   const latestSession = (workerId: number) =>
@@ -118,6 +121,11 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     const author = by === 'human' ? 'l’humain' : workerLabel(message.toWorkerId!)
     // La réponse reste dans l'historique (runs show) si la livraison échoue.
     if (!waiter) void send(latestSession(message.fromWorkerId), `Réponse de ${author} à ta question n°${message.id} : ${answer}`)
+      .then((status) => {
+        if (status !== 'refused') return
+        undelivered.add(message.id)
+        deps.changed(runRow(message.runId).projectId)
+      })
       .catch((error: unknown) => console.warn(`Réponse de run non livrée : ${String(error)}`))
     deps.changed(runRow(message.runId).projectId)
   }

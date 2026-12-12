@@ -87,6 +87,7 @@ function History({ messages, name, act }: { messages: RunMessage[]; name: (id: n
           {message.answer !== null && (
             <p>Réponse de {message.answeredBy === 'human' ? 'vous' : name(message.toWorkerId)} : {message.answer}</p>
           )}
+          {message.undelivered && <p role="status">Réponse enregistrée mais non livrée : le worker est arrêté.</p>}
           {message.status !== 'answered' && (message.toWorkerId === null || message.status === 'escalated') && (
             <Reply messageId={message.id} act={act} />
           )}
