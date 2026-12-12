@@ -216,7 +216,7 @@ export function App() {
       </div>
       <ReviewView active={page === 'diff'} onOpen={showReview} onClose={showAtelier}
         projectId={selection?.project.id} worktreePath={selection?.worktree.path} />
-      <BrowserView active={page === 'browser'} onOpen={showBrowser} selection={selection} />
+      <BrowserView active={page === 'browser'} onOpen={showBrowser} selection={selection} groups={groups} />
       <TaskBoard key={boardProject} active={page === 'tasks'} onOpen={showTasks} projectId={boardProject}
         focusRequest={taskFocus} />
       {page === 'mission' && <Mission key={`mission:${selection?.project.id ?? ''}`} projectId={selection?.project.id} />}

@@ -27,7 +27,7 @@ export function addressToUrl(text: string): string | null {
 }
 
 let tabs: BrowserTab[] = []
-let active = new Map<string, string>() // worktree → onglet affiché
+let active = new Map<string, string>() // projet + worktree → onglet affiché
 const listeners = new Set<() => void>()
 let revision = 0
 
@@ -44,7 +44,7 @@ function update(tabId: string, patch: Partial<BrowserTab>): void {
 
 function addTab(cwd: string, projectId: string, url: string, id: string = crypto.randomUUID()): string {
   const tab = { id, cwd, projectId, url, title: '', canGoBack: false, canGoForward: false, blocked: null }
-  commit([...tabs, tab], new Map(active).set(cwd, id))
+  commit([...tabs, tab], new Map(active).set(`${projectId}:${cwd}`, id))
   return id
 }
 
@@ -54,9 +54,9 @@ export const browserStore = {
     return () => { listeners.delete(listener) }
   },
   version: () => revision,
-  tabsOf: (cwd: string) => tabs.filter((tab) => tab.cwd === cwd),
+  tabsOf: (cwd: string, projectId: string) => tabs.filter((tab) => tab.cwd === cwd && tab.projectId === projectId),
   has: (tabId: string) => tabs.some((tab) => tab.id === tabId),
-  activeOf: (cwd: string) => tabs.find((tab) => tab.id === active.get(cwd)),
+  activeOf: (cwd: string, projectId: string) => tabs.find((tab) => tab.id === active.get(`${projectId}:${cwd}`)),
   newTab: (cwd: string, projectId: string) => addTab(cwd, projectId, ''),
   open(cwd: string, projectId: string, url: string) {
     const id = addTab(cwd, projectId, '')
@@ -70,22 +70,30 @@ export const browserStore = {
     void window.wu.invoke('browser:open', { tabId, projectId: tab.projectId, url })
   },
   select(cwd: string, tabId: string) {
-    commit(tabs, new Map(active).set(cwd, tabId))
+    const tab = tabs.find(({ id }) => id === tabId)
+    if (tab) commit(tabs, new Map(active).set(`${tab.projectId}:${cwd}`, tabId))
   },
   close(tabId: string) {
     const tab = tabs.find(({ id }) => id === tabId)
     if (!tab) return
-    const siblings = browserStore.tabsOf(tab.cwd)
+    const siblings = browserStore.tabsOf(tab.cwd, tab.projectId)
     const position = siblings.indexOf(tab)
     const remaining = siblings.filter(({ id }) => id !== tabId)
     const neighbour = remaining[Math.min(position, remaining.length - 1)]
     const nextActive = new Map(active)
-    if (active.get(tab.cwd) === tabId) {
-      if (neighbour) nextActive.set(tab.cwd, neighbour.id)
-      else nextActive.delete(tab.cwd)
+    const key = `${tab.projectId}:${tab.cwd}`
+    if (active.get(key) === tabId) {
+      if (neighbour) nextActive.set(key, neighbour.id)
+      else nextActive.delete(key)
     }
     commit(tabs.filter(({ id }) => id !== tabId), nextActive)
     void window.wu.invoke('browser:close', { tabId, projectId: tab.projectId })
+  },
+  removeProject(projectId: string) {
+    const removed = tabs.filter((tab) => tab.projectId === projectId)
+    const removedIds = new Set(removed.map(({ id }) => id))
+    const nextActive = new Map([...active].filter(([, id]) => !removedIds.has(id)))
+    commit(tabs.filter((tab) => tab.projectId !== projectId), nextActive)
   },
   apply(event: Exclude<BrowserEvent, { type: 'key' }>) {
     if (event.type === 'blocked') return update(event.tabId, { blocked: event.url })

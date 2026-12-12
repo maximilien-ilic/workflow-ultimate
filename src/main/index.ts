@@ -24,7 +24,7 @@ import { projectHooks } from './modules/agents/project-hooks'
 import { accountEnv, registerAccountHandlers } from './modules/agents/accounts'
 import { registerMemory } from './modules/memory/ipc'
 import { registerLibrary } from './modules/prompts/library-ipc'
-import { projectWorkspaces, registerProjectHandlers, registerWorktreeCleanup, registerWorktreeRemoval } from './modules/projects/ipc'
+import { projectWorkspaces, registerProjectHandlers, registerWorktreeCleanup, registerWorktreeRemoval, setProjectBrowserCleanup } from './modules/projects/ipc'
 import { registerRestructureHandlers } from './modules/projects/restructure-ipc'
 import { registerBubbleHandlers } from './modules/agents/bubbles'
 import { checkpointAfterTurn, registerCheckpointHandlers } from './modules/review/checkpoints-ipc'
@@ -209,6 +209,7 @@ async function startWhenReady(): Promise<void> {
   // ready-to-show doit trouver son écouteur.
   const window = createMainWindow()
   const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
+  setProjectBrowserCleanup((id) => browser.tabs.closeProject?.(id))
   registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
   const cliSocket = profileSocketPath('cli')
     .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser, runs, gates }), console.warn))

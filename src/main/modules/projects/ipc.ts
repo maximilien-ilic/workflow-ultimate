@@ -24,6 +24,8 @@ import {
 import { addLink, forgetLinks, listLinks, removeLink } from './workspace-links'
 
 export const projectWorkspaces = () => readAppSettings().orcaImport?.workspaces ?? defaultWorkspaces()
+let closeBrowserProject: (id: string) => void = () => {}
+export const setProjectBrowserCleanup = (cleanup: (id: string) => void) => { closeBrowserProject = cleanup }
 
 // Dossier parent proposé pour un nouveau projet : les workspaces configurés, sinon ~/orca/projects.
 export const newProjectParent = () => readAppSettings().orcaImport?.workspaces ?? join(homedir(), 'orca', 'projects')
@@ -106,12 +108,14 @@ export function registerProjectHandlers(db: DatabaseSync): void {
   })
   handle('projects:remove', ({ id }) => {
     if (countTasks(id) > 0) throw new Error('Il faut confirmer la suppression des tâches de ce projet.')
+    closeBrowserProject(id)
     removeProject(db, id)
     return null
   })
   handle('projects:removeChecked', ({ id, confirmedTaskCount }) => {
     const taskCount = countTasks(id)
     if (taskCount > 0 && taskCount !== confirmedTaskCount) return { removed: false, taskCount }
+    closeBrowserProject(id)
     removeProject(db, id)
     return { removed: true, taskCount }
   })
