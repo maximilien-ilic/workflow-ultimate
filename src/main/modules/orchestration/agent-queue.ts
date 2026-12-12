@@ -8,6 +8,7 @@ type Notify = (error?: string) => void
 
 const NOT_RUNNING = 'L’agent est fermé : reprenez sa session pour lui envoyer un prompt.'
 const IN_ERROR = 'L’agent est en erreur : rien ne lui est envoyé.'
+export const WITHDRAWN = 'Le prompt a été retiré de la file avant son envoi.'
 
 export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notify) {
   const sending = new Set<string>()
@@ -18,6 +19,9 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   const delivered = new Set<number>()
   // Prompts dont l'écriture PTY attend son accusé : leur porte attend ce résultat.
   const pasting = new Set<number>()
+  // Prompts dont un envoi multiple attend l'issue, puis ceux d'entre eux qui ont été collés.
+  const awaited = new Set<number>()
+  const written = new Set<number>()
   const listeners = new Set<() => void>()
   const emit: Notify = (error) => {
     notify(error)
@@ -85,6 +89,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
       db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(head.id)
       failures.delete(head.id)
       if (watched.delete(head.id)) delivered.add(head.id)
+      if (awaited.has(head.id)) written.add(head.id)
       emit()
     } catch (error) {
       const message = (error as Error).message
@@ -126,16 +131,20 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
         results.push({ sessionId, status: 'queued' })
       }
     }
+    for (const id of added.values()) awaited.add(id)
     const errors = await flush()
     return results.map((result) => {
       const id = added.get(result.sessionId)
       if (id === undefined) return result
+      awaited.delete(id)
+      const wasWritten = written.delete(id)
       const error = errors.get(result.sessionId)
       if (error && !alreadyQueued.has(result.sessionId)) {
         remove(id)
         return { sessionId: result.sessionId, status: 'refused', message: error }
       }
-      return list().some((item) => item.id === id) ? result : { sessionId: result.sessionId, status: 'sent' }
+      if (list().some((item) => item.id === id)) return result
+      return wasWritten ? { sessionId: result.sessionId, status: 'sent' } : { sessionId: result.sessionId, status: 'refused', message: WITHDRAWN }
     })
   }
 

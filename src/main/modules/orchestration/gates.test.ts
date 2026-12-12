@@ -324,3 +324,22 @@ it('rouvre la porte avec le motif de l’écriture refusée quand le choix a ét
   expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: 'Terminal perdu.' })])
   expect(queue.list()).toEqual([])
 })
+
+it('rouvre la porte avec le motif quand le choix est retiré pendant l’accusé d’une autre session, puis remet un nouveau choix', async () => {
+  const { states, writePrompt, queue, gates } = realQueue()
+  states.set('libre', 'done')
+  queue.add('libre', 'autre prompt')
+  let ack!: () => void
+  writePrompt.mockImplementationOnce(() => new Promise<void>((resolve) => { ack = resolve }))
+  const deciding = gates.decide({ id: 1, option: 0 })
+  queue.remove(queue.list().find((item) => item.sessionId === 's1')!.id)
+  deps.changed.mockClear()
+  ack()
+  await expect(deciding).resolves.toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('retiré') as string })])
+  expect(writePrompt).toHaveBeenCalledTimes(1)
+  expect(deps.changed).toHaveBeenCalled()
+  states.set('s1', 'done')
+  await expect(gates.decide({ id: 1, option: 1 })).resolves.toEqual([])
+  expect(writePrompt.mock.calls[1]![1]).toContain('Postgres')
+  expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'decided' })
+})

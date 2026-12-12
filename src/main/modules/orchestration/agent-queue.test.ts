@@ -196,3 +196,19 @@ it('ne retient la remise que des prompts suivis, et une seule lecture la consomm
   expect(queue.wasDelivered(tracked!.id)).toBe(true)
   expect(queue.wasDelivered(tracked!.id)).toBe(false)
 })
+
+it('envoi multiple : un prompt retiré avant toute écriture est refusé, pas envoyé', async () => {
+  session(SESSION, 'working')
+  session(OTHER, 'done')
+  let confirm!: () => void
+  writePrompt.mockReturnValueOnce(new Promise<void>((resolve) => { confirm = resolve }))
+  const queue = createAgentQueue(db, agents, notify)
+  queue.add(OTHER, 'autre')
+  const sending = queue.sendMany([SESSION], 'retiré')
+  queue.remove(queue.list().find(({ body }) => body === 'retiré')!.id)
+  confirm()
+
+  expect(await sending).toEqual([{ sessionId: SESSION, status: 'refused', message: expect.stringContaining('retiré') as string }])
+  expect(writePrompt).toHaveBeenCalledTimes(1)
+  expect(writePrompt).toHaveBeenCalledWith(OTHER, pastedPrompt('autre'))
+})
