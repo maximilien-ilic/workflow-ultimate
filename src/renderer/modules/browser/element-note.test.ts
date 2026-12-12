@@ -35,4 +35,9 @@ describe('note sur un élément de page', () => {
       expect(message).toContain(part)
     expect(message.split('\n').filter((line) => line.startsWith('- page : "'))).toHaveLength(1)
   })
+
+  it('ne coupe pas un emoji à la limite du texte', () => {
+    const message = elementNote('ok', { ...element, text: `${'a'.repeat(499)}😀fin` }, 'onglet-1')
+    expect(message).toContain(`"${'a'.repeat(499)}😀"`)
+  })
 })

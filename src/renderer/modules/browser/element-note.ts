@@ -6,7 +6,7 @@ const MAX_URL_LENGTH = 1_000
 const MAX_TEXT_LENGTH = 500
 const MAX_SELECTOR_LENGTH = 300
 
-const quoted = (value: string, max: number) => JSON.stringify(value.slice(0, max))
+const quoted = (value: string, max: number) => JSON.stringify(Array.from(value).slice(0, max).join(''))
 
 // Chaque donnée de la page est bornée avant l'assemblage : la note, l'onglet, la ref et la capture tiennent toujours.
 // Les données de la page sont en JSON : sur une ligne, sans pouvoir se faire passer pour la suite de la note.
