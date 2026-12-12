@@ -17,12 +17,12 @@ async function isAncestor(repo: string, head: string, base: string): Promise<boo
   )
 }
 
-// Une branche créée puis jamais commitée est aussi « fusionnée » : seul son journal (création, puis
-// au moins un commit) la distingue d'une branche réellement livrée.
+// Une branche créée puis jamais commitée est aussi « fusionnée » : le reflog doit contenir un commit propre.
+// Un fast-forward ajoute une révision au reflog, mais ne constitue pas un commit propre à cette branche.
 // shortcut: sans journal de références (core.logAllRefUpdates=false), rien n'est jugé fusionné ; à revoir si ce réglage se répand.
 async function hasOwnCommits(repo: string, branch: string): Promise<boolean> {
   const log = await runGit(repo, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`]).catch(() => '')
-  return log.split('\n').some((entry) => entry.startsWith('commit:'))
+  return log.split('\n').some((entry) => /^(commit( \(amend\))?|cherry-pick|am|revert):/.test(entry))
 }
 
 async function lastCommitMs(repo: string, head: string): Promise<number> {

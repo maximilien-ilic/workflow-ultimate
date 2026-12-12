@@ -69,6 +69,24 @@ describe('previewCleanup', () => {
     expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
   })
 
+  it('propose une branche fusionnée après son renommage', async () => {
+    const path = await worktree('feat/fusionnee-renommee')
+    git(repo, 'merge', '-q', '--ff-only', 'feat/fusionnee-renommee')
+    git(repo, 'branch', '-m', 'feat/fusionnee-renommee', 'feat/renommee')
+    expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([
+      { path, branch: 'feat/renommee', reasons: ['merged'], dirtyFiles: 0 },
+    ])
+  })
+
+  it('propose une branche dont le commit propre a été amendé puis fusionné', async () => {
+    const path = await worktree('feat/amendee')
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--amend', '-q', '--allow-empty', '-m', 'amend'], { cwd: path })
+    git(repo, 'merge', '-q', '--ff-only', 'feat/amendee')
+    expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toMatchObject([
+      { path, branch: 'feat/amendee', reasons: ['merged'] },
+    ])
+  })
+
   it('ignore une branche neuve renommée sans commit propre', async () => {
     await createWorktree(repo, workspaces, { branch: 'feat/neuf' })
     git(repo, 'branch', '-m', 'feat/neuf', 'feat/neuf-renommee')
