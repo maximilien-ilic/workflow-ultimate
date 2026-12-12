@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { insideWorktree, MAX_FILE_MIB, readCapped, withWorktreeEntry } from './changes'
 
@@ -62,6 +63,7 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
 
 // Écrit un fichier qui existe déjà : l'éditeur ne crée ni ne supprime rien.
 // `fingerprint` est celle du contenu lu à l'ouverture : on refuse d'écraser ce qu'un autre a écrit depuis.
+// Le nom temporaire ne dépend pas du fichier cible : un nom de 255 octets reste enregistrable.
 // shortcut: une écriture tierce entre le dernier contrôle et rename passe encore (Node n'expose pas RENAME_EXCHANGE) ; rename change l'inode (liens durs), ne recopie ni propriétaire, ACL ni attributs étendus, et un crash peut laisser *.tmp ; revoir avec verrou et nettoyage au démarrage.
 export async function writeWorktreeFile(
   repo: string, path: string, content: string, fingerprint: string,
@@ -83,7 +85,7 @@ export async function writeWorktreeFile(
         throw new Error(INVALID_ENCODING)
       }
       const mode = (await file.stat()).mode & 0o7777
-      tempPath = `${fullPath}.${randomUUID()}.tmp`
+      tempPath = join(dirname(fullPath), `.${randomUUID()}.tmp`)
       const temp = await open(tempPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode)
       try {
         await temp.writeFile(content)
