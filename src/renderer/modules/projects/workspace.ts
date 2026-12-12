@@ -41,6 +41,10 @@ export function workspaceChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
   })
 }
 
+export function worktreeChoices(groups: ProjectGroup[]): WorkspaceChoice[] {
+  return workspaceChoices(groups).filter(({ key }) => key.startsWith(worktreePrefix))
+}
+
 // Une entrée de palette par lien : l'URL ou `dépôt#numéro` retrouve le workspace. La clé reste celle du worktree.
 export function linkChoices(groups: ProjectGroup[], links: WorkspaceLink[]): WorkspaceChoice[] {
   const choices = new Map(workspaceChoices(groups).map((choice) => [choice.key, choice]))

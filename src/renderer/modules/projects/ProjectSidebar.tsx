@@ -9,7 +9,7 @@ import { AccountSelect } from '../agents/AccountSettings'
 import { LaunchSizeSelect, resolveLaunchChoice, type LaunchSize } from '../prompts/launch-size'
 import { terminalStore } from '../terminals/terminal-store'
 import { ProjectActionsMenu } from './ProjectActionsMenu'
-import { WorkspaceLinks } from './WorkspaceLinks'
+import { WorkspaceLinks, type LinkRequest } from './WorkspaceLinks'
 import { selectionLabel, worktreeLabel, type Workspace, type WorktreeSelection } from './workspace'
 import type { useProjectPicker } from './use-project-picker'
 import './project-sidebar.css'
@@ -38,8 +38,9 @@ function gitStatusLabels(status: WorktreeSelection['worktree']['status']) {
   }
 }
 
-export function ProjectSidebar({ workspace, picker }: {
+export function ProjectSidebar({ workspace, picker, linkRequest }: {
   workspace: Workspace
+  linkRequest: LinkRequest | null
   picker: ReturnType<typeof useProjectPicker>
 }) {
   const statusId = useId()
@@ -336,7 +337,7 @@ export function ProjectSidebar({ workspace, picker }: {
           </button>
           <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
           <AccountSelect value={account} onChange={setAccount} disabled={busy} />
-          <WorkspaceLinks key={selected.worktree.path} projectId={selected.project.id} path={selected.worktree.path} />
+          <WorkspaceLinks key={selected.worktree.path} projectId={selected.project.id} path={selected.worktree.path} request={linkRequest} />
           {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>

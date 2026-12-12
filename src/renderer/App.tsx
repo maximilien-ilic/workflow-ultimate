@@ -3,13 +3,15 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
+import type { LinkRequest } from './modules/projects/WorkspaceLinks'
+import { linkLabel } from '../shared/workspace-link'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
 import { ProjectCleanup } from './modules/projects/ProjectCleanup'
 import { ProjectAudit } from './modules/projects/ProjectAudit'
 import { ProjectInit } from './modules/projects/ProjectInit'
 import { ProjectNew } from './modules/projects/ProjectNew'
 import { ProjectTemplate } from './modules/projects/ProjectTemplate'
-import { linkChoices, useWorkspace, workspaceChoices } from './modules/projects/workspace'
+import { linkChoices, useWorkspace, workspaceChoices, worktreeChoices } from './modules/projects/workspace'
 import { ShellLayout, type WorkspacePage } from './modules/shell/ShellLayout'
 import { AgentLaunchCommands } from './modules/agents/AgentLaunchCommands'
 import { AgentOverview } from './modules/agents/AgentOverview'
@@ -43,6 +45,7 @@ const CityWorkspace = lazy(() => import('./modules/city/CityWorkspace'))
 export function App() {
   const shellSettings = useSettings()
   const { select: selectWorktree, ...workspaceState } = useWorkspace()
+  const [linkRequest, setLinkRequest] = useState<LinkRequest | null>(null)
   const [taskFocus, setTaskFocus] = useState<{ projectId: string; id: number } | null>(null)
   const selectAndClearTaskFocus = useCallback((path: string, key?: string) => {
     selectWorktree(path, key)
@@ -126,6 +129,28 @@ export function App() {
         select(path, key)
       },
     }))
+    const request = (path: string, form: boolean) => setLinkRequest((last) => ({ path, form, id: (last?.id ?? 0) + 1 }))
+    const linkForms = worktreeChoices(groups).map(({ key, path, projectId, title }) => ({
+      id: `link-form:${encodeURIComponent(key)}`,
+      title: `${title} · Lier une PR ou une issue`,
+      run() {
+        expand(projectId, true)
+        select(path, key)
+        request(path, true)
+      },
+    }))
+    const unlinks = links.flatMap(({ worktreePath, url, projectId }) => {
+      const choice = worktreeChoices(groups).find(({ path }) => path === worktreePath)
+      if (!choice) return []
+      return [{
+        id: `unlink:${encodeURIComponent(`${worktreePath}:${url}`)}`,
+        title: `${choice.title} · Délier ${linkLabel(url)}`,
+        async run() {
+          await window.wu.invoke('worktrees:unlink', { projectId, path: worktreePath, url })
+          request(worktreePath, false)
+        },
+      }]
+    })
     const sessions = agentStore.openPanes().map(([terminalId, info]) => ({
       id: `session:${terminalId}`,
       title: info.title,
@@ -147,7 +172,7 @@ export function App() {
         },
       }))
     }))
-    return [...targets, ...sessions, ...results.flat()]
+    return [...targets, ...linkForms, ...unlinks, ...sessions, ...results.flat()]
   }, [expand, groups, select, selection])
   const openSessionHit = useCallback(async (hit: SessionHit) => {
     if (hit.source === 'terminal') return terminalStore.showPane(hit.id)
@@ -193,7 +218,7 @@ export function App() {
           focusMode={focusMode} leaveFocusMode={leaveFocusMode} />
         {sessionError && <p className="shell-error" role="alert">{sessionError}</p>}
       </>}
-      leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} /><AgentSidebar /></>}
+      leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} linkRequest={linkRequest} /><AgentSidebar /></>}
       rightPanel={page !== 'memory' && page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}

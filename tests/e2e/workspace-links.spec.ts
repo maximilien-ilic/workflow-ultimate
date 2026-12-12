@@ -71,3 +71,42 @@ test('une URL de PR collée sur un workspace le fait retrouver par la palette et
     await app.close()
   }
 })
+
+test('la palette ouvre le formulaire de liaison puis retire le lien au clavier', async ({ profileDir }) => {
+  test.setTimeout(120_000)
+  const repo = join(profileDir, 'proj')
+  const linked = join(profileDir, 'sujet')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
+  execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'feat/sujet', linked])
+
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await expect(page.getByRole('treeitem', { name: 'feat/sujet', exact: true })).toBeVisible()
+    const runCommand = async (query: string) => {
+      await page.getByRole('button', { name: /^Commandes/ }).click()
+      const search = page.getByRole('combobox', { name: /commande/i })
+      await search.fill(query)
+      await expect(page.getByRole('listbox', { name: 'Commandes' }).getByRole('option').first()).toBeVisible()
+      await search.press('Enter')
+    }
+
+    await runCommand('feat/sujet Lier')
+    const field = page.getByRole('textbox', { name: 'URL de PR ou d’issue' })
+    await expect(field).toBeFocused()
+    await field.fill(URL)
+    await field.press('Enter')
+    const links = page.getByRole('list', { name: 'PR et issues liées' })
+    await expect(links).toContainText('o/r#12')
+
+    await runCommand('Délier o/r#12')
+    await expect(links).toBeHidden()
+    await expect(page.getByRole('treeitem', { name: 'feat/sujet', exact: true })).toHaveAttribute('aria-selected', 'true')
+  } finally {
+    await app.close()
+  }
+})
