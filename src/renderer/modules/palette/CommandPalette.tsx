@@ -1,7 +1,7 @@
 import { Search } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { iconSize } from '../shell/icon-size'
-import { normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
+import { keybindingFromKey, normalizeKeybinding, paletteKeybinding, type Keybindings } from '../../../shared/keybindings'
 import { commandKeybinding, commandRegistry, findCommands, shortcutConflict, type Command } from './commands'
 import { Shortcut } from './Shortcut'
 import './palette.css'
@@ -10,17 +10,6 @@ const SESSION_PREFIX = '?'
 const MIN_SESSION_QUERY = 2
 const SESSION_SEARCH_DELAY_MS = 250
 export type SessionSearchOutcome = { query: string; commands: readonly Command[]; message?: string }
-
-function eventKeybinding(event: KeyboardEvent): string | null {
-  if (event.getModifierState('AltGraph')) return null
-  if (!event.ctrlKey && !event.altKey && !event.metaKey) return null
-  const key = /^Digit[0-9]$/.test(event.code) ? event.code.at(-1) : event.key
-  return normalizeKeybinding(
-    [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Meta', key]
-      .filter(Boolean)
-      .join('+'),
-  )
-}
 
 export function CommandPalette({
   enabled,
@@ -79,9 +68,22 @@ export function CommandPalette({
   }, [discover])
 
   useLayoutEffect(() => {
+    const bindings = new Set<string>()
+    if (enabled) {
+      bindings.add(paletteKeybinding)
+      for (const command of commands) {
+        const binding = commandKeybinding(command, keybindings)
+        if (binding) bindings.add(binding)
+      }
+    }
+    void window.wu.invoke('browser:shortcuts', { bindings: [...bindings] }).catch(console.error)
+  }, [commands, enabled, keybindings])
+
+  useLayoutEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!enabled || event.defaultPrevented || event.repeat || event.isComposing) return
-      const binding = eventKeybinding(event)
+      if (event.getModifierState('AltGraph')) return
+      const binding = keybindingFromKey(event)
       if (!binding || dialog.current?.open) return
       if (event.ctrlKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.terminal-host')) return
       if (binding === paletteKeybinding) {

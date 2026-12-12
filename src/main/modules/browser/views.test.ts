@@ -60,7 +60,6 @@ vi.mock('electron', () => ({
 const { registerBrowser } = await import('./views')
 const { rendererUrl } = await import('../shell/window')
 
-const event = { sender: {}, senderFrame: { url: rendererUrl(), parent: null } }
 const send = vi.fn()
 const windowListeners = new Map<string, Listener>()
 const window = {
@@ -68,6 +67,7 @@ const window = {
   contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
   webContents: { send, focus: vi.fn(), on: (name: string, listener: Listener) => windowListeners.set(name, listener) },
 }
+const event = { sender: window.webContents, senderFrame: { url: rendererUrl(), parent: null } }
 const tabs = registerBrowser(window as never)
 const invoke = (channel: string, request: unknown) => handlers.get(channel)!(event, request)
 const open = (url: string, id = tabId, project = projectId) => invoke('browser:open', { tabId: id, projectId: project, url })
@@ -194,6 +194,7 @@ describe('vues du navigateur intégré', () => {
   })
 
   it('relaie à l’appli la palette et Échap tapés dans la page web', async () => {
+    await invoke('browser:shortcuts', { bindings: ['Ctrl+Shift+P'] })
     await open('http://localhost:3000/')
     const relay = views[0]!.webContents.listeners.get('before-input-event')!
     const key = (input: Partial<Electron.Input>) => {

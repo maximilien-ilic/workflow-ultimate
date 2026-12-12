@@ -262,6 +262,53 @@ test('la palette passe par-dessus un onglet ouvert, et ses raccourcis marchent d
   }
 })
 
+test('la page web garde les raccourcis non attribués, y compris après une personnalisation', async ({ profileDir }) => {
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    response.end('<title>Raccourcis</title><input id="web-input">')
+  })
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash' }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    await openFromTerminal(page, repo, origin)
+    await expect(page.getByRole('button', { name: 'Raccourcis', exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: /^Commandes/ }).click()
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    await palette.getByRole('combobox').fill('Basculer la barre latérale')
+    await palette.getByRole('button', { name: 'Modifier le raccourci' }).click()
+    await palette.getByRole('textbox', { name: 'Nouveau raccourci' }).fill('Ctrl+K')
+    await palette.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(palette.getByRole('option')).toContainText('Ctrl+K')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => visibleViews(app)).toBe(1)
+
+    await inView(app, origin, `window.keys = []; addEventListener('keydown', (event) => keys.push(event.key.toLowerCase()))`)
+    const sidebar = page.getByRole('button', { name: 'Barre latérale' })
+    await expect(sidebar).toHaveAttribute('aria-pressed', 'true')
+    await clickInView(app, origin, '#web-input')
+    await typeInView(app, origin, 'K', ['control'])
+    await expect(sidebar).toHaveAttribute('aria-pressed', 'false')
+    expect(await inView(app, origin, 'window.keys')).toEqual([])
+
+    await clickInView(app, origin, '#web-input')
+    await expect.poll(() => inView(app, origin, 'document.hasFocus() && document.activeElement.id === "web-input"')).toBe(true)
+    await typeInView(app, origin, 'B', ['control', 'shift'])
+    await expect.poll(() => inView(app, origin, 'window.keys')).toEqual(['b'])
+    expect(await inView(app, origin, 'document.hasFocus() && document.activeElement.id === "web-input"')).toBe(true)
+    await expect(sidebar).toHaveAttribute('aria-pressed', 'false')
+  } finally {
+    await app.close()
+    server.close()
+  }
+})
+
 // Clic de souris dans la vue web, au centre du premier élément qui correspond au sélecteur.
 async function clickInView(app: ElectronApplication, prefix: string, selector: string) {
   const { x, y } = await inView(app, prefix, `(() => {

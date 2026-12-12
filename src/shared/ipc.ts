@@ -11,6 +11,7 @@ import { modelName, modelRoutingPatchSchema, modelRoutingSchema, type ModelRouti
 import { accountName, agentConcurrency, ntfySettingsSchema, settingsSchema, type AgentAccounts, type Settings } from './settings'
 import { taskSizes } from './task-size'
 import { HISTORY_CHARACTERS, type PaneTree } from './terminal-history'
+import { normalizeKeybinding } from './keybindings'
 
 // Contrat unique main ↔ renderer. Pas d'import Node ni DOM ici.
 // Ajouter un canal = un schéma de requête + un type de réponse.
@@ -259,6 +260,9 @@ export const ipcRequestSchemas = {
   'browser:command': z.strictObject({ ...browserTab, command: z.enum(browserCommands) }),
   'browser:layout': z.strictObject({ tab: z.strictObject(browserTab).nullable(), bounds: browserBounds }),
   'browser:close': z.strictObject(browserTab),
+  'browser:shortcuts': z.strictObject({
+    bindings: z.array(z.string().refine((binding) => normalizeKeybinding(binding) === binding)),
+  }),
   // L'utilisateur clique un élément de la page : le main rend de quoi le désigner à un agent, ou null si annulé.
   'browser:pick': z.strictObject(browserTab),
   'browser:cancelPick': z.strictObject(browserTab),
@@ -698,6 +702,7 @@ interface IpcResponses {
   'browser:command': null
   'browser:layout': null
   'browser:close': null
+  'browser:shortcuts': null
   'browser:pick': PickedElement | null
   'browser:cancelPick': null
   'agents:start': AgentSession
