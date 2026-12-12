@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DecisionGate, IpcRequest } from '../../../shared/ipc'
 import { CliInvalidRequestError } from '../shell/cli-errors'
-import type { createAgentQueue } from './agent-queue'
+import { WITHDRAWN, type createAgentQueue } from './agent-queue'
 
 export type GateDeps = {
   // File de prompts : le choix part à la fin du tour en cours de l'agent, ou tout de suite s'il a fini.
@@ -137,8 +137,12 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     }
     if (sent.status === 'refused') {
       move(id, 'sending', 'open', null)
+      // Retiré de la file avant toute écriture : l'humain retrouve la porte avec le motif, sans erreur.
+      const withdrawn = sent.message === WITHDRAWN
+      if (withdrawn) reasons.set(id, REMOVED)
       // Les vues qui ont relu les portes pendant l'envoi n'ont pas celle-ci : elles la retrouvent.
       deps.changed()
+      if (withdrawn) return list()
       throw new Error(`Choix non remis à l’agent, la porte reste ouverte : ${sent.message ?? 'session fermée'}`)
     }
     // Mis en file : la porte reste en envoi jusqu'à la remise (settle).
