@@ -1,5 +1,5 @@
 import { Link2, X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { WorkspaceLink } from '../../../shared/ipc'
 import { linkLabel } from '../../../shared/workspace-link'
 import { iconSize } from '../shell/icon-size'
@@ -10,11 +10,20 @@ async function linksOf(path: string) {
   return links.filter((link) => link.worktreePath === path)
 }
 
+// `form` : ouvre le formulaire ; sinon la liste est seulement rechargée (lien retiré depuis la palette).
+export type LinkRequest = { path: string; form: boolean; id: number }
+
 // À monter avec une clé par worktree : l'état ne suit pas un changement de sélection.
-export function WorkspaceLinks({ projectId, path }: { projectId: string; path: string }) {
+export function WorkspaceLinks({ projectId, path, request, onHandled }: {
+  projectId: string
+  path: string
+  request: LinkRequest | null
+  onHandled: () => void
+}) {
   const [links, setLinks] = useState<WorkspaceLink[]>([])
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
+  const field = useRef<HTMLInputElement>(null)
 
   const apply = async (change: () => Promise<unknown>) => {
     setError('')
@@ -29,6 +38,18 @@ export function WorkspaceLinks({ projectId, path }: { projectId: string; path: s
   useEffect(() => {
     linksOf(path).then(setLinks, (cause: unknown) => setError(ipcMessage(cause)))
   }, [path])
+
+  useEffect(() => {
+    if (request?.path !== path) return
+    linksOf(path).then((found) => {
+      setLinks(found)
+      if (request.form) setAdding(true)
+    }, (cause: unknown) => setError(ipcMessage(cause))).finally(onHandled)
+  }, [request, path, onHandled])
+
+  useEffect(() => {
+    if (adding) field.current?.focus()
+  }, [adding, request])
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -49,7 +70,7 @@ export function WorkspaceLinks({ projectId, path }: { projectId: string; path: s
         <form onSubmit={add}>
           <label>
             URL de PR ou d’issue
-            <input name="url" type="url" autoFocus required placeholder="https://github.com/…/pull/12" />
+            <input ref={field} name="url" type="url" autoFocus required placeholder="https://github.com/…/pull/12" />
           </label>
           <button type="submit">Lier</button>
         </form>
