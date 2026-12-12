@@ -97,19 +97,26 @@ async function describe(contents: WebContents, captureDir: string, ref: number):
 
 async function pickElement(contents: WebContents, captureDir: string, controller: AbortController, isCurrent: () => boolean) {
   const { signal } = controller
-  await cdp(contents, 'DOM.enable')
-  await cdp(contents, 'Overlay.enable')
-  const picked = pickedNode(contents, signal)
+  let ref: number | null | undefined
   try {
-    await cdp(contents, 'Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
-    const ref = await picked
+    await cdp(contents, 'DOM.enable')
     if (!isCurrent()) return null
-    // Désactiver Overlay quitte l'inspection et retire le surlignage avant la capture.
-    if (!contents.isDestroyed() && contents.debugger.isAttached()) await cdp(contents, 'Overlay.disable')
-    return ref === null ? null : describe(contents, captureDir, ref)
+    await cdp(contents, 'Overlay.enable')
+    if (!isCurrent()) return null
+    const picked = pickedNode(contents, signal)
+    await cdp(contents, 'Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT })
+    ref = await picked
   } finally {
     controller.abort()
+    // La sélection courante retire le surlignage, même si une sélection remplacée avait armé l'inspecteur.
+    if (isCurrent() && !contents.isDestroyed() && contents.debugger.isAttached()) {
+      await cdp(contents, 'Overlay.disable').catch((error: unknown) => {
+        // Si l'armement a échoué, conserver son erreur.
+        if (ref !== undefined) throw error
+      })
+    }
   }
+  return ref === null || !isCurrent() ? null : describe(contents, captureDir, ref)
 }
 
 // `focusApp` : le clic de sélection a donné le clavier à la page, la note se saisit dans l'appli.
