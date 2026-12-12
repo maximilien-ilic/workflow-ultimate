@@ -95,9 +95,11 @@ it('arrête un worker en cours : il reste arrêté quand son processus meurt', a
   const [worker] = await workers.start({ projectId: PROJECT, taskId: 1, agent: 'claude-code' }, owner)
   deps.isOpen.mockReturnValue(true)
 
-  workers.stop(worker!.id)
+  const stopped = workers.stop(worker!.id)
   expect(deps.kill).toHaveBeenCalledWith(terminals[0])
   workers.onSessionState(state('s1', 'error'))
+  workers.onExit(terminals[0]!)
+  await stopped
   expect(workers.list(PROJECT)[0]!.status).toBe('stopped')
   deps.isOpen.mockReturnValue(false)
   expect(() => workers.stop(worker!.id)).toThrow(/ne tourne pas/)
@@ -109,8 +111,10 @@ it('arrête un worker qui a fini son tour mais dont l’agent reste ouvert', asy
   workers.onSessionState(state('s1', 'done'))
   deps.isOpen.mockReturnValue(true)
 
-  workers.stop(worker!.id)
+  const stopped = workers.stop(worker!.id)
   expect(deps.kill).toHaveBeenCalledWith(terminals[0])
+  workers.onExit(terminals[0]!)
+  await stopped
 })
 
 it('relance Claude Code en reprenant sa session dans le même worktree et garde l’essai précédent', async () => {
@@ -182,6 +186,46 @@ async function finishedAndOpen() {
   deps.isOpen.mockReturnValue(true)
   return { workers, id: worker!.id }
 }
+
+it('attend la sortie du terminal avant de marquer le worker arrêté', async () => {
+  const { workers, id } = await finishedAndOpen()
+  workers.onSessionState(state('s1', 'working'))
+  const stopped = workers.stop(id)
+
+  expect(workers.list(PROJECT)[0]!.status).toBe('running')
+  workers.onExit(terminals[0]!)
+  const [after] = await stopped
+  expect(after!.status).toBe('stopped')
+  expect(deps.forceKill).not.toHaveBeenCalled()
+})
+
+it('arrête de force un worker qui ignore le premier signal et attend sa sortie', async () => {
+  const { workers, id } = await finishedAndOpen()
+  workers.onSessionState(state('s1', 'working'))
+  const stopped = workers.stop(id)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS)
+  expect(deps.forceKill).toHaveBeenCalledWith(terminals[0])
+  expect(workers.list(PROJECT)[0]!.status).toBe('running')
+  workers.onExit(terminals[0]!)
+  const [after] = await stopped
+  expect(after!.status).toBe('stopped')
+})
+
+it('signale l’échec si le terminal survit à l’arrêt forcé et permet de réessayer', async () => {
+  const { workers, id } = await finishedAndOpen()
+  workers.onSessionState(state('s1', 'working'))
+  const stopped = expect(workers.stop(id)).rejects.toThrow(/tourne encore malgré l’arrêt forcé/)
+
+  await vi.advanceTimersByTimeAsync(WORKER_CLOSE_TIMEOUT_MS + WORKER_FORCE_KILL_TIMEOUT_MS)
+  await stopped
+  expect(workers.list(PROJECT)[0]!.status).toBe('running')
+
+  const secondStop = workers.stop(id)
+  workers.onExit(terminals[0]!)
+  const [after] = await secondStop
+  expect(after!.status).toBe('stopped')
+})
 
 it('tue le groupe d’un terminal qui ignore le premier signal, puis relance', async () => {
   const { workers, id } = await finishedAndOpen()

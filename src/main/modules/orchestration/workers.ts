@@ -27,7 +27,7 @@ type Capture = { attemptId?: number; text: string }
 // Fin de sortie gardée par essai : assez pour lire le dernier tour sans charger tout l'historique du terminal.
 export const MAX_WORKER_OUTPUT_CHARS = 50_000
 const TERMINAL_SIZE = { cols: 120, rows: 30 }
-// Délai laissé au terminal d'un essai fini pour se fermer avant la relance, puis après l'arrêt forcé de son groupe.
+// Délais avant et après l'arrêt forcé du groupe de processus du terminal.
 export const WORKER_CLOSE_TIMEOUT_MS = 10_000
 export const WORKER_FORCE_KILL_TIMEOUT_MS = 3_000
 const STATUS_OF_STATE: Record<AgentState, WorkerStatus> = {
@@ -45,8 +45,8 @@ const retryPrompt = (title: string) =>
 
 export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
   const captures = new Map<string, Capture>() // terminal → sortie de l'essai
-  const retrying = new Set<number>()
-  const exits = new Map<string, () => void>() // terminal en cours de fermeture → relance qui l'attend
+  const changing = new Set<number>() // workers en cours d'arrêt ou de relance
+  const exits = new Map<string, () => void>() // terminal en cours de fermeture → attente de sa sortie
   const closing = new Set<number>() // essais fermés pour une relance : leur état final ne change plus
   // Aucun agent ne survit à l'appli : un essai encore « en cours » a été interrompu.
   db.prepare("UPDATE worker_attempts SET status = 'failed', updated_at = ? WHERE status = 'running'").run(Date.now())
@@ -108,16 +108,19 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
       .run(...Object.values(fields), Date.now(), attemptId)
   }
 
-  function stop(id: number): Worker[] {
+  function stop(id: number): Promise<Worker[]> {
     const worker = workerRow(id)
     const attempt = lastAttempt(id)
+    if (changing.has(id)) throw new Error('Un arrêt ou une relance est déjà en cours pour ce worker.')
     const open = deps.isOpen(attempt.sessionId)
     // Un agent qui a fini son tour reste ouvert : l'arrêter permet de le relancer.
     if (attempt.status !== 'running' && !open) throw new Error('Ce worker ne tourne pas.')
-    const capture = captureOf(attempt.id)
-    saveAttempt(attempt.id, { status: 'stopped', ...(capture && { output: readable(capture[1].text) }) })
-    if (capture && open) deps.kill(capture[0])
-    return list(worker.projectId)
+    changing.add(id)
+    const closed = open ? closeTerminal(attempt.id) : Promise.resolve()
+    return closed.then(() => {
+      saveAttempt(attempt.id, { status: 'stopped' })
+      return list(worker.projectId)
+    }).finally(() => { changing.delete(id) })
   }
 
   // Claude Code reprend toujours sa conversation ; Codex seulement s'il a déjà donné son identifiant de thread.
@@ -144,34 +147,39 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     })
   }
 
-  // Un agent qui a fini son tour garde son terminal ouvert : on le ferme, de force s'il le faut, avant la relance.
   async function closeTerminal(attemptId: number): Promise<void> {
     const capture = captureOf(attemptId)
-    if (!capture) throw new Error('Terminal de l’essai précédent introuvable : arrêtez-le à la main.')
+    if (!capture) throw new Error('Terminal de l’essai introuvable : arrêtez-le à la main.')
     const [terminalId] = capture
-    closing.add(attemptId)
     const exited = new Promise<void>((resolve) => exits.set(terminalId, resolve))
-    deps.kill(terminalId)
-    if (await exitsWithin(exited, WORKER_CLOSE_TIMEOUT_MS)) return
-    deps.forceKill(terminalId)
-    if (await exitsWithin(exited, WORKER_FORCE_KILL_TIMEOUT_MS)) return
-    exits.delete(terminalId)
-    throw new Error('Le terminal de l’essai précédent tourne encore malgré l’arrêt forcé : relance annulée.')
+    try {
+      deps.kill(terminalId)
+      if (await exitsWithin(exited, WORKER_CLOSE_TIMEOUT_MS)) return
+      deps.forceKill(terminalId)
+      if (await exitsWithin(exited, WORKER_FORCE_KILL_TIMEOUT_MS)) return
+      throw new Error('Le terminal de l’essai tourne encore malgré l’arrêt forcé.')
+    } finally {
+      exits.delete(terminalId)
+    }
   }
 
   async function retry(id: number, owner: WebContents): Promise<Worker[]> {
     const worker = workerRow(id)
     const previous = lastAttempt(id)
-    if (retrying.has(id) || previous.status === 'running') throw new Error('Arrêtez le worker avant de le relancer.')
-    retrying.add(id)
+    if (changing.has(id) || previous.status === 'running') throw new Error('Arrêtez le worker avant de le relancer.')
+    changing.add(id)
     try {
-      if (deps.isOpen(previous.sessionId)) await closeTerminal(previous.id)
+      if (deps.isOpen(previous.sessionId)) {
+        closing.add(previous.id)
+        await closeTerminal(previous.id)
+      }
       const { terminalId, result: session } = await relaunch(worker, previous.sessionId, owner)
       addAttempt(id, session.id, terminalId)
       db.prepare('UPDATE tasks SET agent_session_id = ? WHERE id = ?').run(session.id, worker.taskId)
       deps.announce(owner, { session, terminalId, branch: worker.branch })
     } finally {
-      retrying.delete(id)
+      closing.delete(previous.id)
+      changing.delete(id)
     }
     return list(worker.projectId)
   }
@@ -196,9 +204,7 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
       const capture = captures.get(terminalId)
       captures.delete(terminalId)
       if (capture?.attemptId) saveAttempt(capture.attemptId, { output: readable(capture.text) })
-      if (capture?.attemptId) closing.delete(capture.attemptId)
       exits.get(terminalId)?.()
-      exits.delete(terminalId)
     },
     // L'état de la session fait celui de son dernier essai, sauf après un arrêt ou une fermeture pour relance.
     onSessionState(session: AgentSession): void {
