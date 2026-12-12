@@ -39,6 +39,7 @@ const TERMINAL_SEQUENCES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1
 const workerColumns = `workers.id, workers.project_id AS projectId, task_id AS taskId, workers.agent, branch,
   worktree_path AS worktreePath, tasks.title AS title`
 
+const LINKED_ELSEWHERE = 'La tâche est liée à une autre session : relance refusée.'
 const readable = (raw: string) => withoutControl(raw.replace(TERMINAL_SEQUENCES, ''))
 const retryPrompt = (title: string) =>
   `Reprends la tâche « ${title} » là où l’essai précédent s’est arrêté. Relis AGENTS.md et le dossier de la tâche sous specs/ (spec.md, plan.md, progress.md), puis continue.`
@@ -163,10 +164,14 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     }
   }
 
+  const linkedSession = (taskId: number) =>
+    (db.prepare('SELECT agent_session_id AS id FROM tasks WHERE id = ?').get(taskId) as { id: string | null }).id
+
   async function retry(id: number, owner: WebContents): Promise<Worker[]> {
     const worker = workerRow(id)
     const previous = lastAttempt(id)
     if (changing.has(id) || previous.status === 'running') throw new Error('Arrêtez le worker avant de le relancer.')
+    if (linkedSession(worker.taskId) !== previous.sessionId) throw new Error(LINKED_ELSEWHERE)
     changing.add(id)
     try {
       if (deps.isOpen(previous.sessionId)) {
@@ -174,8 +179,13 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
         await closeTerminal(previous.id)
       }
       const { terminalId, result: session } = await relaunch(worker, previous.sessionId, owner)
+      const linked = db.prepare('UPDATE tasks SET agent_session_id = ? WHERE id = ? AND agent_session_id = ?')
+        .run(session.id, worker.taskId, previous.sessionId)
+      if (!linked.changes) {
+        deps.kill(terminalId)
+        throw new Error(LINKED_ELSEWHERE)
+      }
       addAttempt(id, session.id, terminalId)
-      db.prepare('UPDATE tasks SET agent_session_id = ? WHERE id = ?').run(session.id, worker.taskId)
       deps.announce(owner, { session, terminalId, branch: worker.branch })
     } finally {
       closing.delete(previous.id)
