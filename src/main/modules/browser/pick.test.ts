@@ -33,6 +33,9 @@ function fakeContents() {
       if (method === 'DOM.getBoxModel') return { model: { border: page.box } }
       if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: page.viewport }
       if (method === 'DOM.resolveNode') return { object: { objectId: 'o1' } }
+      if (method === 'Runtime.evaluate') return { result: { objectId: 'body' } }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: 9 } }
+      if (method === 'Runtime.callFunctionOn' && (params as { functionDeclaration: string }).functionDeclaration.includes('scrollIntoView')) return { result: { objectId: 'next' } }
       if (method === 'Runtime.callFunctionOn') return { result: { value: { selector: '#save', text: 'Enregistrer' } } }
       return {}
     },
@@ -187,6 +190,42 @@ describe('sélection d’un élément de page', () => {
     expect(contents.debugger.listenerCount('message')).toBe(0)
     expect(contents.debugger.listenerCount('detach')).toBe(0)
     expect(contents.listenerCount('did-navigate')).toBe(0)
+  })
+
+  describe('sélection au clavier', () => {
+    const step = (value: number) => invoke('browser:pickStep', { ...target, step: value })
+
+    it('surligne l’élément suivant puis valide celui-ci comme un clic', async () => {
+      const picked = invoke('browser:pick', target)
+      await inspecting()
+      await step(1)
+      expect(contents.sent).toContainEqual(['Overlay.highlightNode', expect.objectContaining({ backendNodeId: 9 })])
+      await invoke('browser:pickConfirm', target)
+      await expect(picked).resolves.toMatchObject({ ref: 9, selector: '#save' })
+    })
+
+    it('repart de l’élément surligné au pas suivant', async () => {
+      const picked = invoke('browser:pick', target)
+      await inspecting()
+      await step(1)
+      await step(-1)
+      expect(contents.sent.filter(([method]) => method === 'DOM.resolveNode')).toHaveLength(1)
+      await invoke('browser:cancelPick', target)
+      await expect(picked).resolves.toBeNull()
+    })
+
+    it('ne valide rien tant qu’aucun élément n’est surligné', async () => {
+      const picked = invoke('browser:pick', target)
+      await inspecting()
+      await invoke('browser:pickConfirm', target)
+      await invoke('browser:cancelPick', target)
+      await expect(picked).resolves.toBeNull()
+    })
+
+    it('ignore un pas sans sélection en cours', async () => {
+      await step(1)
+      expect(contents.sent).toEqual([])
+    })
   })
 
   describe('captures abandonnées', () => {
