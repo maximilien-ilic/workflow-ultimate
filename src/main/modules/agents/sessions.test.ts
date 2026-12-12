@@ -363,6 +363,12 @@ describe('envoi d’un prompt en file', () => {
       expect(agents.liveState(id)).toBe('error')
     })
 
+    it('annonce une fin en erreur quand le CLI quitte pendant la reprise', async () => {
+      const { id, terminalId } = await resumeFromError()
+      terminalExited(terminalId, 1)
+      expect(onResumedTurnEnd).toHaveBeenCalledExactlyOnceWith(id, 'error')
+    })
+
     it('n’annonce rien pour un événement tardif sans reprise envoyée', async () => {
       const { hook } = await startClaude()
       agents.onSocketEvent({ ...hook, event: { type: 'error' } })

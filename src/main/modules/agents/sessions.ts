@@ -184,10 +184,10 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!current || !session) return
     // Une reprise peut finir alors que l’état reste « erreur ».
-    const endsTurn = event.type === 'turn-finished' || event.type === 'error'
-    const resumedFromError = current.state === 'error' && endsTurn && session.promptReservation !== undefined
-    if (endsTurn || event.type === 'pty-exit') session.promptReservation = undefined
-    if (resumedFromError) opts.onResumedTurnEnd?.(sessionId, event.type === 'error' ? 'error' : 'done')
+    const endsTurn = event.type === 'turn-finished' || event.type === 'error' || event.type === 'pty-exit'
+    if (endsTurn && current.state === 'error' && session.promptReservation !== undefined)
+      opts.onResumedTurnEnd?.(sessionId, event.type === 'turn-finished' ? 'done' : 'error')
+    if (endsTurn) session.promptReservation = undefined
     // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
     if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
       session.activitySince = Date.now()
