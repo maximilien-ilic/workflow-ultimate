@@ -133,7 +133,10 @@ export function ReviewView({ active, onOpen, onClose, projectId, worktreePath }:
         ? previous
         : [...previous, wt])
       setSelected(0)
-      if (!preserveSelection) setExcluded(new Set())
+      const changedPaths = new Set(changes.files.map(({ path }) => path))
+      setExcluded((previous) => preserveSelection
+        ? new Set([...previous].filter((path) => changedPaths.has(path)))
+        : new Set())
       setMessage(changes.files.length === 0 ? `Aucun changement par rapport à ${changes.base}.` : '')
     } catch (e) {
       if (request === opening.current) setError(String(e))
