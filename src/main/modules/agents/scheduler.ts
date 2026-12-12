@@ -14,7 +14,7 @@ type Options = {
   now?: () => number
   onChange?: () => void
 }
-export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number }
+export type NewScheduled = { sessionId: string; kind: ScheduledKind; prompt: string; runAt: number; createdAt?: number }
 
 const COLUMNS = `id, session_id AS sessionId, kind, prompt, run_at AS runAt, created_at AS createdAt, state, detail,
   started_at AS startedAt, ended_at AS endedAt, result`
@@ -84,13 +84,13 @@ export function createScheduler(db: DatabaseSync, { send, interrupt, now = Date.
         else arm(item)
       }
     },
-    add({ sessionId, kind, prompt, runAt }: NewScheduled): ScheduledPrompt {
+    add({ sessionId, kind, prompt, runAt, createdAt = now() }: NewScheduled): ScheduledPrompt {
       if (runAt <= now()) throw new Error('L’heure prévue est déjà passée.')
       let id: number
       try {
         const result = db
           .prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
-          .run(sessionId, kind, prompt, runAt, now())
+          .run(sessionId, kind, prompt, runAt, createdAt)
         id = Number(result.lastInsertRowid)
       } catch (error) {
         const message = (error as Error).message

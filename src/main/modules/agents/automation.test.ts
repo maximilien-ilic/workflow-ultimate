@@ -42,9 +42,11 @@ rl.on('line', (line) => {
   let hours = 1
   try { hours = Number(require('node:fs').readFileSync(process.env.CODEX_HOME + '/hours', 'utf8')) } catch {}
   if (Number.isNaN(hours)) process.exit(1)
+  let delay = 0
+  try { delay = Number(require('node:fs').readFileSync(process.env.CODEX_HOME + '/delay', 'utf8')) } catch {}
   if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} }))
-  if (m.method === 'account/rateLimits/read') console.log(JSON.stringify({ id: m.id, result: { rateLimits: {
-    primary: { usedPercent: ${used}, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 * hours } } } }))
+  if (m.method === 'account/rateLimits/read') setTimeout(() => console.log(JSON.stringify({ id: m.id, result: { rateLimits: {
+    primary: { usedPercent: ${used}, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 * hours } } } })), delay)
 })`)
   chmodSync(file, 0o755)
   return file
@@ -230,4 +232,17 @@ it('signale un quota inconnu quand le compte Codex de la session ne répond pas'
   insertSession(missing, 'codex', 'compte-absent')
   codexAccount('compte-absent', Number.NaN)
   await expect(call('schedule:armResume', { sessionId: missing })).rejects.toThrow(/Quota inconnu pour le compte de cette session/)
+})
+
+it('date la reprise de l’instant de la demande, pas de la fin de la lecture du quota', async () => {
+  setup(100)
+  codexAccount('lent', 2)
+  writeFileSync(join(dir, 'lent', 'delay'), '300')
+  insertSession(crypto.randomUUID(), 'codex', 'lent')
+  const slow = (await db.prepare("SELECT id FROM agent_sessions WHERE account = 'lent'").get()) as { id: string }
+  const before = Date.now()
+  const items = await call<ScheduledPrompt[]>('schedule:armResume', { sessionId: slow.id })
+  const item = items.find((i) => i.sessionId === slow.id)!
+  expect(item.createdAt).toBeGreaterThanOrEqual(before)
+  expect(item.createdAt).toBeLessThan(before + 200)
 })
