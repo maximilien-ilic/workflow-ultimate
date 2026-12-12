@@ -191,7 +191,13 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
     const move = async () => {
       const contents = tabs.tab(ref)?.view.webContents
       if (!contents || !picking.has(ref.tabId)) return null
-      highlighted.set(ref.tabId, await stepElement(contents, highlighted.get(ref.tabId), step))
+      // Un pas raté ne doit pas laisser Entrée valider un nœud périmé.
+      try {
+        highlighted.set(ref.tabId, await stepElement(contents, highlighted.get(ref.tabId), step))
+      } catch (error) {
+        highlighted.delete(ref.tabId)
+        throw error
+      }
       return null
     }
     const result = stepping.then(move)

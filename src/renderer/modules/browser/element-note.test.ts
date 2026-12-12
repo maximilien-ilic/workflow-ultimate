@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { maxAgentPromptLength } from '../../../shared/ipc'
-import { elementNote } from './element-note'
+import { elementNote, pickKey } from './element-note'
 
 const element = {
   ref: 12, url: 'http://localhost:3000/', selector: '#save', text: 'Enregistrer', capture: '/profil/browser-captures/a.png',
@@ -39,5 +39,26 @@ describe('note sur un élément de page', () => {
   it('ne coupe pas un emoji à la limite du texte', () => {
     const message = elementNote('ok', { ...element, text: `${'a'.repeat(499)}😀fin` }, 'onglet-1')
     expect(message).toContain(`"${'a'.repeat(499)}😀"`)
+  })
+})
+
+describe('pickKey', () => {
+  const key = (name: string, extra: object = {}) => pickKey({ key: name, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, target: null, ...extra })
+
+  it('traduit Tab, flèches, Entrée et Échap', () => {
+    expect([key('Tab'), key('Tab', { shiftKey: true }), key('ArrowUp'), key('ArrowRight'), key('Enter'), key('Escape')])
+      .toEqual([1, -1, -1, 1, 'confirm', 'cancel'])
+  })
+
+  it('laisse passer les touches avec modificateur', () => {
+    expect([key('Tab', { ctrlKey: true }), key('ArrowLeft', { altKey: true }), key('ArrowDown', { metaKey: true })])
+      .toEqual([undefined, undefined, undefined])
+  })
+
+  it('laisse les flèches et Entrée aux champs de saisie, pas Échap', () => {
+    const input = { tagName: 'INPUT' }
+    expect([key('ArrowLeft', { target: input }), key('Enter', { target: input }), key('Enter', { target: { tagName: 'DIV', isContentEditable: true } })])
+      .toEqual([undefined, undefined, undefined])
+    expect(key('Escape', { target: input })).toBe('cancel')
   })
 })

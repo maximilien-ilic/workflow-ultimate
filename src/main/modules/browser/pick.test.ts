@@ -209,7 +209,23 @@ describe('sélection d’un élément de page', () => {
       await inspecting()
       await step(1)
       await step(-1)
-      expect(contents.sent.filter(([method]) => method === 'DOM.resolveNode')).toHaveLength(1)
+      expect(contents.sent.filter(([method]) => method === 'DOM.resolveNode')).toEqual([['DOM.resolveNode', { backendNodeId: 9 }]])
+      await invoke('browser:cancelPick', target)
+      await expect(picked).resolves.toBeNull()
+    })
+
+    it('oublie l’élément surligné quand un pas échoue', async () => {
+      const picked = invoke('browser:pick', target)
+      await inspecting()
+      await step(1)
+      const send = contents.debugger.sendCommand
+      contents.debugger.sendCommand = async (method: string, params: unknown) => {
+        if (method === 'Runtime.callFunctionOn') throw new Error('nœud détaché')
+        return send(method, params)
+      }
+      await expect(step(1)).rejects.toThrow('nœud détaché')
+      contents.sent.length = 0
+      await invoke('browser:pickConfirm', target)
       await invoke('browser:cancelPick', target)
       await expect(picked).resolves.toBeNull()
     })

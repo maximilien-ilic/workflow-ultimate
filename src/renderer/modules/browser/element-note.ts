@@ -24,3 +24,21 @@ export function elementNote(note: string, { ref, url, selector, text, capture }:
     `- texte : ${quoted(text, MAX_TEXT_LENGTH)}`,
   ].join('\n')
 }
+
+const STEP_KEYS: Record<string, 1 | -1> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
+const TEXT_FIELDS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
+
+type PickKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & {
+  target: { tagName?: string; isContentEditable?: boolean } | EventTarget | null
+}
+
+// Échap annule partout ; Tab / flèches parcourent la page et Entrée valide, sans modificateur et hors champ de saisie.
+export function pickKey(event: PickKeyEvent): 'cancel' | 'confirm' | 1 | -1 | undefined {
+  if (event.key === 'Escape') return 'cancel'
+  if (event.ctrlKey || event.altKey || event.metaKey) return undefined
+  const field = event.target as { tagName?: string; isContentEditable?: boolean } | null
+  if (field?.isContentEditable || TEXT_FIELDS.has(field?.tagName ?? '')) return undefined
+  if (event.key === 'Enter') return 'confirm'
+  if (event.key === 'Tab') return event.shiftKey ? -1 : 1
+  return STEP_KEYS[event.key]
+}

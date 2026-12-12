@@ -4,16 +4,11 @@ import { agentStore } from '../agents/agent-store'
 import { Button } from '../shell/design-primitives'
 import type { BrowserTab } from './browser-store'
 import { browserStore } from './browser-store'
-import { elementNote, MAX_NOTE_LENGTH } from './element-note'
+import { elementNote, MAX_NOTE_LENGTH, pickKey } from './element-note'
 
 const MESSAGE_NO_AGENT = 'Aucun agent ouvert dans ce worktree : lancez-en un pour lui envoyer la note.'
 
 // Sélection d'un élément dans l'onglet affiché ; annulée dès que la vue web n'est plus à l'écran.
-const STEP_KEYS: Record<string, 1 | -1> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
-
-// Tab / flèches parcourent les éléments de la page, Entrée valide celui qui est surligné.
-const pickStep = (event: KeyboardEvent) => event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key]
-
 export function useElementPick(tab: BrowserTab | undefined, shownTabId: string | undefined, returnFocus: () => void) {
   const [picking, setPicking] = useState<{ tabId: string; projectId: string } | null>(null)
   const [picked, setPicked] = useState<{ tabId: string; projectId: string; element: PickedElement } | null>(null)
@@ -29,10 +24,10 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
     if (!picking) return
     // En capture : Échap annule la sélection au lieu de quitter le navigateur ; le focus revient au bouton.
     const onKey = (event: KeyboardEvent) => {
-      const step = pickStep(event)
-      if (event.key === 'Escape') void window.wu.invoke('browser:cancelPick', picking).then(returnFocus)
-      else if (step) void window.wu.invoke('browser:pickStep', { ...picking, step })
-      else if (event.key === 'Enter') void window.wu.invoke('browser:pickConfirm', picking)
+      const action = pickKey(event)
+      if (action === 'cancel') void window.wu.invoke('browser:cancelPick', picking).then(returnFocus)
+      else if (action === 'confirm') void window.wu.invoke('browser:pickConfirm', picking)
+      else if (action) void window.wu.invoke('browser:pickStep', { ...picking, step: action })
       else return
       event.preventDefault()
     }

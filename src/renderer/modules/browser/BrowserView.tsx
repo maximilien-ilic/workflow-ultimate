@@ -87,10 +87,12 @@ export function BrowserView({ active, onOpen, selection, groups }: {
   const returnFocus = useCallback(() => annotate.current?.focus(), [])
   const pick = useElementPick(tab, shown?.id, returnFocus)
   const canAnnotate = Boolean(tab?.pageUrl)
-  const { toggle } = pick
+  // La commande reste enregistrée d'un rendu à l'autre : elle lit la dernière bascule via la ref.
+  const toggle = useRef(pick.toggle)
+  useEffect(() => { toggle.current = pick.toggle })
   useEffect(() => canAnnotate ? registerCommand({
-    id: 'browser.annotate', title: 'Annoter un élément', keybinding: ANNOTATE_KEYBINDING, run: () => { onOpen(); toggle() },
-  }) : undefined, [canAnnotate, onOpen, toggle])
+    id: 'browser.annotate', title: 'Annoter un élément', keybinding: ANNOTATE_KEYBINDING, run: () => { onOpen(); toggle.current() },
+  }) : undefined, [canAnnotate, onOpen])
   const command = (name: (typeof browserCommands)[number]) =>
     tab && void window.wu.invoke('browser:command', { tabId: tab.id, projectId: tab.projectId, command: name })
 
