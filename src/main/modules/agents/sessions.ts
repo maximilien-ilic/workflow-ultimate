@@ -126,6 +126,8 @@ export function registerAgentHandlers(
     // Comptes déclarés : les sessions d'un compte supprimé ne sont plus reprenables. Absent : aucun filtre.
     accounts?: () => AgentAccounts
     onStateChange?: (session: AgentSession) => void
+    // Fin du tour d’une reprise envoyée depuis l’état « erreur » : l’état de la session ne change pas.
+    onResumedTurnEnd?: (sessionId: string, result: 'done' | 'error') => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
     managedSettings?: string
@@ -186,8 +188,10 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!current || !session) return
     // Une reprise peut finir alors que l’état reste « erreur ».
-    if (event.type === 'turn-finished' || event.type === 'error' || event.type === 'pty-exit')
-      session.promptReservation = undefined
+    const endsTurn = event.type === 'turn-finished' || event.type === 'error' || event.type === 'pty-exit'
+    if (endsTurn && current.state === 'error' && session.promptReservation !== undefined)
+      opts.onResumedTurnEnd?.(sessionId, event.type === 'turn-finished' ? 'done' : 'error')
+    if (endsTurn) session.promptReservation = undefined
     // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
     if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
       session.activitySince = Date.now()
