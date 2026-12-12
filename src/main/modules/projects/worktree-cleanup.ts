@@ -21,8 +21,8 @@ async function isAncestor(repo: string, head: string, base: string): Promise<boo
 // au moins un commit) la distingue d'une branche réellement livrée.
 // shortcut: sans journal de références (core.logAllRefUpdates=false), rien n'est jugé fusionné ; à revoir si ce réglage se répand.
 async function hasOwnCommits(repo: string, branch: string): Promise<boolean> {
-  const log = await runGit(repo, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`]).catch(() => '')
-  return new Set(log.split('\n').filter(Boolean)).size > 1
+  const log = await runGit(repo, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`]).catch(() => '')
+  return log.split('\n').some((entry) => entry.startsWith('commit:'))
 }
 
 async function lastCommitMs(repo: string, head: string): Promise<number> {

@@ -62,6 +62,13 @@ describe('previewCleanup', () => {
     expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
   })
 
+  it('ignore une branche neuve avancée en fast-forward sur main', async () => {
+    const path = await createWorktree(repo, workspaces, { branch: 'feat/fast-forward' })
+    commit(repo, 'main avance')
+    git(path, 'merge', '-q', '--ff-only', 'main')
+    expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
+  })
+
   it('ignore une branche neuve renommée sans commit propre', async () => {
     await createWorktree(repo, workspaces, { branch: 'feat/neuf' })
     git(repo, 'branch', '-m', 'feat/neuf', 'feat/neuf-renommee')
