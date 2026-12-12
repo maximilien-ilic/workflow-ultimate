@@ -183,3 +183,16 @@ it('envoi multiple : une erreur sur un ancien prompt ne retire pas le nouveau', 
   expect(result).toEqual({ sessionId: SESSION, status: 'queued' })
   expect(bodies(queue)).toEqual(['ancien', 'nouveau'])
 })
+
+it('ne retient la remise que des prompts suivis, et une seule lecture la consomme', async () => {
+  session(SESSION, 'done')
+  const queue = createAgentQueue(db, agents, notify)
+  const [ordinary] = queue.add(SESSION, 'ordinaire')
+  await queue.flush()
+  const [tracked] = queue.add(SESSION, 'suivi')
+  queue.watch(tracked!.id)
+  await queue.flush()
+  expect(queue.wasDelivered(ordinary!.id)).toBe(false)
+  expect(queue.wasDelivered(tracked!.id)).toBe(true)
+  expect(queue.wasDelivered(tracked!.id)).toBe(false)
+})

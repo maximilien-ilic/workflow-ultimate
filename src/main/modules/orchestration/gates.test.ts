@@ -31,7 +31,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({ status: 'sent' }))
   const queue = {
     sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, ...await send(sessionId!, body) }],
-    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, onChange: () => undefined,
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
   }
   deps = { queue: queue as GateDeps['queue'], changed: vi.fn(), opened: vi.fn() }
 })
@@ -217,4 +217,33 @@ it('au démarrage, retire de la file le choix d’une porte en envoi avant de la
   expect(queue.list().map(({ body }) => body)).toEqual(['autre prompt'])
   expect(restarted.list()).toHaveLength(1)
   expect(gates.list()).toHaveLength(1)
+})
+
+it('ne laisse aucun intervalle où une porte en envoi n’est ni en cours d’envoi ni suivie dans la file', async () => {
+  const prompts: { id: number; sessionId: string; body: string }[] = []
+  let reread = 0
+  const queue = {
+    sendMany: async ([sessionId]: string[], body: string) => {
+      prompts.push({ id: 7, sessionId: sessionId!, body })
+      return [{ sessionId: sessionId!, status: 'queued' }]
+    },
+    // Lue pendant l'inscription de l'entrée : une relecture des portes à cet instant ne doit pas rouvrir la porte.
+    list: () => { if (!reread++) gates.list(); return prompts },
+    remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+  }
+  const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  gates.open('s1', opened)
+  await gates.decide({ id: 1, option: 0 })
+  expect(db.prepare('SELECT status FROM decision_gates').get()).toEqual({ status: 'sending' })
+})
+
+it('libère la porte en envoi même si son entrée a déjà quitté la file avant l’inscription', async () => {
+  const queue = {
+    sendMany: async ([sessionId]: string[]) => [{ sessionId: sessionId!, status: 'queued' }],
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, watch: () => undefined, onChange: () => undefined,
+  }
+  const gates = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  gates.open('s1', opened)
+  await expect(gates.decide({ id: 1, option: 0 })).rejects.toThrow()
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('retiré') as string })])
 })

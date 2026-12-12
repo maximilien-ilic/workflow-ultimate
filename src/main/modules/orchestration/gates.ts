@@ -5,7 +5,7 @@ import type { createAgentQueue } from './agent-queue'
 
 export type GateDeps = {
   // File de prompts : le choix part à la fin du tour en cours de l'agent, ou tout de suite s'il a fini.
-  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list' | 'remove' | 'refusal' | 'failure' | 'wasDelivered' | 'onChange'>
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list' | 'remove' | 'refusal' | 'failure' | 'watch' | 'wasDelivered' | 'onChange'>
   changed(): void
   // Une porte vient de s'ouvrir : l'humain est prévenu.
   opened(gate: DecisionGate): void
@@ -99,6 +99,12 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     return { id, status: 'open' as const }
   }
 
+  function enroll(id: number, sessionId: string, prompt: string): void {
+    const entryId = deps.queue.list().findLast((item) => item.sessionId === sessionId && item.body === prompt)!.id
+    deps.queue.watch(entryId)
+    entries.set(id, entryId)
+  }
+
   // La porte passe en envoi avant d'attendre la file : un second choix ou une nouvelle porte du worker sont refusés.
   // Elle est livrée, ou rouverte si l'agent ne peut pas recevoir le choix.
   async function decide({ id, option }: IpcRequest<'gates:decide'>): Promise<DecisionGate[]> {
@@ -112,10 +118,16 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     const prompt = promptFor(id, gate.question, choice)
     reasons.delete(id)
     delivering.add(id)
+    // Le marqueur « delivering » ne tombe qu'une fois l'entrée inscrite : settle() ne voit jamais la porte sans l'un ni l'autre.
     const sent = await deps.queue.sendMany([sessionId], prompt).then(
       ([result]) => result!,
       (error: unknown) => ({ status: 'refused' as const, message: error instanceof Error ? error.message : String(error) }),
-    ).finally(() => delivering.delete(id))
+    )
+    try {
+      if (sent.status === 'queued') enroll(id, sessionId, prompt)
+    } finally {
+      delivering.delete(id)
+    }
     if (sent.status === 'refused') {
       move(id, 'sending', 'open', null)
       // Les vues qui ont relu les portes pendant l'envoi n'ont pas celle-ci : elles la retrouvent.
@@ -124,7 +136,6 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     }
     // Mis en file : la porte reste en envoi jusqu'à la remise (settle).
     if (sent.status === 'sent') move(id, 'sending', 'decided', choice)
-    else entries.set(id, deps.queue.list().findLast((item) => item.sessionId === sessionId && item.body === prompt)!.id)
     deps.changed()
     return list()
   }
