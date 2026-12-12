@@ -78,6 +78,11 @@ export function BrowserView({ active, onOpen, selection, groups }: {
   const address = tab ? tabAddress(tab) : undefined
   const shown = active && !overlayOpen && tab?.pageUrl ? tab : undefined
   usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
+  const addressInput = useRef<HTMLInputElement>(null)
+  const editedTab = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (addressInput.current && editedTab.current !== tab?.id) addressInput.current.value = address ?? ''
+  }, [tab?.id, address])
   const annotate = useRef<HTMLButtonElement>(null)
   const returnFocus = useCallback(() => annotate.current?.focus(), [])
   const pick = useElementPick(tab, shown?.id, returnFocus)
@@ -91,9 +96,11 @@ export function BrowserView({ active, onOpen, selection, groups }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    editedTab.current = undefined
     const url = addressToUrl(String(new FormData(event.currentTarget).get('address') ?? ''))
     setInvalid(!url)
     if (!url || !cwd || !selection) return
+    if (addressInput.current) addressInput.current.value = address ?? ''
     if (tab) browserStore.navigate(tab.id, url)
     else browserStore.open(cwd, selection.project.id, url)
   }
@@ -111,7 +118,7 @@ export function BrowserView({ active, onOpen, selection, groups }: {
             <Plus aria-hidden="true" size={iconSize.small} />
           </Button>
         </nav>
-        <form key={`${tab?.id}:${tab?.url}:${address}`} className="browser-toolbar" onSubmit={submit}>
+        <form key={tab?.id} className="browser-toolbar" onSubmit={submit}>
           <Button aria-label="Page précédente" disabled={!tab?.canGoBack}
             onClick={() => command('back')}>
             <ArrowLeft aria-hidden="true" size={iconSize.small} />
@@ -124,7 +131,8 @@ export function BrowserView({ active, onOpen, selection, groups }: {
             onClick={() => command('reload')}>
             <RotateCw aria-hidden="true" size={iconSize.small} />
           </Button>
-          <Input name="address" aria-label="Adresse" defaultValue={address} placeholder="localhost:5173"
+          <Input ref={addressInput} name="address" aria-label="Adresse" defaultValue={address}
+            onInput={() => { editedTab.current = tab?.id }} onBlur={() => { editedTab.current = undefined }} placeholder="localhost:5173"
             spellCheck={false} autoComplete="off" />
           <Button type="submit">Ouvrir</Button>
           <Button ref={annotate} aria-label="Annoter un élément" title="Annoter un élément de la page" aria-pressed={pick.picking}
