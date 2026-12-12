@@ -8,6 +8,8 @@ const SECOND_MS = 1000
 const NOT_CANDIDATE = 'Ne correspond à aucune règle de nettoyage'
 const DIRTY = 'Changements non commités : jamais supprimé'
 
+const OWN_COMMIT_ENTRY = /^(commit( \(amend\))?|cherry-pick|am|revert):/
+
 export type CleanupRules = { merged: boolean; inactiveDays: number | null }
 
 async function isAncestor(repo: string, head: string, base: string): Promise<boolean> {
@@ -19,10 +21,15 @@ async function isAncestor(repo: string, head: string, base: string): Promise<boo
 
 // Une branche créée puis jamais commitée est aussi « fusionnée » : le reflog doit contenir un commit propre.
 // Un fast-forward ajoute une révision au reflog, mais ne constitue pas un commit propre à cette branche.
+// Un commit de fusion est reconnu par ses deux parents : le message du reflog est traduit par git, pas le nombre de parents.
 // shortcut: sans journal de références (core.logAllRefUpdates=false), rien n'est jugé fusionné ; à revoir si ce réglage se répand.
+// shortcut: un fast-forward vers un commit de fusion créé ailleurs compte comme commit propre ; à revoir si le cas se présente.
 async function hasOwnCommits(repo: string, branch: string): Promise<boolean> {
-  const log = await runGit(repo, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`]).catch(() => '')
-  return log.split('\n').some((entry) => /^(commit( \(amend\))?|cherry-pick|am|revert):/.test(entry))
+  const log = await runGit(repo, ['reflog', 'show', '--format=%gs%x00%p', `refs/heads/${branch}`]).catch(() => '')
+  return log.split('\n').some((line) => {
+    const [subject = '', parents = ''] = line.split('\0')
+    return OWN_COMMIT_ENTRY.test(subject) || (subject.startsWith('merge ') && parents.split(' ').length >= 2)
+  })
 }
 
 async function lastCommitMs(repo: string, head: string): Promise<number> {
