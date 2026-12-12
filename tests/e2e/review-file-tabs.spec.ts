@@ -51,18 +51,6 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
   await page.keyboard.press('Control+End')
   await page.keyboard.type('// edité')
   await expect(review.getByText('Modifié, non enregistré')).toBeVisible()
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (...args: unknown[]) => unknown
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
-    const comparison = handlers.get('review:comparison')!
-    ipcMain.removeHandler('review:comparison')
-    let reload = 0
-    ipcMain.handle('review:comparison', async (...args) => {
-      const changes = await comparison(...args) as { files: { path: string }[] }
-      if (++reload !== 1) return changes
-      return { ...changes, files: changes.files.filter(({ path }) => path !== 'zeta.ts') }
-    })
-  })
   await review.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(review.getByText('Modifié, non enregistré')).toHaveCount(0)
   expect(readFileSync(join(repo, 'calc.ts'), 'utf8')).toContain('// edité')
@@ -76,8 +64,7 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
 
   await review.getByRole('button', { name: 'Voir le diff' }).click()
   await expect(review.getByRole('tab', { name: 'Diff' })).toHaveAttribute('aria-selected', 'true')
-  await expect(excludedFile).toBeChecked()
-  await excludedFile.uncheck()
+  await expect(excludedFile).not.toBeChecked()
   await review.getByRole('textbox', { name: 'Message de commit' }).fill('feat: mettre à jour calc')
   await review.getByRole('button', { name: 'Commiter', exact: true }).click()
   await expect(review.getByText(/^Commit [0-9a-f]{7} créé\.$/)).toBeVisible()
@@ -92,6 +79,60 @@ test('ouvre un fichier en onglet, l’édite, ouvre son diff et tous les fichier
   await expect(review.locator('.review-file-editor').last()).toContainText('zeta = 2')
   await review.getByRole('button', { name: 'Fermer zeta.ts' }).click()
   await expect(review.getByRole('tab')).toHaveText(['Diff', 'calc.ts'])
+  await app.close()
+})
+
+test('réinclut un fichier exclu qui disparaît puis réapparaît dans la comparaison', async () => {
+  const repo = join(dir, 'proj')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(join(repo, 'calc.ts'), 'export const total = 1 + 1\n')
+  writeFileSync(join(repo, 'zeta.ts'), 'export const zeta = 1\n')
+  git('add', '.')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
+  git('commit', '-qm', 'base')
+  git('switch', '-q', '-c', 'feat/1-calc')
+  writeFileSync(join(repo, 'calc.ts'), 'export const total = 40 + 2\n')
+  writeFileSync(join(repo, 'zeta.ts'), 'export const zeta = 2\n')
+
+  const app = await _electron.launch(electronOptions(dir))
+  const page = await app.firstWindow()
+  await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+  await page.reload()
+  await page.getByRole('button', { name: 'Terminal dans proj' }).click()
+  await page.locator('.terminal-host').first().click()
+  await page.keyboard.press('Control+Shift+G')
+  const review = page.getByRole('region', { name: 'Diff du worktree' })
+  const excludedFile = review.getByRole('checkbox', { name: 'Inclure zeta.ts dans le commit' })
+  await excludedFile.uncheck()
+  await review.getByRole('button', { name: 'Ouvrir calc.ts dans un onglet' }).click()
+  const fileEditor = review.getByRole('textbox', { name: 'Fichier calc.ts' })
+  await review.getByRole('button', { name: 'Modifier' }).click()
+  await fileEditor.focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('// edité')
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (...args: unknown[]) => unknown
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const comparison = handlers.get('review:comparison')!
+    ipcMain.removeHandler('review:comparison')
+    let reload = 0
+    ipcMain.handle('review:comparison', async (...args) => {
+      const changes = await comparison(...args) as { files: { path: string }[] }
+      if (++reload !== 1) return changes
+      return { ...changes, files: changes.files.filter(({ path }) => path !== 'zeta.ts') }
+    })
+  })
+  await review.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(review.getByText('Modifié, non enregistré')).toHaveCount(0)
+  await fileEditor.focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' encore')
+  await review.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(review.getByText('Modifié, non enregistré')).toHaveCount(0)
+  await review.getByRole('button', { name: 'Voir le diff' }).click()
+  await expect(excludedFile).toBeChecked()
   await app.close()
 })
 
