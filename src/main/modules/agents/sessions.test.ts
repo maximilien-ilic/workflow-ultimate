@@ -1203,3 +1203,49 @@ describe('compte choisi au lancement', () => {
     expect(db.prepare('SELECT count(*) AS n FROM agent_sessions').get()).toEqual({ n: 0 })
   })
 })
+
+describe('compte retiré pendant la préparation d’une reprise', () => {
+  const account = '3b241101-e2bb-4255-8caf-4136c566a962'
+  let declared = true
+  let releaseHooks: (hooks: AgentHookId[]) => void = () => {}
+  let exited: (terminalId: string, code: number) => void
+  const accountEnv = vi.fn((_agent: string, id: string) => {
+    if (!declared) throw new Error('Compte inconnu ou supprimé.')
+    return { CLAUDE_CONFIG_DIR: join(dir, id) }
+  })
+  const disabledHooks = vi.fn<(cwd: string) => Promise<AgentHookId[]>>()
+  // Suppression telle que la fait le gestionnaire des comptes : refusée si une session l'utilise.
+  const removeAccount = () => {
+    if (agents.usesAccount(account)) return false
+    declared = false
+    return true
+  }
+  beforeEach(() => {
+    declared = true
+    spawn.mockResolvedValue(1)
+    disabledHooks.mockResolvedValue([])
+    agents = registerAgentHandlers(
+      db,
+      { spawn, writeConfirmed, onOutput: () => {}, onExit: (listener) => { exited = listener }, onUserInput: () => {}, holdInput, appendNotice },
+      {
+        notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', managedSettings: managedSettings(),
+        bins: { 'claude-code': 'claude', codex: 'codex' }, accountEnv, disabledHooks,
+      },
+    )
+  })
+
+  it('ne laisse pas réussir à la fois la reprise et la suppression du compte', async () => {
+    const terminalId = crypto.randomUUID()
+    const session = await call('agents:start', { terminalId, cwd: dir, agent: 'claude-code', account, ...size }) as { id: string }
+    exited(terminalId, 0)
+    spawn.mockClear()
+    disabledHooks.mockImplementationOnce(() => new Promise((resolve) => { releaseHooks = resolve }))
+    const resumed = call('agents:resume', { sessionId: session.id, terminalId: crypto.randomUUID(), ...size })
+    await vi.waitFor(() => expect(disabledHooks).toHaveBeenCalledTimes(2))
+    const removed = removeAccount()
+    releaseHooks([])
+    const outcome = await resumed.then(() => true, () => false)
+    expect(removed && outcome).toBe(false)
+    expect(spawn).not.toHaveBeenCalled()
+  })
+})
