@@ -16,6 +16,7 @@ describe('adresse saisie', () => {
     ['127.0.0.1:3000/app', 'http://127.0.0.1:3000/app'],
     ['[::1]:8080', 'http://[::1]:8080/'],
     ['example.com/docs', 'https://example.com/docs'],
+    ['example.com:8443/docs', 'https://example.com:8443/docs'],
     ['  http://example.com  ', 'http://example.com/'],
   ])('%s → %s', (text, url) => {
     expect(addressToUrl(text)).toBe(url)
