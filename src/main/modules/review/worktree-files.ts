@@ -29,6 +29,18 @@ async function readWithinLimit(file: FileHandle): Promise<Buffer> {
   return content
 }
 
+// Relit la destination juste avant de la remplacer : une écriture ou suppression tierce depuis le premier contrôle est un conflit.
+async function assertUnchanged(fullPath: string, fingerprint: string) {
+  const file = await openRegular(fullPath, constants.O_RDONLY).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(CHANGED_ON_DISK) : error
+  })
+  try {
+    if (sha256(await readWithinLimit(file)) !== fingerprint) throw new Error(CHANGED_ON_DISK)
+  } finally {
+    await file.close()
+  }
+}
+
 export async function readWorktreeFile(repo: string, path: string): Promise<{ binary: boolean; content: string; fingerprint: string }> {
   return withWorktreeEntry(repo, insideWorktree(repo, path), async (fullPath) => {
     const file = await openRegular(fullPath, constants.O_RDONLY)
@@ -49,7 +61,7 @@ export async function readWorktreeFile(repo: string, path: string): Promise<{ bi
 
 // Écrit un fichier qui existe déjà : l'éditeur ne crée ni ne supprime rien.
 // `fingerprint` est celle du contenu lu à l'ouverture : on refuse d'écraser ce qu'un autre a écrit depuis.
-// shortcut: une écriture tierce après comparaison passe encore ; rename change l'inode (liens durs), ne recopie ni propriétaire, ACL ni attributs étendus, et un crash peut laisser *.tmp ; revoir avec verrou et nettoyage au démarrage.
+// shortcut: une écriture tierce entre le dernier contrôle et rename passe encore (Node n'expose pas RENAME_EXCHANGE) ; rename change l'inode (liens durs), ne recopie ni propriétaire, ACL ni attributs étendus, et un crash peut laisser *.tmp ; revoir avec verrou et nettoyage au démarrage.
 export async function writeWorktreeFile(
   repo: string, path: string, content: string, fingerprint: string,
 ): Promise<{ fingerprint: string }> {
@@ -76,6 +88,7 @@ export async function writeWorktreeFile(
       } finally {
         await temp.close()
       }
+      await assertUnchanged(fullPath, fingerprint)
       await rename(tempPath, fullPath)
       tempPath = undefined
       return { fingerprint: sha256(content) }
