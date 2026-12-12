@@ -117,7 +117,7 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     // Un agent qui a fini son tour reste ouvert : l'arrêter permet de le relancer.
     if (attempt.status !== 'running' && !open) throw new Error('Ce worker ne tourne pas.')
     changing.add(id)
-    const closed = open ? closeTerminal(attempt.id) : Promise.resolve()
+    const closed = open ? closeTerminal(terminalOf(attempt.id)) : Promise.resolve()
     return closed.then(() => {
       saveAttempt(attempt.id, { status: 'stopped' })
       return list(worker.projectId)
@@ -148,10 +148,13 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     })
   }
 
-  async function closeTerminal(attemptId: number): Promise<void> {
+  function terminalOf(attemptId: number): string {
     const capture = captureOf(attemptId)
     if (!capture) throw new Error('Terminal de l’essai introuvable : arrêtez-le à la main.')
-    const [terminalId] = capture
+    return capture[0]
+  }
+
+  async function closeTerminal(terminalId: string): Promise<void> {
     const exited = new Promise<void>((resolve) => exits.set(terminalId, resolve))
     try {
       deps.kill(terminalId)
@@ -176,13 +179,13 @@ export function createWorkers(db: DatabaseSync, deps: WorkerDeps) {
     try {
       if (deps.isOpen(previous.sessionId)) {
         closing.add(previous.id)
-        await closeTerminal(previous.id)
+        await closeTerminal(terminalOf(previous.id))
       }
       const { terminalId, result: session } = await relaunch(worker, previous.sessionId, owner)
       const linked = db.prepare('UPDATE tasks SET agent_session_id = ? WHERE id = ? AND agent_session_id = ?')
         .run(session.id, worker.taskId, previous.sessionId)
       if (!linked.changes) {
-        deps.kill(terminalId)
+        await closeTerminal(terminalId)
         throw new Error(LINKED_ELSEWHERE)
       }
       addAttempt(id, session.id, terminalId)
