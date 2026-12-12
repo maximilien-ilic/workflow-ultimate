@@ -11,7 +11,7 @@ export type BrowserTabs = {
   list(projectId: string): { tabId: string; url: string; title: string }[]
   tab(ref: TabRef): Tab | undefined
   create(projectId: string, cwd: string, url: string): Tab
-  closeProject?(projectId: string): void
+  closeProject?(projectId: string): Promise<void>
 }
 
 // Un onglet ouvert par un agent reste caché tant que l'utilisateur ne l'affiche pas : il lui faut une taille
@@ -96,8 +96,9 @@ export function registerBrowser(window: BrowserWindow): BrowserTabs {
     tab.view.webContents.close()
   }
 
-  function closeProject(projectId: string): void {
+  async function closeProject(projectId: string): Promise<void> {
     for (const tab of tabs.values()) if (tab.projectId === projectId) close(tab.tabId)
+    await sessions.fromPartition(browserPartition(projectId)).clearStorageData()
   }
 
   handle('browser:open', ({ tabId, projectId, url }) => {

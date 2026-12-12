@@ -24,8 +24,8 @@ import {
 import { addLink, forgetLinks, listLinks, removeLink } from './workspace-links'
 
 export const projectWorkspaces = () => readAppSettings().orcaImport?.workspaces ?? defaultWorkspaces()
-let closeBrowserProject: (id: string) => void = () => {}
-export const setProjectBrowserCleanup = (cleanup: (id: string) => void) => { closeBrowserProject = cleanup }
+let closeBrowserProject: (id: string) => Promise<void> | void = () => {}
+export const setProjectBrowserCleanup = (cleanup: typeof closeBrowserProject) => { closeBrowserProject = cleanup }
 
 // Dossier parent proposé pour un nouveau projet : les workspaces configurés, sinon ~/orca/projects.
 export const newProjectParent = () => readAppSettings().orcaImport?.workspaces ?? join(homedir(), 'orca', 'projects')
@@ -106,17 +106,17 @@ export function registerProjectHandlers(db: DatabaseSync): void {
     const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
     return canceled ? null : (filePaths[0] ?? null)
   })
-  handle('projects:remove', ({ id }) => {
+  handle('projects:remove', async ({ id }) => {
     if (countTasks(id) > 0) throw new Error('Il faut confirmer la suppression des tâches de ce projet.')
-    closeBrowserProject(id)
     removeProject(db, id)
+    await closeBrowserProject(id)
     return null
   })
-  handle('projects:removeChecked', ({ id, confirmedTaskCount }) => {
+  handle('projects:removeChecked', async ({ id, confirmedTaskCount }) => {
     const taskCount = countTasks(id)
     if (taskCount > 0 && taskCount !== confirmedTaskCount) return { removed: false, taskCount }
-    closeBrowserProject(id)
     removeProject(db, id)
+    await closeBrowserProject(id)
     return { removed: true, taskCount }
   })
   // Le renderer donne un id de projet, jamais un chemin de dépôt : le main le retrouve lui-même.

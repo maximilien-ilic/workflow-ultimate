@@ -86,3 +86,15 @@ describe('onglets par worktree', () => {
     expect(browserStore.activeOf('/same', other)?.id).toBe(newTab)
   })
 })
+
+it('ferme les onglets du worktree retiré, y compris les onglets vides', () => {
+  const first = browserStore.open('/a', projectId, 'http://localhost:3000/')
+  browserStore.newTab('/a', projectId)
+  const sibling = browserStore.newTab('/b', projectId)
+  const other = browserStore.newTab('/a', 'other')
+  browserStore.removeWorktree(projectId, '/a')
+  expect(invoke).toHaveBeenCalledWith('browser:close', { tabId: first, projectId })
+  expect(browserStore.tabsOf('/a', projectId)).toEqual([])
+  expect(browserStore.activeOf('/b', projectId)?.id).toBe(sibling)
+  expect(browserStore.activeOf('/a', 'other')?.id).toBe(other)
+})
