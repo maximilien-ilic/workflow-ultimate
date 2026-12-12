@@ -359,3 +359,16 @@ describe('reprise après un arrêt sur limite', () => {
     await expect(agents.sendPrompt(id, 'continue', [...resumeStates], 0)).rejects.toThrow(/état « working »/)
   })
 })
+
+it('transmet le compte de la session avec ses limites Claude', async () => {
+  const account = crypto.randomUUID()
+  const accountAgents = registerAgentHandlers(
+    db,
+    { spawn, writeConfirmed, onOutput: vi.fn(), onExit: vi.fn(), onUserInput, holdInput: () => () => {}, appendNotice: vi.fn() },
+    { notify: { node: '/n', script: '/s' }, socketPath: '/tmp/x.sock', bins: { 'claude-code': 'claude', codex: 'codex' }, managedSettings: join(dir, 'managed-settings.json'), credits, memory,
+      accountEnv: () => ({ CLAUDE_CONFIG_DIR: configDir }), accounts: () => ({ 'claude-code': [{ id: account, name: 'B' }], codex: [] }) },
+  )
+  const { id } = (await call('agents:start', { terminalId: crypto.randomUUID(), cwd: dir, agent: 'claude-code', account, ...size })) as { id: string }
+  accountAgents.onSocketEvent({ agent: 'claude-code', sessionId: id, ts: 1, event: { type: 'rate-limits', windows } })
+  expect(credits.reportClaude).toHaveBeenCalledExactlyOnceWith(windows, account)
+})

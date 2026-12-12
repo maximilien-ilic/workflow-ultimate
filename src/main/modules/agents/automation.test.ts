@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -27,25 +27,31 @@ let dir: string
 let db: DatabaseSync
 let stop: () => void | Promise<void>
 const sendPrompt = vi.fn()
+// Dossier de config d'un compte Codex de test.
+const accountEnv = (_agent: string, account: string) => ({ CODEX_HOME: join(dir, account) })
 const interrupt = vi.fn()
 
-// Faux `codex app-server` : renvoie une fenêtre à `used` %, qui se renouvelle dans une heure.
+// Faux `codex app-server` : renvoie une fenêtre à `used` %, qui se renouvelle dans une heure
+// (ou dans le nombre d'heures écrit dans `$CODEX_HOME/hours` pour un compte ; s'arrête sans répondre si ce n'est pas un nombre).
 function fakeCodex(used: number): string {
   const file = join(dir, 'codex')
   writeFileSync(file, `#!/usr/bin/env node
 const rl = require('node:readline').createInterface({ input: process.stdin })
 rl.on('line', (line) => {
   const m = JSON.parse(line)
+  let hours = 1
+  try { hours = Number(require('node:fs').readFileSync(process.env.CODEX_HOME + '/hours', 'utf8')) } catch {}
+  if (Number.isNaN(hours)) process.exit(1)
   if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} }))
   if (m.method === 'account/rateLimits/read') console.log(JSON.stringify({ id: m.id, result: { rateLimits: {
-    primary: { usedPercent: ${used}, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } }))
+    primary: { usedPercent: ${used}, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 * hours } } } }))
 })`)
   chmodSync(file, 0o755)
   return file
 }
 
 function setup(used: number) {
-  const automation = createAutomation(db, { codexBin: fakeCodex(used) })
+  const automation = createAutomation(db, { accountEnv, codexBin: fakeCodex(used) })
   stop = automation.start({ sendPrompt, interrupt }).stop
   return automation
 }
@@ -95,7 +101,7 @@ it('programme puis annule un prompt, et valide la requête', async () => {
 it('clôt une exécution à la fin du tour de sa session, notée interrompue après une interruption', async () => {
   const other = '0b0e7a62-3f4f-4d7a-9a55-9c1a5b9f1d12'
   db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at) VALUES (?, 'codex', '/w', 'working', 1, 1)").run(other)
-  const scheduling = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt })
+  const scheduling = createAutomation(db, { accountEnv, codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt })
   stop = scheduling.stop
   const running = db.prepare(`INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at, started_at)
     VALUES (?, 'prompt', 'go', 1, 'sent', 1, 1)`)
@@ -122,7 +128,7 @@ it('la fermeture interrompt une lecture Codex en cours et laisse le quota inconn
   const silent = join(dir, 'codex')
   writeFileSync(silent, '#!/usr/bin/env node\nsetInterval(() => {}, 1000)\n')
   chmodSync(silent, 0o755)
-  const automation = createAutomation(db, { codexBin: silent })
+  const automation = createAutomation(db, { accountEnv, codexBin: silent })
   stop = automation.start({ sendPrompt, interrupt }).stop
   const reading = automation.credits.refresh()
   await stop()
@@ -139,7 +145,7 @@ it('l’arrêt n’attend la fin du processus de quota que s’il y a une lectur
 })
 
 it('n’envoie un prompt programmé ou une reprise qu’à une session terminée', async () => {
-  const automation = createAutomation(db, { codexBin: fakeCodex(30) })
+  const automation = createAutomation(db, { accountEnv, codexBin: fakeCodex(30) })
   const soon = Date.now() + 300
   const insert = db.prepare("INSERT INTO scheduled_prompts (session_id, kind, prompt, run_at, state, created_at) VALUES (?, ?, 'go', ?, 'pending', ?)")
   insert.run(session, 'prompt', soon, Date.now())
@@ -150,7 +156,7 @@ it('n’envoie un prompt programmé ou une reprise qu’à une session terminée
   // même règle pour une reprise
   sendPrompt.mockClear()
   insert.run(session, 'resume', Date.now() + 300, Date.now())
-  stop = createAutomation(db, { codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt }).stop
+  stop = createAutomation(db, { accountEnv, codexBin: fakeCodex(30) }).start({ sendPrompt, interrupt }).stop
   await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1))
   expect(sendPrompt).toHaveBeenCalledWith(session, 'go', ['done', 'error'], expect.any(Number))
 })
@@ -167,4 +173,61 @@ it('accepte la reprise d’une session arrêtée en erreur', async () => {
   db.prepare("UPDATE agent_sessions SET state = 'error' WHERE id = ?").run(session)
   await call('credits:get', { refresh: true })
   await expect(call('schedule:armResume', { sessionId: session })).resolves.toHaveLength(1)
+})
+
+// Session `id` sur `account` (null = compte par défaut), arrêtée sur la limite.
+function insertSession(id: string, agent: string, account: string | null) {
+  db.prepare("INSERT INTO agent_sessions (id, agent, cwd, state, created_at, updated_at, account) VALUES (?, ?, '/w', 'done', 1, 1, ?)").run(id, agent, account)
+}
+// Compte Codex dont le quota épuisé se renouvelle dans `hours` heures.
+function codexAccount(account: string, hours: number) {
+  mkdirSync(join(dir, account))
+  writeFileSync(join(dir, account, 'hours'), String(hours))
+}
+const runAtOf = (items: ScheduledPrompt[], sessionId: string) => items.find((item) => item.sessionId === sessionId)!.runAt
+
+it('programme la reprise Codex à l’heure du compte de la session', async () => {
+  setup(100)
+  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()]
+  codexAccount('compte-a', 2)
+  codexAccount('compte-b', 3)
+  insertSession(a, 'codex', 'compte-a')
+  insertSession(b, 'codex', 'compte-b')
+  await call('credits:get', { refresh: true })
+  await call('schedule:armResume', { sessionId: session })
+  await call('schedule:armResume', { sessionId: a })
+  const items = await call<ScheduledPrompt[]>('schedule:armResume', { sessionId: b })
+  expect(runAtOf(items, session)).toBeLessThan(Date.now() + HOUR_MS + RESUME_MARGIN_MS + 5_000)
+  expect(runAtOf(items, a)).toBeGreaterThan(Date.now() + 2 * HOUR_MS - 5_000)
+  expect(runAtOf(items, a)).toBeLessThan(Date.now() + 2 * HOUR_MS + RESUME_MARGIN_MS + 5_000)
+  expect(runAtOf(items, b)).toBeGreaterThan(Date.now() + 3 * HOUR_MS - 5_000)
+})
+
+it('programme la reprise Claude à l’heure du compte de la session, compte par défaut compris', async () => {
+  const automation = setup(30)
+  const [byDefault, a, b, unmeasured] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()]
+  insertSession(byDefault, 'claude-code', null)
+  insertSession(a, 'claude-code', 'compte-a')
+  insertSession(b, 'claude-code', 'compte-b')
+  insertSession(unmeasured, 'claude-code', 'compte-c')
+  const exhausted = (hours: number) => [{ usedPercent: 100, resetsAt: Date.now() + hours * HOUR_MS, windowMinutes: 300 }]
+  automation.credits.reportClaude(exhausted(1))
+  automation.credits.reportClaude(exhausted(2), 'compte-a')
+  automation.credits.reportClaude(exhausted(3), 'compte-b')
+  await call('schedule:armResume', { sessionId: byDefault })
+  await call('schedule:armResume', { sessionId: a })
+  const items = await call<ScheduledPrompt[]>('schedule:armResume', { sessionId: b })
+  expect(runAtOf(items, byDefault)).toBeLessThan(Date.now() + HOUR_MS + RESUME_MARGIN_MS + 5_000)
+  expect(runAtOf(items, a)).toBeGreaterThan(Date.now() + 2 * HOUR_MS - 5_000)
+  expect(runAtOf(items, a)).toBeLessThan(Date.now() + 2 * HOUR_MS + RESUME_MARGIN_MS + 5_000)
+  expect(runAtOf(items, b)).toBeGreaterThan(Date.now() + 3 * HOUR_MS - 5_000)
+  await expect(call('schedule:armResume', { sessionId: unmeasured })).rejects.toThrow(/Quota inconnu pour le compte de cette session/)
+})
+
+it('signale un quota inconnu quand le compte Codex de la session ne répond pas', async () => {
+  setup(100)
+  const missing = crypto.randomUUID()
+  insertSession(missing, 'codex', 'compte-absent')
+  codexAccount('compte-absent', Number.NaN)
+  await expect(call('schedule:armResume', { sessionId: missing })).rejects.toThrow(/Quota inconnu pour le compte de cette session/)
 })
