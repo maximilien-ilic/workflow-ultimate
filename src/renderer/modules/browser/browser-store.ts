@@ -12,13 +12,16 @@ export type BrowserTab = {
 }
 
 const LOOPBACK_ADDRESS = /^(localhost|127\.0\.0\.1|\[::1\])([:/?#]|$)/i
+const HOST_WITH_PORT = /^[^/:?#]+:\d+(?:[/?#]|$)/
 const WEB_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:'])
 
 // Adresse tapée par l'utilisateur → URL http(s). Sans schéma : http pour un serveur local, https sinon.
 export function addressToUrl(text: string): string | null {
   const address = text.trim()
   if (!address) return null
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(address) && !LOOPBACK_ADDRESS.test(address)
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(address)
+    && !LOOPBACK_ADDRESS.test(address)
+    && !HOST_WITH_PORT.test(address)
     ? address
     : `${LOOPBACK_ADDRESS.test(address) ? 'http' : 'https'}://${address}`
   if (!URL.canParse(withScheme)) return null
