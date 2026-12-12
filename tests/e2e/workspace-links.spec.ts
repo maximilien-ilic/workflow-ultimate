@@ -55,6 +55,15 @@ test('une URL de PR collée sur un workspace le fait retrouver par la palette et
     await search.press('Enter')
     await expect(topic).toHaveAttribute('aria-selected', 'true')
 
+    for (const query of [`${URL}/files?view=1#diff`, 'o/r#12']) {
+      await main.click()
+      await page.getByRole('button', { name: /^Commandes/ }).click()
+      const paletteSearch = page.getByRole('combobox', { name: /commande/i })
+      await paletteSearch.fill(query)
+      await paletteSearch.press('Enter')
+      await expect(topic).toHaveAttribute('aria-selected', 'true')
+    }
+
     await links.getByRole('button', { name: 'Délier o/r#12' }).click()
     await expect(links).toBeHidden()
     expect(await find(URL)).toEqual([])

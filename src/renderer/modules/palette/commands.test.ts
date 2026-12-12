@@ -41,6 +41,17 @@ describe('findCommands', () => {
     const exact = { ...left, id: 'exact', title: 'Contexte' }
     expect(findCommands([right, exact], 'con')).toEqual([exact, right])
   })
+
+  it('retrouve un workspace avec les variantes acceptées de son URL GitHub', () => {
+    const workspace = { id: 'workspace', title: 'Projet · branche · o/r#12 · https://github.com/o/r/pull/12' }
+    for (const query of [
+      'https://github.com/o/r/pull/12',
+      'https://github.com/o/r/pull/12/files?view=1#diff',
+      'o/r#12',
+    ]) {
+      expect(findCommands([workspace], query)).toEqual([workspace])
+    }
+  })
 })
 
 describe('normalizeKeybinding', () => {
