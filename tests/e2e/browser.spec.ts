@@ -416,6 +416,16 @@ done
     // Le brouillon de l'onglet fermé a perdu sa capture ; celle de la note envoyée reste seule dans le profil.
     const captures = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
     await expect.poll(() => readdirSync(join(captures, 'browser-captures'))).toEqual([basename(capture)])
+
+    // Un brouillon annulé perd sa capture ; celle de la note envoyée reste.
+    await annotate.click()
+    await expect(browser.getByRole('status')).toContainText('Cliquez un élément')
+    await clickInView(app, origin, '#save')
+    await expect(form).toBeVisible()
+    await expect.poll(() => readdirSync(join(captures, 'browser-captures')).length).toBe(2)
+    await form.getByRole('button', { name: 'Annuler' }).click()
+    await expect(form).toHaveCount(0)
+    await expect.poll(() => readdirSync(join(captures, 'browser-captures'))).toEqual([basename(capture)])
   } finally {
     await app.close()
     server.close()

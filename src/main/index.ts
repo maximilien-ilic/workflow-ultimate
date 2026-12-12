@@ -211,7 +211,8 @@ async function startWhenReady(): Promise<void> {
   const window = createMainWindow()
   const browser = { tabs: registerBrowser(window), captureDir: join(app.getPath('userData'), 'browser-captures') }
   setProjectBrowserCleanup((id) => browser.tabs.closeProject?.(id))
-  keepSentCaptures = registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
+  const picks = registerElementPick(browser.tabs, browser.captureDir, () => window.webContents.focus())
+  keepSentCaptures = picks.keepSent
   const cliSocket = profileSocketPath('cli')
     .then((path) => startCliSocket(path, cliHandlers(db, { terminals, agents, queue: agentQueue, browser, runs, gates }), console.warn))
     .catch((error: unknown) => console.error(`Socket de la CLI indisponible : ${String(error)}`))
@@ -224,6 +225,7 @@ async function startWhenReady(): Promise<void> {
     event.preventDefault()
     if (closing) return
     closing = true
+    picks.discardAll()
     tasks.close()
     recipes.close()
     void socket?.close()

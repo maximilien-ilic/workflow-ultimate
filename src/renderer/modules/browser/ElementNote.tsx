@@ -11,7 +11,7 @@ const MESSAGE_NO_AGENT = 'Aucun agent ouvert dans ce worktree : lancez-en un pou
 // Sélection d'un élément dans l'onglet affiché ; annulée dès que la vue web n'est plus à l'écran.
 export function useElementPick(tab: BrowserTab | undefined, shownTabId: string | undefined) {
   const [picking, setPicking] = useState<{ tabId: string; projectId: string } | null>(null)
-  const [picked, setPicked] = useState<{ tabId: string; element: PickedElement } | null>(null)
+  const [picked, setPicked] = useState<{ tabId: string; projectId: string; element: PickedElement } | null>(null)
   const [status, setStatus] = useState('')
   useSyncExternalStore(browserStore.subscribe, browserStore.version)
   const activePicked = picked && browserStore.has(picked.tabId) ? picked : null
@@ -44,7 +44,7 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
     setPicking(ref)
     setStatus('')
     void window.wu.invoke('browser:pick', ref)
-      .then((element) => element && setPicked({ tabId: ref.tabId, element }), (error: unknown) => setStatus(String(error)))
+      .then((element) => element && setPicked({ ...ref, element }), (error: unknown) => setStatus(String(error)))
       .finally(() => setPicking(null))
   }
 
@@ -72,7 +72,7 @@ function useWorktreeAgents(cwd: string) {
 }
 
 export function ElementNoteForm({ picked, cwd, onClose, hidden = false }: {
-  picked: { tabId: string; element: PickedElement }
+  picked: { tabId: string; projectId: string; element: PickedElement }
   cwd: string
   onClose: (status?: string) => void
   hidden?: boolean
@@ -83,6 +83,11 @@ export function ElementNoteForm({ picked, cwd, onClose, hidden = false }: {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const agent = agents.find((each) => each.sessionId === chosen) ?? agents[0]
+
+  function discard() {
+    void window.wu.invoke('browser:discardPick', { tabId: picked.tabId, projectId: picked.projectId })
+    onClose()
+  }
 
   async function send(event: FormEvent) {
     event.preventDefault()
@@ -114,7 +119,7 @@ export function ElementNoteForm({ picked, cwd, onClose, hidden = false }: {
         <Button type="submit" disabled={!agent || !note.trim() || sending}>
           {agent ? `Envoyer à ${agent.title}` : 'Envoyer'}
         </Button>
-        <Button onClick={() => onClose()}>Annuler</Button>
+        <Button onClick={discard}>Annuler</Button>
       </div>
       {!agent && <p className="browser-message">{MESSAGE_NO_AGENT}</p>}
       {error && <p className="shell-error" role="alert">{error}</p>}

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import type { WebContents } from 'electron'
 import type { PickedElement } from '../../../shared/ipc'
@@ -121,10 +122,9 @@ async function pickElement(contents: WebContents, captureDir: string, controller
 }
 
 // `focusApp` : le clic de sélection a donné le clavier à la page, la note se saisit dans l'appli.
-// Rend `keepSent` : à appeler avec le corps d'une note acceptée par la file, qui garde alors sa capture.
-// shortcut: un brouillon annulé dans le formulaire garde sa capture jusqu'à la prochaine sélection ou la fermeture
-// de l'onglet (aucun canal IPC pour l'annulation) ; à ajouter si ce délai gêne.
-export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void): (body: string) => void {
+// Rend `keepSent`, à appeler avec le corps d'une note acceptée par la file (sa capture est alors conservée),
+// et `discardAll`, à la sortie de l'appli (les brouillons restants sont supprimés).
+export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void) {
   const picking = new Map<string, AbortController>()
   // Une capture par onglet qu'aucune note envoyée ne référence encore.
   const drafts = new Map<string, string>()
@@ -158,7 +158,18 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
     if (tabs.tab(ref)) picking.get(ref.tabId)?.abort()
     return null
   })
-  return (body) => {
-    for (const [tabId, path] of drafts) if (body.includes(path)) drafts.delete(tabId)
+  handle('browser:discardPick', (ref) => {
+    if (tabs.tab(ref)) discard(ref.tabId)
+    return null
+  })
+
+  return {
+    keepSent(body: string) {
+      for (const [tabId, path] of drafts) if (body.includes(path)) drafts.delete(tabId)
+    },
+    discardAll() {
+      for (const path of drafts.values()) rmSync(path, { force: true })
+      drafts.clear()
+    },
   }
 }
