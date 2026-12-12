@@ -40,6 +40,7 @@ export function DecisionGates({ gates, error, deciding, decide, showProject }: R
           <li key={gate.id}>
             <strong>{showProject && `${gate.projectName} · `}Tâche « {gate.taskTitle} » bloquée</strong>
             <p>{gate.question}</p>
+            {gate.reason && <p role="status">Choix non remis à l’agent : {gate.reason} Choisissez à nouveau pour le remettre au dernier essai.</p>}
             <div role="group" aria-label={`Choix pour la décision n°${gate.id}`}>
               {gate.options.map((option, index) => (
                 <button key={index} type="button" disabled={deciding} onClick={() => decide(gate.id, index)}>{option}</button>

@@ -5,7 +5,7 @@ import type { createAgentQueue } from './agent-queue'
 
 export type GateDeps = {
   // File de prompts : le choix part à la fin du tour en cours de l'agent, ou tout de suite s'il a fini.
-  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany'>
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list' | 'remove' | 'refusal' | 'failure' | 'wasDelivered' | 'onChange'>
   changed(): void
   // Une porte vient de s'ouvrir : l'humain est prévenu.
   opened(gate: DecisionGate): void
@@ -20,6 +20,10 @@ const selectGates = `SELECT decision_gates.id, workers.project_id AS projectId, 
   JOIN projects ON projects.id = workers.project_id`
 
 const toGate = ({ options, ...gate }: GateRow): DecisionGate => ({ ...gate, options: JSON.parse(options) as string[] })
+const REMOVED = 'Le choix a été retiré de la file de prompts avant sa remise.'
+const MODIFIED = 'Le choix a été modifié dans la file de prompts avant sa remise.'
+const RELAUNCHED = 'L’essai a été relancé avant la remise du choix.'
+const promptFor = (id: number, question: string, choice: string) => `Décision n°${id} de l’humain à ta question « ${question} » : ${choice}`
 
 // Un worker ouvre une porte par la CLI ; seul l'humain la tranche, depuis l'appli.
 export function createGates(db: DatabaseSync, deps: GateDeps) {
@@ -32,11 +36,54 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
       .run(to, choice, to === 'decided' ? Date.now() : null, id, from).changes > 0
   // Un envoi interrompu par l'arrêt de l'appli rend la porte à l'humain.
   // shortcut: livraison au moins une fois ; si l'appli s'arrête entre la remise du prompt et l'état decided, la porte se rouvre et le choix peut être renvoyé une seconde fois. À revoir si les sessions survivent aux redémarrages.
+  // Leur entrée persistée quitte la file : sinon la reprise de la session la collerait en plus du nouveau choix.
+  const interrupted = db.prepare("SELECT id, question, choice FROM decision_gates WHERE status = 'sending'")
+    .all() as { id: number; question: string; choice: string }[]
+  for (const { id, question, choice } of interrupted)
+    db.prepare('DELETE FROM agent_prompt_queue WHERE body = ?').run(promptFor(id, question, choice))
   db.prepare("UPDATE decision_gates SET status = 'open', choice = NULL WHERE status = 'sending'").run()
+  // Motif de la reprise d'une porte dont le choix mis en file n'a pas été remis ; perdu au redémarrage.
+  const reasons = new Map<number, string>()
+  const delivering = new Set<number>()
+  // Entrée de file de chaque choix en attente de remise : on la suit par son id, jamais par son texte.
+  const entries = new Map<number, number>()
+
+  // Un choix mis en file reste « sending » jusqu'à sa remise : collé, il est tranché ; non remis, la porte se rouvre.
+  // shortcut: une fermeture d'essai sans événement de file n'est vue qu'à la prochaine lecture des portes, à revoir si l'Accueil reste ouvert longtemps.
+  function settle(): boolean {
+    const rows = db.prepare("SELECT id, worker_id AS workerId, question, choice FROM decision_gates WHERE status = 'sending'")
+      .all() as { id: number; workerId: number; question: string; choice: string }[]
+    let moved = false
+    const reopen = (id: number, reason: string, entryId?: number) => {
+      if (!move(id, 'sending', 'open', null)) return
+      reasons.set(id, reason)
+      entries.delete(id)
+      if (entryId !== undefined) deps.queue.remove(entryId)
+      moved = true
+    }
+    for (const row of rows.filter(({ id }) => !delivering.has(id))) {
+      const entryId = entries.get(row.id)
+      const entry = deps.queue.list().find((item) => item.id === entryId)
+      if (entryId === undefined || !entry) {
+        if (entryId !== undefined && deps.queue.wasDelivered(entryId)) {
+          entries.delete(row.id)
+          moved = move(row.id, 'sending', 'decided', row.choice) || moved
+        } else reopen(row.id, REMOVED)
+      } else if (entry.body !== promptFor(row.id, row.question, row.choice)) reopen(row.id, MODIFIED, entry.id)
+      else {
+        const reason = deps.queue.failure(entry.id) ?? deps.queue.refusal(entry.sessionId) ??
+          (latestSession(row.workerId) === entry.sessionId ? undefined : RELAUNCHED)
+        if (reason) reopen(row.id, reason, entry.id)
+      }
+    }
+    return moved
+  }
+  deps.queue.onChange(() => { if (settle()) deps.changed() })
 
   function list(): DecisionGate[] {
+    settle()
     const rows = db.prepare(`${selectGates} WHERE decision_gates.status = 'open' ORDER BY decision_gates.id`).all() as GateRow[]
-    return rows.map(toGate)
+    return rows.map((row) => ({ ...toGate(row), ...(reasons.has(row.id) && { reason: reasons.get(row.id) }) }))
   }
 
   function open(sessionId: string, { question, options }: GateRequest) {
@@ -62,16 +109,20 @@ export function createGates(db: DatabaseSync, deps: GateDeps) {
     if (choice === undefined) throw new Error('Option inconnue.')
     const sessionId = latestSession(gate.workerId)
     if (!move(id, 'open', 'sending', choice)) throw new Error('Porte déjà tranchée.')
-    const prompt = `Décision n°${id} de l’humain à ta question « ${gate.question} » : ${choice}`
+    const prompt = promptFor(id, gate.question, choice)
+    reasons.delete(id)
+    delivering.add(id)
     const sent = await deps.queue.sendMany([sessionId], prompt).then(
       ([result]) => result!,
       (error: unknown) => ({ status: 'refused' as const, message: error instanceof Error ? error.message : String(error) }),
-    )
+    ).finally(() => delivering.delete(id))
     if (sent.status === 'refused') {
       move(id, 'sending', 'open', null)
       throw new Error(`Choix non remis à l’agent, la porte reste ouverte : ${sent.message ?? 'session fermée'}`)
     }
-    move(id, 'sending', 'decided', choice)
+    // Mis en file : la porte reste en envoi jusqu'à la remise (settle).
+    if (sent.status === 'sent') move(id, 'sending', 'decided', choice)
+    else entries.set(id, deps.queue.list().findLast((item) => item.sessionId === sessionId && item.body === prompt)!.id)
     deps.changed()
     return list()
   }

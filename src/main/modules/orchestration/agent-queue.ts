@@ -11,6 +11,15 @@ const IN_ERROR = 'L’agent est en erreur : rien ne lui est envoyé.'
 
 export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notify) {
   const sending = new Set<string>()
+  // Dernier échec de collage par prompt en file ; les prompts en file sont retirés ou envoyés, jamais abandonnés en silence.
+  const failures = new Map<number, string>()
+  // Prompts collés : permet de distinguer un prompt remis d'un prompt retiré de la file.
+  const delivered = new Set<number>()
+  const listeners = new Set<() => void>()
+  const emit: Notify = (error) => {
+    notify(error)
+    for (const listener of listeners) listener()
+  }
   const select = db.prepare('SELECT id, session_id AS sessionId, body FROM agent_prompt_queue ORDER BY session_id, position, id')
   const selectHead = db.prepare(
     'SELECT id, session_id AS sessionId, body FROM agent_prompt_queue WHERE session_id = ? ORDER BY position, id LIMIT 1',
@@ -23,20 +32,21 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
       INSERT INTO agent_prompt_queue (session_id, position, body)
       VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM agent_prompt_queue WHERE session_id = ?), ?)
     `).run(sessionId, sessionId, body)
-    notify()
+    emit()
     return list()
   }
 
   function update(id: number, body: string): QueuedPrompt[] {
     if (!db.prepare('UPDATE agent_prompt_queue SET body = ? WHERE id = ?').run(body, id).changes)
       throw new Error('Ce prompt a déjà été envoyé ou retiré.')
-    notify()
+    emit()
     return list()
   }
 
   function remove(id: number): QueuedPrompt[] {
     db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(id)
-    notify()
+    failures.delete(id)
+    emit()
     return list()
   }
 
@@ -54,7 +64,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
       const set = db.prepare('UPDATE agent_prompt_queue SET position = ? WHERE id = ?')
       set.run(neighbour.position, id)
       set.run(item.position, neighbour.id)
-      notify()
+      emit()
     }
     return list()
   }
@@ -67,10 +77,13 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
     try {
       await agents.writePrompt(sessionId, pastedPrompt(head.body))
       db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(head.id)
-      notify()
+      failures.delete(head.id)
+      delivered.add(head.id)
+      emit()
     } catch (error) {
       const message = (error as Error).message
-      notify(message)
+      failures.set(head.id, message)
+      emit(message)
       return message
     } finally {
       sending.delete(sessionId)
@@ -120,5 +133,9 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
     })
   }
 
-  return { list, add, update, remove, move, flush, sendMany }
+  const failure = (id: number) => failures.get(id)
+  const wasDelivered = (id: number) => delivered.has(id)
+  const onChange = (listener: () => void) => void listeners.add(listener)
+
+  return { list, add, update, remove, move, flush, sendMany, refusal, failure, wasDelivered, onChange }
 }
