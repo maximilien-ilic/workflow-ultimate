@@ -62,7 +62,11 @@ export function HookSettings({ projectId }: { projectId?: string }) {
         {!!projects?.length && <label className="grid gap-1">
           Projet
           <select value={selected} onChange={(event) => { setError(''); setSelected(event.target.value) }}>
-            {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            {projects.map(({ id, name, path }) => (
+              <option key={id} value={id}>
+                {name}{projects.filter((project) => project.name === name).length > 1 ? ` — ${path}` : ''}
+              </option>
+            ))}
           </select>
         </label>}
         {disabled && <ul className="grid gap-2">
