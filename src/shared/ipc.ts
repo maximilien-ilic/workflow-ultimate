@@ -266,6 +266,7 @@ export const ipcRequestSchemas = {
   // L'utilisateur clique un élément de la page : le main rend de quoi le désigner à un agent, ou null si annulé.
   'browser:pick': z.strictObject(browserTab),
   'browser:cancelPick': z.strictObject(browserTab),
+  'browser:discardPick': z.strictObject(browserTab),
   // Lance l'agent dans un nouveau terminal `terminalId` (le renderer s'y rattache ensuite).
   'agents:start': z
     .object({
@@ -707,6 +708,7 @@ interface IpcResponses {
   'browser:shortcuts': null
   'browser:pick': PickedElement | null
   'browser:cancelPick': null
+  'browser:discardPick': null
   'agents:start': AgentSession
   'agents:accounts': AgentAccounts
   'agents:addAccount': AgentAccounts

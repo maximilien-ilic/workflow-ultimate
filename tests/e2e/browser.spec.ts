@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { electronOptions, test } from './electron-profile'
 
@@ -413,6 +413,19 @@ done
       return { size: image.getSize(), pixel: [...image.crop({ x: 5, y: 5, width: 1, height: 1 }).toBitmap()] }
     }, capture)
     expect(shot).toEqual({ size: { width: 200, height: 60 }, pixel: [0, 0, 255, 255] })
+    // Le brouillon de l'onglet fermé a perdu sa capture ; celle de la note envoyée reste seule dans le profil.
+    const captures = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
+    await expect.poll(() => readdirSync(join(captures, 'browser-captures'))).toEqual([basename(capture)])
+
+    // Un brouillon annulé perd sa capture ; celle de la note envoyée reste.
+    await annotate.click()
+    await expect(browser.getByRole('status')).toContainText('Cliquez un élément')
+    await clickInView(app, origin, '#save')
+    await expect(form).toBeVisible()
+    await expect.poll(() => readdirSync(join(captures, 'browser-captures')).length).toBe(2)
+    await form.getByRole('button', { name: 'Annuler' }).click()
+    await expect(form).toHaveCount(0)
+    await expect.poll(() => readdirSync(join(captures, 'browser-captures'))).toEqual([basename(capture)])
   } finally {
     await app.close()
     server.close()

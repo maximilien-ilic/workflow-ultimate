@@ -7,6 +7,7 @@ import { createChangeFeed } from './change-feed'
 export function registerAgentQueue(
   db: DatabaseSync,
   agents: Pick<AgentSessions, 'liveState' | 'promptable' | 'writePrompt' | 'onSlotAvailable'>,
+  onNoteAccepted: (body: string) => void = () => {},
 ) {
   const feed = createChangeFeed()
   const queue = createAgentQueue(db, agents, (error) => feed.publish({ topic: 'agentQueue', error }))
@@ -29,6 +30,8 @@ export function registerAgentQueue(
     if (new Set(sessionIds).size !== sessionIds.length) throw new Error('Un agent est listé deux fois.')
     if (sessionIds.length !== expectedCount)
       throw new Error(`Le nombre d’agents (${sessionIds.length}) ne correspond pas à la confirmation (${expectedCount}).`)
+    // Avant l'envoi : fermer l'onglet pendant l'attente ne doit pas supprimer la capture d'une note qui part.
+    onNoteAccepted(body)
     return queue.sendMany(sessionIds, body)
   })
   return queue

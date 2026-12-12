@@ -27,11 +27,13 @@ const writePrompt = vi.fn().mockResolvedValue(undefined)
 const slotListeners: (() => void)[] = []
 let sessionId: string
 const state = { done: false }
+const onNoteAccepted = vi.fn()
 
 beforeEach(() => {
   handlers.clear()
   slotListeners.length = 0
   writePrompt.mockClear()
+  onNoteAccepted.mockClear()
   sender.send.mockClear()
   const db = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true })
   migrate(db, migrations)
@@ -40,7 +42,7 @@ beforeEach(() => {
   registerAgentQueue(db, {
     liveState: () => 'working', promptable: () => state.done, writePrompt,
     onSlotAvailable: (listener) => slotListeners.push(listener),
-  })
+  }, onNoteAccepted)
 })
 it('refuse un envoi multiple dont le nombre confirmé ne correspond pas aux agents', async () => {
   await expect(invoke('agentQueue:sendMany', { sessionIds: [sessionId], expectedCount: 2, body: 'x' }))
@@ -59,4 +61,11 @@ it('envoie le prompt en file quand l’agent annonce qu’il a fini, et prévien
   slotListeners.forEach((listener) => listener())
   await vi.waitFor(() => expect(writePrompt).toHaveBeenCalledExactlyOnceWith(sessionId, '\x1b[200~Suite\x1b[201~\r'))
   expect(sender.send).toHaveBeenCalledWith('orchestration:changed', { topic: 'agentQueue', error: undefined })
+})
+
+it('signale la note avant de l’envoyer : fermer l’onglet pendant l’attente ne doit pas perdre sa capture', async () => {
+  state.done = true
+  await invoke('agentQueue:sendMany', { sessionIds: [sessionId], expectedCount: 1, body: 'Note' })
+  expect(onNoteAccepted).toHaveBeenCalledWith('Note')
+  expect(onNoteAccepted.mock.invocationCallOrder[0]).toBeLessThan(writePrompt.mock.invocationCallOrder[0]!)
 })

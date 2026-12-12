@@ -120,7 +120,7 @@ async function evaluate(contents: WebContents, script: string) {
 }
 
 // Une capture par onglet, remplacée à chaque appel ; tabId est un UUID créé par l'appli (onglet connu du projet).
-// shortcut: les captures restent dans le profil après la fermeture de l'onglet, les supprimer si le dossier grossit.
+// shortcut: les captures des commandes d'agent restent dans le profil après la fermeture de l'onglet ; celles des sélections sont nettoyées par pick.ts.
 export async function writeCapture(captureDir: string, name: string, image: NativeImage) {
   if (image.isEmpty()) throw new Error('Capture vide')
   await mkdir(captureDir, { recursive: true, mode: CAPTURE_DIR_MODE })
