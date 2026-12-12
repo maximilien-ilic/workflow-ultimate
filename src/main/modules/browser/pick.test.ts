@@ -155,4 +155,34 @@ describe('sélection d’un élément de page', () => {
     await expect(first).resolves.toBeNull()
     expect(methods().filter((method) => method === 'Overlay.disable')).toHaveLength(1)
   })
+
+  it('désactive l’inspecteur si la sélection courante échoue pendant un armement précédent', async () => {
+    let resolveFirst!: () => void
+    let rejectSecond!: (error: Error) => void
+    const firstReply = new Promise<void>((resolve) => { resolveFirst = resolve })
+    const secondReply = new Promise<void>((_resolve, reject) => { rejectSecond = reject })
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method: string, params: unknown) => {
+      const reply = methods().includes('Overlay.setInspectMode') ? secondReply : firstReply
+      const result = await send(method, params)
+      if (method === 'Overlay.setInspectMode') await reply
+      return result
+    }
+
+    const first = invoke('browser:pick', target)
+    await inspecting()
+    const second = invoke('browser:pick', target)
+    await vi.waitFor(() => expect(methods().filter((method) => method === 'Overlay.setInspectMode')).toHaveLength(2))
+    const failure = expect(second).rejects.toThrow('CDP indisponible')
+    rejectSecond(new Error('CDP indisponible'))
+    await failure
+    resolveFirst()
+
+    await expect(first).resolves.toBeNull()
+    expect(methods().filter((method) => method === 'Overlay.disable')).toHaveLength(1)
+    expect(methods().at(-1)).toBe('Overlay.disable')
+    expect(contents.debugger.listenerCount('message')).toBe(0)
+    expect(contents.debugger.listenerCount('detach')).toBe(0)
+    expect(contents.listenerCount('did-navigate')).toBe(0)
+  })
 })
