@@ -174,6 +174,8 @@ test('un changement de disposition préserve les thèmes récupérés sur disque
 
 
 test('les 16 couleurs ANSI du terminal restent lisibles sur le fond réellement composé', async ({ profileDir }) => {
+  // Sept thèmes à faire défiler : sur un runner chargé, les 30 s par défaut ne suffisent pas.
+  test.slow()
   const repo = join(profileDir, 'projet')
   execFileSync('git', ['init', '-q', repo])
   const app = await _electron.launch(electronOptions(profileDir))

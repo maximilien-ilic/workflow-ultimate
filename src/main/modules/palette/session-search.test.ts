@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -7,6 +7,9 @@ import { MAX_RESULTS, searchSessions, sessionRoots } from './session-search'
 const claudeId = '3b241101-e2bb-4255-8caf-4136c566a962'
 const codexId = '45e16be1-e7ee-4554-8509-e25498772003'
 const paneId = '9c858901-8a57-4791-81fe-4c455b099bc9'
+
+const NEWER_MTIME = new Date('2026-12-05T10:00:00Z')
+const OLDER_MTIME = new Date('2026-12-04T10:00:00Z')
 
 let home: string
 let roots: { claude: string; codex: string; scrollback: string }
@@ -64,6 +67,9 @@ it('searches configured Claude and Codex homes and existing account folders', as
   const codexLine = JSON.stringify({ cwd: '/work/codex', text: 'needle' })
   writeFileSync(claudeFile, claudeLine)
   writeFileSync(codexFile, `${JSON.stringify({ cwd: '/work/codex' })}\n${codexLine}`)
+  // Les hits sont triés par date : des mtime explicites rendent l'ordre indépendant de l'horloge.
+  utimesSync(claudeFile, NEWER_MTIME, NEWER_MTIME)
+  utimesSync(codexFile, OLDER_MTIME, OLDER_MTIME)
   installFakeRg([matchEvent(claudeFile, claudeLine), matchEvent(codexFile, codexLine)])
 
   const { hits } = await searchSessions('needle', configuredRoots, fakeRg)
