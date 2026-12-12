@@ -13,6 +13,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   const sending = new Set<string>()
   // Dernier échec de collage par prompt en file ; les prompts en file sont retirés ou envoyés, jamais abandonnés en silence.
   const failures = new Map<number, string>()
+  // Prompts collés : permet de distinguer un prompt remis d'un prompt retiré de la file.
+  const delivered = new Set<number>()
   const listeners = new Set<() => void>()
   const emit: Notify = (error) => {
     notify(error)
@@ -76,6 +78,7 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
       await agents.writePrompt(sessionId, pastedPrompt(head.body))
       db.prepare('DELETE FROM agent_prompt_queue WHERE id = ?').run(head.id)
       failures.delete(head.id)
+      delivered.add(head.id)
       emit()
     } catch (error) {
       const message = (error as Error).message
@@ -131,7 +134,8 @@ export function createAgentQueue(db: DatabaseSync, agents: Agents, notify: Notif
   }
 
   const failure = (id: number) => failures.get(id)
+  const wasDelivered = (id: number) => delivered.has(id)
   const onChange = (listener: () => void) => void listeners.add(listener)
 
-  return { list, add, update, remove, move, flush, sendMany, refusal, failure, onChange }
+  return { list, add, update, remove, move, flush, sendMany, refusal, failure, wasDelivered, onChange }
 }

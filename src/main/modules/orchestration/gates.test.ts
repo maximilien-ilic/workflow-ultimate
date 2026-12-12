@@ -31,7 +31,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({ status: 'sent' }))
   const queue = {
     sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, ...await send(sessionId!, body) }],
-    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, onChange: () => undefined,
+    list: () => [], remove: () => [], refusal: () => undefined, failure: () => undefined, wasDelivered: () => false, onChange: () => undefined,
   }
   deps = { queue: queue as GateDeps['queue'], changed: vi.fn(), opened: vi.fn() }
 })
@@ -173,4 +173,32 @@ it('rouvre la porte quand un nouvel essai a remplacé la session de l’entrée 
   states.set('s1b', 'working')
   expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('relancé') as string })])
   expect(queue.list()).toEqual([])
+})
+
+it('rouvre la porte avec un motif quand l’humain retire le choix de la file, sans le confondre avec un prompt orphelin de même texte', async () => {
+  const { queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  const [entry] = queue.list()
+  queue.add('s1', entry!.body)
+  queue.remove(entry!.id)
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('retiré') as string })])
+  expect(queue.list()).toHaveLength(1)
+})
+
+it('rouvre la porte et retire l’entrée quand l’humain modifie le choix dans la file', async () => {
+  const { queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  queue.update(queue.list()[0]!.id, 'autre texte')
+  expect(gates.list()).toEqual([expect.objectContaining({ id: 1, reason: expect.stringContaining('modifié') as string })])
+  expect(queue.list()).toEqual([])
+})
+
+it('au démarrage, retire de la file le choix d’une porte en envoi avant de la rouvrir', async () => {
+  const { queue, gates } = realQueue()
+  await gates.decide({ id: 1, option: 0 })
+  queue.add('s1', 'autre prompt')
+  const restarted = createGates(db, { ...deps, queue } as unknown as GateDeps)
+  expect(queue.list().map(({ body }) => body)).toEqual(['autre prompt'])
+  expect(restarted.list()).toHaveLength(1)
+  expect(gates.list()).toHaveLength(1)
 })
