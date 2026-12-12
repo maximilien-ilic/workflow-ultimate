@@ -69,6 +69,18 @@ describe('previewCleanup', () => {
     expect(await previewCleanup(repo, { merged: true, inactiveDays: null })).toEqual([])
   })
 
+  it('propose une branche dont le seul commit propre est un commit de fusion', async () => {
+    const path = await createWorktree(repo, workspaces, { branch: 'feat/merge' })
+    git(repo, 'branch', 'side')
+    git(repo, 'switch', '-q', 'side')
+    commit(repo, 'side')
+    git(repo, 'switch', '-q', 'main')
+    git(path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '-m', 'merge side', 'side')
+    git(repo, 'merge', '-q', '--ff-only', 'feat/merge')
+    const candidates = await previewCleanup(repo, { merged: true, inactiveDays: null })
+    expect(candidates.map((candidate) => candidate.reasons)).toEqual([['merged']])
+  })
+
   it('propose une branche fusionnée après son renommage', async () => {
     const path = await worktree('feat/fusionnee-renommee')
     git(repo, 'merge', '-q', '--ff-only', 'feat/fusionnee-renommee')
