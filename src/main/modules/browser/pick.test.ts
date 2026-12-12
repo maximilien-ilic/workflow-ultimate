@@ -132,4 +132,27 @@ describe('sélection d’un élément de page', () => {
     contents.isDevToolsOpened.mockReturnValue(true)
     await expect(invoke('browser:pick', target)).rejects.toThrow('DevTools')
   })
+
+  it('nettoie les écouteurs si l’armement CDP échoue', async () => {
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method: string, params: unknown) => {
+      if (method === 'Overlay.setInspectMode') throw new Error('CDP indisponible')
+      return send(method, params)
+    }
+    await expect(invoke('browser:pick', target)).rejects.toThrow('CDP indisponible')
+    expect(contents.debugger.listenerCount('message')).toBe(0)
+    expect(contents.debugger.listenerCount('detach')).toBe(0)
+    expect(contents.listenerCount('did-navigate')).toBe(0)
+  })
+
+  it('ne désactive pas une sélection plus récente', async () => {
+    const first = invoke('browser:pick', target)
+    await inspecting()
+    const second = invoke('browser:pick', target)
+    await vi.waitFor(() => expect(contents.debugger.listenerCount('message')).toBe(1))
+    click()
+    await expect(second).resolves.toMatchObject({ ref: 7 })
+    await expect(first).resolves.toBeNull()
+    expect(methods().filter((method) => method === 'Overlay.disable')).toHaveLength(1)
+  })
 })
