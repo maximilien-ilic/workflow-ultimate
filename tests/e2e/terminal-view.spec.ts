@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron, expect, test, type Page } from '@playwright/test'
+import { _electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { electronOptions } from './electron-profile'
 
 let dir: string
@@ -17,6 +17,12 @@ const screenOf = (page: Page, id: string) =>
     (id) => (window as unknown as { __wuTerminalText?: (id: string) => string }).__wuTerminalText?.(id) ?? '',
     id,
   )
+
+// Taper avant que xterm ait pris le focus perd la frappe : on attend son champ de saisie.
+async function focusTerminal(host: Locator) {
+  await host.click()
+  await expect(host.getByRole('textbox', { name: 'Terminal input' })).toBeFocused()
+}
 
 test('le raccourci ferme le volet dont un contrôle a le focus', async () => {
   const repo = join(dir, 'projet')
@@ -65,6 +71,8 @@ test('le raccourci ferme le volet dont un contrôle a le focus', async () => {
 })
 
 test('restaure les volets, leur historique borné et le dossier courant après arrêt complet', async () => {
+  // Deux lancements d'Electron et 10 100 lignes d'historique : les 30 s par défaut sont justes sur un runner chargé.
+  test.slow()
   const repo = join(dir, 'projet')
   const subfolder = join(repo, 'sous-dossier')
   mkdirSync(subfolder, { recursive: true })
@@ -88,7 +96,7 @@ test('restaure les volets, leur historique borné et le dossier courant après a
     await openTerminal.click()
     const hosts = page.locator('.terminal-host')
     first = (await hosts.first().getAttribute('data-terminal-id'))!
-    await hosts.first().click()
+    await focusTerminal(hosts.first())
     await page.keyboard.type('cd sous-dossier; seq 1 10100; export WU_OLD_SHELL=yes\n')
     await expect.poll(() => screenOf(page, first)).toMatch(/^10100$/m)
 
@@ -101,7 +109,7 @@ test('restaure les volets, leur historique borné et le dossier courant après a
     await page.keyboard.press('Control+Shift+D')
     await expect(hosts).toHaveCount(2)
     second = (await hosts.last().getAttribute('data-terminal-id'))!
-    await hosts.last().click()
+    await focusTerminal(hosts.last())
     await page.keyboard.type('echo sortie-$((7*6))\n')
     await expect.poll(() => screenOf(page, second)).toMatch(/^sortie-42$/m)
   } finally {
@@ -118,7 +126,7 @@ test('restaure les volets, leur historique borné et le dossier courant après a
     expect(history).not.toMatch(/^1$/m)
     expect(history.match(/^\d+$/gm)!.length).toBeLessThanOrEqual(10_000)
     await expect.poll(() => screenOf(page, second)).toMatch(/^sortie-42$/m)
-    await page.locator(`[data-terminal-id="${first}"]`).click()
+    await focusTerminal(page.locator(`[data-terminal-id="${first}"]`))
     await page.keyboard.type('pwd; echo nouveau-${WU_OLD_SHELL:-shell}\n')
     await expect.poll(() => screenOf(page, first)).toMatch(/^nouveau-shell$/m)
     expect((await screenOf(page, first)).split('\n')).toContain(subfolder)
@@ -126,7 +134,7 @@ test('restaure les volets, leur historique borné et le dossier courant après a
     await expect.poll(() => screenOf(page, first)).toMatch(/^nouveau-shell$/m)
     expect((await screenOf(page, first)).match(/session restaurée/g)).toHaveLength(1)
     expect((await screenOf(page, first)).match(/^10100$/gm)).toHaveLength(1)
-    await page.locator(`[data-terminal-id="${first}"]`).click()
+    await focusTerminal(page.locator(`[data-terminal-id="${first}"]`))
     await page.keyboard.press('Control+Shift+W')
     await expect.poll(() => existsSync(join(snapshots, `${first}.json`))).toBe(false)
     await expect(page.locator('.terminal-host')).toHaveCount(1)
@@ -151,7 +159,7 @@ test('ouvrir un terminal, y taper, le découper, survivre au rechargement, ferme
   const hosts = page.locator('.terminal-host')
   await expect(hosts).toHaveCount(1)
   const first = (await hosts.first().getAttribute('data-terminal-id'))!
-  await hosts.first().click()
+  await focusTerminal(hosts.first())
   await page.keyboard.type('echo texte à effacer')
   await page.keyboard.press('Home')
   await page.keyboard.press('Control+k')
@@ -185,7 +193,7 @@ test('ouvrir un terminal, y taper, le découper, survivre au rechargement, ferme
   await page.keyboard.press('Control+Shift+D')
   await expect(hosts).toHaveCount(2)
   await expect.poll(() => screenOf(page, first)).toContain('clavier-42')
-  await page.locator(`[data-terminal-id="${first}"]`).click()
+  await focusTerminal(page.locator(`[data-terminal-id="${first}"]`))
   await page.keyboard.type('echo encore-$((5*5))\n')
   await expect.poll(() => screenOf(page, first)).toContain('encore-25')
   expect(await screenOf(page, first)).not.toContain('déjà ouvert')
@@ -200,7 +208,7 @@ test('ouvrir un terminal, y taper, le découper, survivre au rechargement, ferme
   expect(numbers).toEqual(Array.from({ length: 300 }, (_, i) => i + 1))
 
   // Fermer un volet termine son shell et libère tout : il devient inconnu pour le main.
-  await page.locator(`[data-terminal-id="${first}"]`).click()
+  await focusTerminal(page.locator(`[data-terminal-id="${first}"]`))
   await page.keyboard.press('Control+Shift+W')
   await expect(hosts).toHaveCount(1)
   await expect
@@ -230,7 +238,7 @@ test('un collage plus long que la borne du canal arrive entier, dans l’ordre',
     await page.getByRole('button', { name: 'Terminal dans collage' }).click()
     const host = page.locator('.terminal-host').first()
     const id = (await host.getAttribute('data-terminal-id'))!
-    await host.click()
+    await focusTerminal(host)
     // Mode non canonique : sinon le TTY Linux tronque toute ligne au-delà de 4 096 caractères.
     await page.keyboard.type('stty -icanon -echo; echo pret-$((1+1)); head -c 70000 | wc -c; stty sane\n')
     // Coller seulement quand head lit déjà : sinon le collage arrive dans l'éditeur de ligne du shell.
@@ -358,7 +366,7 @@ test('retente le redimensionnement du PTY après un rejet sans changement de tai
     await page.getByRole('button', { name: 'Terminal dans avec-pty' }).click()
     const host = page.locator('.terminal-host')
     const id = (await host.getAttribute('data-terminal-id'))!
-    await host.click()
+    await focusTerminal(host)
     await page.keyboard.type('echo pret-$((6*7))\n')
     await expect.poll(() => screenOf(page, id)).toMatch(/^pret-42$/m)
 
@@ -511,7 +519,7 @@ test('le terminal s’ouvre sans violation CSP', async () => {
 
     await page.getByRole('button', { name: 'Terminal dans projet' }).click()
     const terminal = page.locator('.terminal-host')
-    await terminal.click()
+    await focusTerminal(terminal)
     const id = (await terminal.getAttribute('data-terminal-id'))!
     await page.keyboard.type('echo demarrage-$((6*7))\n')
     await expect.poll(() => screenOf(page, id)).toMatch(/^demarrage-42$/m)
