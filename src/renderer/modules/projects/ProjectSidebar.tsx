@@ -38,9 +38,10 @@ function gitStatusLabels(status: WorktreeSelection['worktree']['status']) {
   }
 }
 
-export function ProjectSidebar({ workspace, picker, linkRequest }: {
+export function ProjectSidebar({ workspace, picker, linkRequest, onLinkHandled }: {
   workspace: Workspace
   linkRequest: LinkRequest | null
+  onLinkHandled: () => void
   picker: ReturnType<typeof useProjectPicker>
 }) {
   const statusId = useId()
@@ -337,7 +338,7 @@ export function ProjectSidebar({ workspace, picker, linkRequest }: {
           </button>
           <LaunchSizeSelect value={launchSize} onChange={setLaunchSize} disabled={busy} />
           <AccountSelect value={account} onChange={setAccount} disabled={busy} />
-          <WorkspaceLinks key={selected.worktree.path} projectId={selected.project.id} path={selected.worktree.path} request={linkRequest} />
+          <WorkspaceLinks key={selected.worktree.path} projectId={selected.project.id} path={selected.worktree.path} request={linkRequest} onHandled={onLinkHandled} />
           {projectMenu(selected.project, selected)}
           {creating && (
             <form onSubmit={create}>

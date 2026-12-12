@@ -110,3 +110,35 @@ test('la palette ouvre le formulaire de liaison puis retire le lien au clavier',
     await app.close()
   }
 })
+
+test('revenir sur un worktree ne rouvre pas le formulaire demandé par la palette', async ({ profileDir }) => {
+  test.setTimeout(120_000)
+  const repo = join(profileDir, 'proj')
+  mkdirSync(repo)
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
+  execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'feat/sujet', join(profileDir, 'sujet')])
+
+  const app = await _electron.launch(electronOptions(profileDir))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    const topic = page.getByRole('treeitem', { name: 'feat/sujet', exact: true })
+    await expect(topic).toBeVisible()
+    await page.getByRole('button', { name: /^Commandes/ }).click()
+    const search = page.getByRole('combobox', { name: /commande/i })
+    await search.fill('feat/sujet Lier')
+    await expect(page.getByRole('listbox', { name: 'Commandes' }).getByRole('option').first()).toBeVisible()
+    await search.press('Enter')
+    const field = page.getByRole('textbox', { name: 'URL de PR ou d’issue' })
+    await expect(field).toBeFocused()
+
+    await page.getByRole('treeitem', { name: 'main', exact: true }).click()
+    await topic.click()
+    await expect(topic).toHaveAttribute('aria-selected', 'true')
+    await expect(field).toBeHidden()
+  } finally {
+    await app.close()
+  }
+})

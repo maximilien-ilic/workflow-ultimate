@@ -4,6 +4,7 @@ import { KnowledgeMap } from './modules/knowledge/KnowledgeMap'
 import { Composer } from './modules/prompts/Composer'
 import { ProjectSidebar } from './modules/projects/ProjectSidebar'
 import type { LinkRequest } from './modules/projects/WorkspaceLinks'
+import { ipcMessage } from './modules/projects/ipc-message'
 import { linkLabel } from '../shared/workspace-link'
 import { OrcaImportDialog } from './modules/projects/OrcaImportDialog'
 import { ProjectCleanup } from './modules/projects/ProjectCleanup'
@@ -46,6 +47,7 @@ export function App() {
   const shellSettings = useSettings()
   const { select: selectWorktree, ...workspaceState } = useWorkspace()
   const [linkRequest, setLinkRequest] = useState<LinkRequest | null>(null)
+  const clearLinkRequest = useCallback(() => setLinkRequest(null), [])
   const [taskFocus, setTaskFocus] = useState<{ projectId: string; id: number } | null>(null)
   const selectAndClearTaskFocus = useCallback((path: string, key?: string) => {
     selectWorktree(path, key)
@@ -146,8 +148,12 @@ export function App() {
         id: `unlink:${encodeURIComponent(`${worktreePath}:${url}`)}`,
         title: `${choice.title} · Délier ${linkLabel(url)}`,
         async run() {
-          await window.wu.invoke('worktrees:unlink', { projectId, path: worktreePath, url })
-          request(worktreePath, false)
+          try {
+            await window.wu.invoke('worktrees:unlink', { projectId, path: worktreePath, url })
+            request(worktreePath, false)
+          } catch (cause) {
+            setSessionError(ipcMessage(cause))
+          }
         },
       }]
     })
@@ -218,7 +224,7 @@ export function App() {
           focusMode={focusMode} leaveFocusMode={leaveFocusMode} />
         {sessionError && <p className="shell-error" role="alert">{sessionError}</p>}
       </>}
-      leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} linkRequest={linkRequest} /><AgentSidebar /></>}
+      leftPanel={<><ProjectSidebar workspace={workspace} picker={picker} linkRequest={linkRequest} onLinkHandled={clearLinkRequest} /><AgentSidebar /></>}
       rightPanel={page !== 'memory' && page !== 'city' && selection && (
         <PullRequestPanel
           key={`${selection.project.id}:${selection.worktree.path}`}

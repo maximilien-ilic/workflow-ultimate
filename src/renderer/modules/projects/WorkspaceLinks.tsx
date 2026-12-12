@@ -14,7 +14,12 @@ async function linksOf(path: string) {
 export type LinkRequest = { path: string; form: boolean; id: number }
 
 // À monter avec une clé par worktree : l'état ne suit pas un changement de sélection.
-export function WorkspaceLinks({ projectId, path, request }: { projectId: string; path: string; request: LinkRequest | null }) {
+export function WorkspaceLinks({ projectId, path, request, onHandled }: {
+  projectId: string
+  path: string
+  request: LinkRequest | null
+  onHandled: () => void
+}) {
   const [links, setLinks] = useState<WorkspaceLink[]>([])
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
@@ -39,8 +44,8 @@ export function WorkspaceLinks({ projectId, path, request }: { projectId: string
     linksOf(path).then((found) => {
       setLinks(found)
       if (request.form) setAdding(true)
-    }, (cause: unknown) => setError(ipcMessage(cause)))
-  }, [request, path])
+    }, (cause: unknown) => setError(ipcMessage(cause))).finally(onHandled)
+  }, [request, path, onHandled])
 
   useEffect(() => {
     if (adding) field.current?.focus()
