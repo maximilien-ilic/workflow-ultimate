@@ -4,7 +4,7 @@ import { handle } from '../shell/ipc'
 import type { createAgentQueue } from './agent-queue'
 import { createRuns, type RunDeps } from './runs'
 
-type Queue = Pick<ReturnType<typeof createAgentQueue>, 'sendMany'>
+type Queue = Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list' | 'remove'>
 
 // Les fenêtres qui ont lu les runs d'un projet relisent à chaque question, réponse ou escalade.
 export function registerRuns(db: DatabaseSync, queue: Queue, humanNeeded: RunDeps['humanNeeded']) {

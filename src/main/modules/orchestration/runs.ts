@@ -5,7 +5,7 @@ import type { createAgentQueue } from './agent-queue'
 
 export type RunDeps = {
   // File de prompts : tout de suite si l'agent a fini son tour, sinon à la fin ; elle nettoie et encadre le collage.
-  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany'>
+  queue: Pick<ReturnType<typeof createAgentQueue>, 'sendMany' | 'list' | 'remove'>
   changed(projectId: string): void
   // Une question attend l'humain : elle lui est posée, ou elle est escaladée.
   humanNeeded(runTitle: string, text: string): void
@@ -21,6 +21,8 @@ const messageFields = `id, from_worker_id AS fromWorkerId, to_worker_id AS toWor
   answered_by AS answeredBy, created_at AS createdAt`
 const REPLY_HINT = 'Réponds avec : workflow-ultimate runs reply'
 const REMOVED_ERROR = 'Question abandonnée : le projet de ce run a été retiré.'
+const questionPrompt = (id: number, asker: string, title: string, question: string) =>
+  `Question n°${id} de ${asker} (run « ${title} ») :\n${question}\n${REPLY_HINT} ${id} "<réponse>"`
 type Waiter = { resolve(result: AskResult): void; reject(error: Error): void }
 
 export function createRuns(db: DatabaseSync, deps: RunDeps) {
@@ -111,11 +113,19 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     deps.changed(run.projectId)
   }
 
+  // Une question répondue ne doit plus être collée chez un destinataire encore occupé : on la retire de sa file.
+  function dropQueuedQuestion(message: MessageRow): void {
+    const prompt = questionPrompt(message.id, workerLabel(message.fromWorkerId), runRow(message.runId).title, message.question)
+    const queued = deps.queue.list().find((item) => item.body === prompt)
+    if (queued) deps.queue.remove(queued.id)
+  }
+
   // La réponse va à l'agent qui attend encore, sinon à la session courante de son worker, par sa file de prompts.
   function settle(message: MessageRow, answer: string, by: 'agent' | 'human'): void {
     const done = db.prepare(`UPDATE run_messages SET status = 'answered', answer = ?, answered_by = ?, answered_at = ?
       WHERE id = ? AND status != 'answered'`).run(answer, by, Date.now(), message.id)
     if (!done.changes) throw new CliInvalidRequestError('Question déjà répondue.')
+    dropQueuedQuestion(message)
     const waiter = release(message.id)
     waiter?.resolve({ id: message.id, status: 'answered', answer })
     const author = by === 'human' ? 'l’humain' : workerLabel(message.toWorkerId!)
@@ -151,7 +161,7 @@ export function createRuns(db: DatabaseSync, deps: RunDeps) {
     const asker = workerLabel(workerId)
     if (toWorkerId === null) deps.humanNeeded(run.title, `${asker} : ${question}`)
     else {
-      const prompt = `Question n°${id} de ${asker} (run « ${run.title} ») :\n${question}\n${REPLY_HINT} ${id} "<réponse>"`
+      const prompt = questionPrompt(id, asker, run.title, question)
       // Sans attendre l'envoi : le délai et la déconnexion, déjà armés, terminent l'attente même si l'envoi bloque.
       void send(latestSession(toWorkerId), prompt).then(
         (status) => { if (status === 'refused') escalate(id, 'unreachable') },

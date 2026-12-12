@@ -36,7 +36,7 @@ beforeEach(() => {
   for (const n of [1, 2, 3]) addWorker(n)
   send = vi.fn(async () => 'sent')
   // File simulée : un envoi par appel, dont l'état vient de `send`.
-  const queue = { sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, status: await send(sessionId!, body) }] }
+  const queue = { list: () => [], remove: vi.fn(), sendMany: async ([sessionId]: string[], body: string) => [{ sessionId: sessionId!, status: await send(sessionId!, body) }] }
   deps = { queue: queue as RunDeps['queue'], changed: vi.fn(), humanNeeded: vi.fn() }
 })
 
@@ -124,6 +124,28 @@ it('livre la réponse tardive par la file de prompts, nettoyée et encadrée com
   await vi.advanceTimersByTimeAsync(0)
   expect(writePrompt).toHaveBeenCalledExactlyOnceWith('s1',
     '\x1b[200~Réponse de l’humain à ta question n°1 : a[201~b[200~[31mc\x1b[201~\r')
+})
+
+it('retire de la file la question répondue par l’humain, sans toucher aux autres prompts', async () => {
+  let state: 'working' | 'done' = 'working'
+  const writePrompt = vi.fn(async () => {})
+  const queue = createAgentQueue(db,
+    { liveState: () => state, promptable: () => state === 'done', writePrompt }, vi.fn())
+  deps.queue = queue
+  const runs = withRun()
+  queue.add('s2', 'autre prompt')
+  const asked = runs.ask('s1', { to: 2, question: 'Q ?', timeoutSeconds: 5 })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(await asked).toMatchObject({ status: 'escalated' })
+  runs.answer({ messageId: 1, answer: 'fait' })
+  expect(queue.list().map(({ sessionId, body }) => [sessionId, body]))
+    .toEqual([['s1', 'Réponse de l’humain à ta question n°1 : fait'], ['s2', 'autre prompt']])
+  expect(runs.list(PROJECT)[0]!.messages[0]).toMatchObject({ question: 'Q ?', status: 'answered' })
+  state = 'done'
+  await queue.flush()
+  const written = writePrompt.mock.calls as unknown as [string, string][]
+  expect(written.map(([session, body]) => [session, body.includes('autre prompt')])).toEqual([['s1', false], ['s2', true]])
+  expect(written.some(([, body]) => body.includes('Question n°1'))).toBe(false)
 })
 
 it('signale une réponse tardive enregistrée mais refusée par la file, worker demandeur arrêté', async () => {
