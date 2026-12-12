@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentSession, PromptSendResult, QueuedPrompt } from '../../../shared/ipc'
 import { addProject } from '../projects/registry'
-import { addLink } from '../projects/workspace-links'
+import { addLink, linkedPaths } from '../projects/workspace-links'
 import { createTasks } from '../orchestration/tasks'
 import { CliForbiddenError } from './cli-errors'
 import { CliInvalidRequestError, CliNotFoundError, cliHandlers, startCliSocket, type CliRequest } from './cli-server'
@@ -242,6 +242,17 @@ it('retrouve tous les worktrees liés à la même URL', async () => {
     expect.objectContaining({ path: repo, url }),
     expect.objectContaining({ path: second, url }),
   ])
+})
+
+it('exclut un worktree lié déplacé, encore listé prunable par Git, et garde le lien enregistré', async () => {
+  const { id: projectId } = await addProject(db, repo)
+  const moved = join(dir, 'deplace')
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'deplace', moved], { cwd: repo })
+  const url = 'https://github.com/o/r/issues/4'
+  for (const path of [repo, moved]) await addLink(db, { projectId, path, url })
+  renameSync(moved, join(dir, 'ailleurs'))
+  await expect(handle()({ command: 'worktrees.find', url })).resolves.toEqual([expect.objectContaining({ path: repo, url })])
+  expect(linkedPaths(db, url).has(moved)).toBe(true)
 })
 
 it('liste les seules sessions d’agent ouvertes', async () => {
