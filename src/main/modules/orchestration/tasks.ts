@@ -37,7 +37,7 @@ export function createTasks(db: DatabaseSync) {
   const edit = db.prepare('UPDATE tasks SET title = ?, body = ? WHERE id = ? AND project_id = ?')
   const setStatus = db.prepare('UPDATE tasks SET status = ? WHERE id = ? AND project_id = ?')
   const hasPendingGate = db.prepare(`SELECT 1 FROM tasks WHERE id = ? AND project_id = ? AND NOT ${NO_PENDING_GATE}`)
-  // Une issue fermée termine la tâche ; sinon la réimportation garde la colonne choisie dans l'appli.
+  // Une issue fermée termine la tâche, sauf si une porte attend l’humain ; sinon la réimportation garde la colonne choisie dans l'appli.
   // Un champ ne suit GitHub que s'il correspond encore à la dernière version reçue.
   // Les lignes sans référence (créées avant la migration) gardent leur texte au premier import.
   const upsertIssue = db.prepare(`
@@ -50,7 +50,7 @@ export function createTasks(db: DatabaseSync) {
       github_body = excluded.github_body,
       issue_url = excluded.issue_url,
       github_labels = excluded.github_labels,
-      status = CASE WHEN excluded.status = 'done' THEN 'done' ELSE tasks.status END
+      status = CASE WHEN excluded.status = 'done' AND ${NO_PENDING_GATE} THEN 'done' ELSE tasks.status END
   `)
   return {
     ownsLocalBranch(projectId: string, branch: string): boolean {
