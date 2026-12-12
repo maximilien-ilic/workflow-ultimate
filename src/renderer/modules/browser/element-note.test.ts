@@ -26,4 +26,13 @@ describe('note sur un élément de page', () => {
     expect(message.length).toBeLessThanOrEqual(maxAgentPromptLength)
     expect(message).toContain(note)
   })
+
+  it('garde tous les champs avec une URL de plus de 20 000 caractères', () => {
+    const url = `http://localhost:3000/${'a'.repeat(21_000)}`
+    const message = elementNote('Bouton trop petit', { ...element, url, selector: '\u0001'.repeat(5000), text: '\u0001'.repeat(5000) }, 'onglet-1')
+    expect(message.length).toBeLessThanOrEqual(maxAgentPromptLength)
+    for (const part of ['Bouton trop petit', 'onglet-1', 'ref : 12', 'sélecteur CSS : "', 'texte : "', element.capture])
+      expect(message).toContain(part)
+    expect(message.split('\n').filter((line) => line.startsWith('- page : "'))).toHaveLength(1)
+  })
 })
