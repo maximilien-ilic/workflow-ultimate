@@ -33,6 +33,16 @@ const DESCRIBE_ELEMENT = `function (maxText, maxSelector) {
   return { selector: parts.join(' > ').slice(0, maxSelector), text: text.slice(0, maxText) }
 }`
 
+// Élément focalisable suivant (ou précédent) celui-ci, en bouclant ; `this` est le corps de page au départ.
+const NEXT_ELEMENT = `function (step, selector) {
+  const all = [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length > 0)
+  const at = all.indexOf(this)
+  const next = all[at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length] ?? this
+  next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  return next
+}`
+const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+
 // Nœud cliqué, ou null si la sélection est annulée, la page change ou le débogueur est détaché (onglet fermé).
 // shortcut: un clic d'agent (browser click) pendant la sélection est pris pour celui de l'utilisateur, qui peut
 // annuler la note ; à bloquer si le cas se présente.
@@ -82,6 +92,21 @@ async function captureElement(contents: WebContents, ref: number) {
   return scale < 1 ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale) }) : image
 }
 
+// Surligne l'élément qui suit `current` dans l'ordre du document et rend son nœud.
+async function stepElement(contents: WebContents, current: number | undefined, step: number) {
+  const { objectId } = current === undefined
+    ? (await cdp<{ result: { objectId: string } }>(contents, 'Runtime.evaluate', { expression: 'document.body' })).result
+    : (await cdp<{ object: { objectId: string } }>(contents, 'DOM.resolveNode', { backendNodeId: current })).object
+  const { result } = await cdp<{ result: { objectId: string } }>(contents, 'Runtime.callFunctionOn', {
+    objectId, functionDeclaration: NEXT_ELEMENT, arguments: [{ value: step }, { value: FOCUSABLE }],
+  })
+  const { node } = await cdp<{ node: { backendNodeId: number } }>(contents, 'DOM.describeNode', { objectId: result.objectId })
+  await cdp(contents, 'Runtime.releaseObject', { objectId })
+  await cdp(contents, 'Runtime.releaseObject', { objectId: result.objectId })
+  await cdp(contents, 'Overlay.highlightNode', { highlightConfig: HIGHLIGHT, backendNodeId: node.backendNodeId })
+  return node.backendNodeId
+}
+
 async function describe(contents: WebContents, captureDir: string, ref: number): Promise<PickedElement> {
   const { object } = await cdp<{ object: { objectId: string } }>(contents, 'DOM.resolveNode', { backendNodeId: ref })
   const { result } = await cdp<{ result: { value: { selector: string; text: string } } }>(contents, 'Runtime.callFunctionOn', {
@@ -126,6 +151,8 @@ async function pickElement(contents: WebContents, captureDir: string, controller
 // et `discardAll`, à la sortie de l'appli (les brouillons restants sont supprimés).
 export function registerElementPick(tabs: BrowserTabs, captureDir: string, focusApp: () => void) {
   const picking = new Map<string, AbortController>()
+  // Élément surligné au clavier, par onglet en cours de sélection.
+  const highlighted = new Map<string, number>()
   // Une capture par onglet qu'aucune note envoyée ne référence encore.
   const drafts = new Map<string, string>()
   const discard = (tabId: string) => {
@@ -150,10 +177,34 @@ export function registerElementPick(tabs: BrowserTabs, captureDir: string, focus
       }
       return element
     } finally {
-      if (picking.get(ref.tabId) === controller) picking.delete(ref.tabId)
+      if (picking.get(ref.tabId) === controller) {
+        picking.delete(ref.tabId)
+        highlighted.delete(ref.tabId)
+      }
     }
   })
 
+  // Clavier : Tab / flèches surlignent l'élément suivant ou précédent, Entrée le valide comme le ferait un clic.
+  // Les pas s'enchaînent un à un : des touches rapprochées partiraient sinon du même élément.
+  let stepping: Promise<unknown> = Promise.resolve()
+  handle('browser:pickStep', ({ step, ...ref }) => {
+    const move = async () => {
+      const contents = tabs.tab(ref)?.view.webContents
+      if (!contents || !picking.has(ref.tabId)) return null
+      highlighted.set(ref.tabId, await stepElement(contents, highlighted.get(ref.tabId), step))
+      return null
+    }
+    const result = stepping.then(move)
+    stepping = result.catch(() => undefined)
+    return result
+  })
+  handle('browser:pickConfirm', (ref) => stepping.then(() => {
+    const contents = tabs.tab(ref)?.view.webContents
+    const backendNodeId = highlighted.get(ref.tabId)
+    if (contents && backendNodeId !== undefined && picking.has(ref.tabId))
+      contents.debugger.emit('message', {}, 'Overlay.inspectNodeRequested', { backendNodeId })
+    return null
+  }))
   handle('browser:cancelPick', (ref) => {
     if (tabs.tab(ref)) picking.get(ref.tabId)?.abort()
     return null

@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, MessageSquarePlus, Plus, RotateCw, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { registerCommand } from '../palette/commands'
 import type { ProjectGroup, WorktreeSelection } from '../projects/workspace'
 import { Button, Input } from '../shell/design-primitives'
@@ -10,9 +10,10 @@ import { addressToUrl, browserStore, type BrowserTab } from './browser-store'
 import { replayKey, useAppOverlayOpen } from './overlay'
 import './browser.css'
 
+const ANNOTATE_KEYBINDING = 'Ctrl+Alt+Shift+N'
 const MESSAGE_NO_WORKTREE = 'Sélectionnez un worktree dans la barre latérale.'
 const MESSAGE_EMPTY = 'Saisissez une adresse : les serveurs locaux et les adresses que vous ouvrez sont autorisés.'
-const MESSAGE_PICKING = 'Cliquez un élément de la page (Échap pour annuler).'
+const MESSAGE_PICKING = 'Cliquez un élément de la page, ou parcourez-la avec Tab et validez avec Entrée (Échap pour annuler).'
 const MESSAGE_INVALID = 'Adresse invalide : seules les adresses http et https s’ouvrent ici.'
 
 const tabAddress = (tab: BrowserTab) => tab.failure?.url || tab.pageUrl || tab.url
@@ -77,7 +78,14 @@ export function BrowserView({ active, onOpen, selection, groups }: {
   const address = tab ? tabAddress(tab) : undefined
   const shown = active && !overlayOpen && tab?.pageUrl ? tab : undefined
   usePlacement(viewport, shown?.id ?? null, shown?.projectId ?? null)
-  const pick = useElementPick(tab, shown?.id)
+  const annotate = useRef<HTMLButtonElement>(null)
+  const returnFocus = useCallback(() => annotate.current?.focus(), [])
+  const pick = useElementPick(tab, shown?.id, returnFocus)
+  const canAnnotate = Boolean(tab?.pageUrl)
+  const { toggle } = pick
+  useEffect(() => canAnnotate ? registerCommand({
+    id: 'browser.annotate', title: 'Annoter un élément', keybinding: ANNOTATE_KEYBINDING, run: () => { onOpen(); toggle() },
+  }) : undefined, [canAnnotate, onOpen, toggle])
   const command = (name: (typeof browserCommands)[number]) =>
     tab && void window.wu.invoke('browser:command', { tabId: tab.id, projectId: tab.projectId, command: name })
 
@@ -119,7 +127,7 @@ export function BrowserView({ active, onOpen, selection, groups }: {
           <Input name="address" aria-label="Adresse" defaultValue={address} placeholder="localhost:5173"
             spellCheck={false} autoComplete="off" />
           <Button type="submit">Ouvrir</Button>
-          <Button aria-label="Annoter un élément" title="Annoter un élément de la page" aria-pressed={pick.picking}
+          <Button ref={annotate} aria-label="Annoter un élément" title="Annoter un élément de la page" aria-pressed={pick.picking}
             disabled={!tab?.pageUrl} onClick={pick.toggle}>
             <MessageSquarePlus aria-hidden="true" size={iconSize.small} />
           </Button>

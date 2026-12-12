@@ -431,3 +431,78 @@ done
     server.close()
   }
 })
+
+test('une note sur un élément se fait entièrement au clavier depuis la palette', async ({ profileDir }) => {
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8')
+    response.end(`<title>Clavier</title><button id="first" onclick="window.clicked = true">Premier</button>
+      <button id="save" onclick="window.clicked = true">Enregistrer</button>`)
+  })
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const repo = join(profileDir, 'alpha')
+  execFileSync('git', ['init', '-q', repo])
+  const agent = join(profileDir, 'agent')
+  const received = join(profileDir, 'received.txt')
+  const notify = `'${resolve('resources/wu-notify')}' claude-code`
+  writeFileSync(agent, `#!/bin/sh
+printf '\\033[?2004h'
+${notify} session-ready
+${notify} prompt-submitted
+${notify} turn-finished
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> '${received}'
+done
+`, { mode: 0o700 })
+  const app = await _electron.launch(electronOptions(profileDir, { SHELL: '/bin/bash', WU_CLAUDE_BIN: agent }))
+  try {
+    const page = await app.firstWindow()
+    await page.evaluate((path) => window.wu.invoke('projects:add', { path }), repo)
+    await page.reload()
+    // Préparation à la souris : un agent ouvert, la page affichée. Le parcours d'annotation n'utilise que le clavier.
+    await openFromTerminal(page, repo, `${origin}/`)
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Atelier' }).click()
+    await page.getByRole('button', { name: 'Claude Code dans alpha' }).click()
+    await page.getByRole('navigation', { name: 'Espaces de travail' }).getByRole('button', { name: 'Navigateur' }).click()
+    await expect.poll(() => visibleViews(app)).toBe(1)
+    const browser = page.getByRole('region', { name: 'Navigateur' })
+    const annotate = browser.getByRole('button', { name: 'Annoter un élément' })
+    const form = browser.getByRole('form', { name: 'Note sur un élément' })
+    const palette = page.getByRole('dialog', { name: 'Palette de commandes' })
+    const startFromPalette = async () => {
+      await page.keyboard.press('Control+Shift+P')
+      await page.keyboard.type('Annoter un élément')
+      await page.keyboard.press('Enter')
+      await expect(browser.getByRole('status')).toContainText('Tab')
+      await expect(palette).toBeHidden()
+    }
+
+    // Échap annule la sélection et rend le focus au bouton d'annotation.
+    await startFromPalette()
+    await page.keyboard.press('Escape')
+    await expect(annotate).toHaveAttribute('aria-pressed', 'false')
+    await expect(annotate).toBeFocused()
+
+    // Tab surligne les éléments, Maj+Tab revient en arrière, Entrée valide sans activer le bouton.
+    await startFromPalette()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(form).toBeVisible()
+    await expect(form.locator('code')).toHaveText('#save')
+    expect(await inView(app, origin, 'window.clicked === true')).toBe(false)
+    await expect(form.getByRole('textbox', { name: 'Note' })).toBeFocused()
+    await page.keyboard.type('Bouton trop criard')
+    await page.keyboard.press('Tab')
+    await expect(form.getByRole('button', { name: /^Envoyer à Claude Code/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(browser.getByRole('status')).toContainText('Note envoyée')
+    await expect.poll(() => { try { return readFileSync(received, 'utf8') } catch { return '' } }).toContain('Bouton trop criard')
+    expect(readFileSync(received, 'utf8')).toContain('sélecteur CSS : "#save"')
+  } finally {
+    await app.close()
+    server.close()
+  }
+})

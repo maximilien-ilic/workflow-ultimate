@@ -9,7 +9,12 @@ import { elementNote, MAX_NOTE_LENGTH } from './element-note'
 const MESSAGE_NO_AGENT = 'Aucun agent ouvert dans ce worktree : lancez-en un pour lui envoyer la note.'
 
 // Sélection d'un élément dans l'onglet affiché ; annulée dès que la vue web n'est plus à l'écran.
-export function useElementPick(tab: BrowserTab | undefined, shownTabId: string | undefined) {
+const STEP_KEYS: Record<string, 1 | -1> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
+
+// Tab / flèches parcourent les éléments de la page, Entrée valide celui qui est surligné.
+const pickStep = (event: KeyboardEvent) => event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key]
+
+export function useElementPick(tab: BrowserTab | undefined, shownTabId: string | undefined, returnFocus: () => void) {
   const [picking, setPicking] = useState<{ tabId: string; projectId: string } | null>(null)
   const [picked, setPicked] = useState<{ tabId: string; projectId: string; element: PickedElement } | null>(null)
   const [status, setStatus] = useState('')
@@ -22,15 +27,18 @@ export function useElementPick(tab: BrowserTab | undefined, shownTabId: string |
   }, [picking, shownTabId])
   useEffect(() => {
     if (!picking) return
-    // En capture : Échap annule la sélection au lieu de quitter le navigateur.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+    // En capture : Échap annule la sélection au lieu de quitter le navigateur ; le focus revient au bouton.
+    const onKey = (event: KeyboardEvent) => {
+      const step = pickStep(event)
+      if (event.key === 'Escape') void window.wu.invoke('browser:cancelPick', picking).then(returnFocus)
+      else if (step) void window.wu.invoke('browser:pickStep', { ...picking, step })
+      else if (event.key === 'Enter') void window.wu.invoke('browser:pickConfirm', picking)
+      else return
       event.preventDefault()
-      void window.wu.invoke('browser:cancelPick', picking)
     }
-    window.addEventListener('keydown', escape, true)
-    return () => window.removeEventListener('keydown', escape, true)
-  }, [picking])
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [picking, returnFocus])
 
   function toggle() {
     if (picking) return cancel()
