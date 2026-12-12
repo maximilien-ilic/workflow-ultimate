@@ -81,6 +81,19 @@ describe('previewCleanup', () => {
     expect(candidates.map((candidate) => candidate.reasons)).toEqual([['merged']])
   })
 
+  it('reconnaît un commit de fusion dont le message de reflog est traduit', async () => {
+    const path = await createWorktree(repo, workspaces, { branch: 'feat/merge-fr' })
+    git(repo, 'branch', 'side-fr')
+    git(repo, 'switch', '-q', 'side-fr')
+    commit(repo, 'side')
+    git(repo, 'switch', '-q', 'main')
+    const merge = git(path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit-tree', '-p', 'HEAD', '-p', 'side-fr', '-m', 'merge', 'HEAD^{tree}').trim()
+    git(path, 'update-ref', '-m', "merge side-fr: Fusion réalisée par la stratégie 'ort'.", 'refs/heads/feat/merge-fr', merge)
+    git(repo, 'merge', '-q', '--ff-only', 'feat/merge-fr')
+    const candidates = await previewCleanup(repo, { merged: true, inactiveDays: null })
+    expect(candidates.map((candidate) => candidate.reasons)).toEqual([['merged']])
+  })
+
   it('propose une branche fusionnée après son renommage', async () => {
     const path = await worktree('feat/fusionnee-renommee')
     git(repo, 'merge', '-q', '--ff-only', 'feat/fusionnee-renommee')
