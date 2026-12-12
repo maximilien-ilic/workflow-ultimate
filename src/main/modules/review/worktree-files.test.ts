@@ -1,18 +1,24 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readWorktreeFile, writeWorktreeFile } from './worktree-files'
 
 // Fait grossir ce fichier juste après le fstat du descripteur, comme le ferait un autre programme.
-const growth = vi.hoisted(() => ({ path: '', failWrite: false }))
+const growth = vi.hoisted(() => ({ path: '', failWrite: false, afterSync: undefined as (() => void) | undefined }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   const open: typeof actual.open = async (...args) => {
     const handle = await actual.open(...args)
     const stat = handle.stat.bind(handle)
     const writeFile = handle.writeFile.bind(handle)
+    const sync = handle.sync.bind(handle)
+    // Simule un autre programme qui agit juste après la préparation du temporaire.
+    handle.sync = async () => {
+      await sync()
+      growth.afterSync?.()
+    }
     handle.writeFile = (async (...args: Parameters<typeof handle.writeFile>) => {
       if (growth.failWrite && String(args[0]).includes('nouveau')) {
         await writeFile('nouveau')
@@ -41,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   growth.path = ''
   growth.failWrite = false
+  growth.afterSync = undefined
   rmSync(repo, { recursive: true, force: true })
 })
 
@@ -173,4 +180,32 @@ it('refuse un fichier qui dépasse la limite après le fstat, à la lecture comm
   writeFileSync(growth.path, 'const a = 1\n')
   await expect(writeWorktreeFile(repo, 'src/a.ts', 'court', sha256('const a = 1\n'))).rejects.toThrow('trop gros')
   expect(readFileSync(growth.path, 'utf8').startsWith('const a = 1\nxxx')).toBe(true)
+})
+
+it('signale un conflit et préserve une modification externe faite pendant la sauvegarde', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  growth.afterSync = () => writeFileSync(path, 'const a = 9 // écrit ailleurs\n')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', sha256('const a = 1\n')))
+    .rejects.toThrow('Le fichier a changé sur le disque')
+  expect(readFileSync(path, 'utf8')).toBe('const a = 9 // écrit ailleurs\n')
+  expect(readdirSync(join(repo, 'src'))).toEqual(['a.ts'])
+})
+
+it('ne recrée pas un fichier supprimé pendant la sauvegarde', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  growth.afterSync = () => rmSync(path)
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'const a = 2\n', sha256('const a = 1\n')))
+    .rejects.toThrow('Le fichier a changé sur le disque')
+  expect(existsSync(path)).toBe(false)
+  expect(readdirSync(join(repo, 'src'))).toEqual([])
+})
+
+it('enregistre normalement après un refus pour modification externe', async () => {
+  const path = join(repo, 'src', 'a.ts')
+  growth.afterSync = () => writeFileSync(path, 'externe\n')
+  await expect(writeWorktreeFile(repo, 'src/a.ts', 'a\n', sha256('const a = 1\n'))).rejects.toThrow()
+  growth.afterSync = undefined
+  await writeWorktreeFile(repo, 'src/a.ts', 'b\n', sha256('externe\n'))
+  expect(readFileSync(path, 'utf8')).toBe('b\n')
+  expect(readdirSync(join(repo, 'src'))).toEqual(['a.ts'])
 })
