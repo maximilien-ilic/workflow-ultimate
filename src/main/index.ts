@@ -170,6 +170,7 @@ async function startWhenReady(): Promise<void> {
       scheduling.onSessionState(session)
       if (session.state === 'done') tasks.refresh()
     },
+    onResumedTurnEnd: (id, state) => scheduling.onSessionState({ id, state }),
     socketPath: socketPath ?? '',
     cliSocketPath: await profileSocketPath('cli').catch(() => ''),
     bins: agentBins,

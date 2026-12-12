@@ -43,6 +43,7 @@ const release = vi.fn()
 const holdInput = vi.fn(() => release)
 const appendNotice = vi.fn()
 const onStateChange = vi.fn()
+const onResumedTurnEnd = vi.fn()
 const captureCheckpoint = vi.fn<(id: string) => Promise<void>>()
 let agents: AgentSessions
 let terminalExited: (terminalId: string, code: number) => void
@@ -62,6 +63,7 @@ function setupAgents(capture?: typeof captureCheckpoint) {
       notify: { node: '/n', script: '/s' },
       socketPath: '/tmp/x.sock',
       onStateChange,
+      onResumedTurnEnd,
       bins: { 'claude-code': 'claude', codex: 'codex' },
       managedSettings: managedSettings(),
       ...(capture && { captureCheckpoint: capture }),
@@ -75,6 +77,7 @@ beforeEach(() => {
   release.mockReset()
   holdInput.mockClear()
   onStateChange.mockReset()
+  onResumedTurnEnd.mockReset()
   captureCheckpoint.mockReset()
   vi.mocked(quickLaunchWindowFor).mockReset()
   vi.mocked(finishQuickLaunch).mockReset()
@@ -339,6 +342,40 @@ describe('envoi d’un prompt en file', () => {
     expect(agents.hasActiveTurn(dir)).toBe(events.at(-1) !== 'error')
     await expect(agents.writePrompt(id, 'Suite')).rejects.toThrow(/agent disponible/)
     expect(writeConfirmed).not.toHaveBeenCalled()
+  })
+
+  describe('reprise depuis l’état « erreur »', () => {
+    async function resumeFromError() {
+      const started = await startClaude()
+      agents.onSocketEvent({ ...started.hook, event: { type: 'error' } })
+      await agents.sendPrompt(started.id, 'Continue', ['error'])
+      return started
+    }
+
+    it.each([
+      ['normalement', 'turn-finished', 'done'],
+      ['en échec', 'error', 'error'],
+    ] as const)('annonce la fin de son tour quand elle se termine %s', async (_label, type, result) => {
+      const { id, hook } = await resumeFromError()
+      expect(onResumedTurnEnd).not.toHaveBeenCalled()
+      agents.onSocketEvent({ ...hook, event: { type } })
+      expect(onResumedTurnEnd).toHaveBeenCalledExactlyOnceWith(id, result)
+      expect(agents.liveState(id)).toBe('error')
+    })
+
+    it('n’annonce rien pour un événement tardif sans reprise envoyée', async () => {
+      const { hook } = await startClaude()
+      agents.onSocketEvent({ ...hook, event: { type: 'error' } })
+      agents.onSocketEvent({ ...hook, event: { type: 'turn-finished' } })
+      expect(onResumedTurnEnd).not.toHaveBeenCalled()
+    })
+
+    it('n’annonce rien pour l’événement d’une autre session', async () => {
+      const first = await resumeFromError()
+      const other = await startClaude()
+      agents.onSocketEvent({ ...other.hook, event: { type: 'turn-finished' } })
+      expect(onResumedTurnEnd).not.toHaveBeenCalledWith(first.id, expect.anything())
+    })
   })
 
   it('écrit une fois par fin de tour, même si deux tours se terminent dans la même milliseconde', async ({ onTestFinished }) => {

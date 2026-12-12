@@ -122,6 +122,8 @@ export function registerAgentHandlers(
     // Dossier de config d'un compte déclaré (CLAUDE_CONFIG_DIR ou CODEX_HOME) ; lève une erreur pour un compte inconnu.
     accountEnv?: (agent: AgentKind, account: string) => Record<string, string>
     onStateChange?: (session: AgentSession) => void
+    // Fin du tour d’une reprise envoyée depuis l’état « erreur » : l’état de la session ne change pas.
+    onResumedTurnEnd?: (sessionId: string, result: 'done' | 'error') => void
     // Quota Claude lu sur la barre d'état de l'appli (jamais celle de l'utilisateur).
     // Réglages de l'administrateur de Claude Code (par défaut /etc/claude-code), injectables pour les tests.
     managedSettings?: string
@@ -182,8 +184,10 @@ export function registerAgentHandlers(
     const session = live.get(sessionId)
     if (!current || !session) return
     // Une reprise peut finir alors que l’état reste « erreur ».
-    if (event.type === 'turn-finished' || event.type === 'error' || event.type === 'pty-exit')
-      session.promptReservation = undefined
+    const endsTurn = event.type === 'turn-finished' || event.type === 'error'
+    const resumedFromError = current.state === 'error' && endsTurn && session.promptReservation !== undefined
+    if (endsTurn || event.type === 'pty-exit') session.promptReservation = undefined
+    if (resumedFromError) opts.onResumedTurnEnd?.(sessionId, event.type === 'error' ? 'error' : 'done')
     // Après une interruption, Claude peut soumettre un nouveau prompt sans avoir émis Stop.
     if (current.agent === 'claude-code' && current.state === 'working' && event.type === 'prompt-submitted') {
       session.activitySince = Date.now()
